@@ -1,0 +1,21 @@
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Docs symlink (machine-specific absolute path)
+docs/engineering
+docs/production
+
+# SDK (centralized dist/build)
+dist/packages/
+dist/build/
+dist/out/
+build/
