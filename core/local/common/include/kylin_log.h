@@ -9,8 +9,8 @@
 // C++ standard library only so it can be linked into the engine without
 // adding a third-party dependency to the build.
 
-#ifndef SANCASK_LOG_H
-#define SANCASK_LOG_H
+#ifndef KYLIN_LOG_H
+#define KYLIN_LOG_H
 
 #include <string>
 #include <string_view>
