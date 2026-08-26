@@ -39,8 +39,9 @@ import tempfile
 from pathlib import Path
 
 # --- Paths ---
+# Centralized layout: <repo>/test/core/run_test.py → repo root is two levels up.
 SCRIPT_DIR = Path(__file__).resolve().parent
-SDK_ROOT = SCRIPT_DIR.parent
+SDK_ROOT = SCRIPT_DIR.parent.parent
 TESTFILES_DIR = SCRIPT_DIR / "testfiles"
 CASE_LISTS_DIR = SCRIPT_DIR / "case_lists"
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"]
@@ -100,6 +101,20 @@ def compile_runner():
         core_src = core_native_dir / "macos" / "KylinOcrCore.swift"
         runner_bin = TEMP_DIR / "kylin_test_runner_macos"
 
+        # KylinOcrCore calls the kylin_cls C ABI (direction classifier) from
+        # the C++ shared core. Link the packaged libkylin_cls (staged by
+        # scripts/package.sh into dist/packages/lib) and add rpaths so the
+        # runner can find it and its onnxruntime dependency at runtime.
+        dist_lib = SDK_ROOT / "dist" / "packages" / "lib"
+        cls_lib = dist_lib / "libkylin_cls.dylib"
+        if not cls_lib.is_file():
+            print(
+                f"Error: {cls_lib} not found. Run `./scripts/package.sh` first "
+                "to build and stage the core libraries.",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+
         print("Compiling macOS test runner...", file=sys.stderr)
         result = subprocess.run(
             [
@@ -107,6 +122,9 @@ def compile_runner():
                 "-framework", "Foundation",
                 "-framework", "AppKit",
                 "-framework", "Vision",
+                "-L", str(dist_lib), "-lkylin_cls",
+                "-Xlinker", "-rpath", "-Xlinker", str(dist_lib),
+                "-Xlinker", "-rpath", "-Xlinker", "/usr/local/opt/onnxruntime/lib",
                 str(core_src), str(runner_src),
                 "-o", str(runner_bin),
             ],
