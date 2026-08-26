@@ -1,0 +1,177 @@
+# KylinOCR binary distribution release
+#
+# Implements the binary consumption chain (see docs/binary-distribution.md):
+#   build-core (matrix) → release-assets → package-kylin-ocr → publish-local-pub
+#
+# Consumers (e.g. SanCask) pull the published `kylin_ocr` package from a
+# hosted pub source — they never reference KylinOCR source via path:/git:.
+#
+# Trigger: pushing a version tag (v0.1.0) OR manual workflow_dispatch.
+# The Dart package version (pubspec version) must match the tag (0.1.0 ↔ v0.1.0).
+
+name: KylinOCR Binary Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      pub_registry_url:
+        description: 'Hosted pub registry to publish to (PUB_HOSTED_URL)'
+        required: false
+        default: ''
+
+env:
+  # The git tag as pushed (v0.1.0); workflow_dispatch falls back to a dev
+  # placeholder. GitHub Actions expressions support no string methods / no
+  # ternary, so strip the leading "v" at each shell point of use via
+  # ${RELEASE_VERSION#v} (docs/binary-distribution.md §版本约定: tag v0.1.0
+  # ↔ package version 0.1.0).
+  RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-dev' }}
+
+permissions:
+  contents: write
+
+jobs:
+  # ── 1. build-core: build native artifacts per platform/arch ────────────
+  # Produces dist/packages/{lib,include} via scripts/package.sh, then
+  # tars them as a workflow artifact named per the product matrix.
+  build-core:
+    name: build-core (${{ matrix.os }}/${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: x86_64
+          # - os: ubuntu-latest
+          #   arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ONNX Runtime (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install onnxruntime || true
+
+      - name: Build & stage core libraries
+        run: |
+          chmod +x scripts/package.sh
+          ./scripts/package.sh
+
+      - name: Package core artifact
+        run: |
+          mkdir -p dist/out
+          tar -C dist/packages -czf \
+            "dist/out/kylin_core-${{ matrix.os }}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz" \
+            lib include
+          ls -la dist/out/
+
+      - name: Upload core artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin_core-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/out/kylin_core-*.tar.gz
+
+  # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
+  release-assets:
+    name: Create GitHub Release with assets
+    needs: build-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all core artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: assets/
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            assets/* \
+            --title "KylinOCR ${{ env.RELEASE_VERSION }}" \
+            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution. See docs/binary-distribution.md." || true
+
+  # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
+  package-kylin-ocr:
+    name: Assemble kylin_ocr package
+    needs: release-assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: assets/
+          merge-multiple: true
+
+      - name: Validate package (dry-run)
+        working-directory: wrappers/dart
+        run: |
+          dart pub publish --dry-run
+
+      - name: Assemble package archive
+        working-directory: wrappers/dart
+        run: |
+          flutter pub get
+          # dist/out/ is gitignored and does not exist on a fresh checkout;
+          # create it before tar writes the archive.
+          mkdir -p ../../dist/out
+          # Stage the assembled package for the publish job / local repo.
+          # ${RELEASE_VERSION#v}: strip "v" so the archive matches the Dart
+          # package version (kylin_ocr-0.1.0.tar.gz, not kylin_ocr-v0.1.0).
+          tar -czf ../../dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz . \
+            --exclude=.dart_tool --exclude=build
+
+      - name: Upload assembled package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin_ocr-package
+          path: dist/out/kylin_ocr-*.tar.gz
+
+  # ── 4. publish-local-pub: publish kylin_ocr to a hosted pub source ─────
+  publish-local-pub:
+    name: Publish kylin_ocr to hosted pub source
+    needs: package-kylin-ocr
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Download assembled package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_ocr-package
+          path: dist/out/
+
+      - name: Publish to hosted pub registry
+        env:
+          # No silent localhost fallback: a release must not report success
+          # while publishing to an unreachable source, so PUB_HOSTED_URL may be
+          # empty and the guard below fails loudly when it is.
+          PUB_HOSTED_URL: ${{ inputs.pub_registry_url || vars.PUB_HOSTED_URL }}
+        run: |
+          if [ -z "${PUB_HOSTED_URL}" ]; then
+            echo "::error::No PUB_HOSTED_URL configured. Set workflow input or repo var."
+            exit 1
+          fi
+          # Publish the assembled package artifact (real package→publish
+          # handoff), not the raw checkout. ${RELEASE_VERSION#v} matches the
+          # archive name produced by the package-kylin-ocr job.
+          pkg_dir="$(mktemp -d)"
+          tar -xzf "dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz" -C "$pkg_dir"
+          dart pub publish --force --directory "$pkg_dir"
