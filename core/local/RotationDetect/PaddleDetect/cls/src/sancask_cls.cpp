@@ -1,0 +1,118 @@
+// sancask_cls.cpp — PaddleOCR direction classification implementation.
+//
+// Uses ONNX Runtime for inference. The cls model classifies whether
+// text in an image is upright (0°) or upside-down (180°).
+//
+// Model: ch_ppocr_mobile_v2.0_cls.onnx (or ch_PP-OCRv4_cls_infer.onnx)
+// Input:  [1, 3, 48, 192] (batch, channel, height, width)
+// Output: [1, 2] → argmax → 0 (0°) or 1 (180°)
+// Preproc: resize to 48×192, normalize (mean=0.5, std=0.5), CHW transpose
+//
+// See sancask_cls.h for the public C API.
+#include "sancask_cls.h"
+#include "sancask_image.h"
+
+#include <onnxruntime_cxx_api.h>
+#include <vector>
+#include <array>
+#include <memory>
+
+struct SancaskCls {
+    Ort::Env env;
+    Ort::Session session{nullptr};
+
+    explicit SancaskCls(OrtLoggingLevel level)
+        : env(level, "sancask_cls") {}
+};
+
+// PaddleOCR cls standard input size and normalization
+static constexpr int CLS_HEIGHT = 48;
+static constexpr int CLS_WIDTH = 192;
+static constexpr float MEAN[3] = {0.5f, 0.5f, 0.5f};
+static constexpr float STD[3]  = {0.5f, 0.5f, 0.5f};
+
+extern "C" {
+
+SancaskCls* sancask_cls_create(const char* model_path) {
+    if (!model_path) return nullptr;
+
+    auto* engine = new (std::nothrow) SancaskCls(ORT_LOGGING_LEVEL_WARNING);
+    if (!engine) return nullptr;
+
+    Ort::SessionOptions opts;
+    opts.SetIntraOpNumThreads(1);
+    opts.SetGraphOptimizationLevel(
+        GraphOptimizationLevel::ORT_ENABLE_ALL);
+
+    try {
+        engine->session = Ort::Session(engine->env, model_path, opts);
+    } catch (...) {
+        delete engine;
+        return nullptr;
+    }
+    return engine;
+}
+
+int sancask_cls_classify(SancaskCls* handle,
+                         const uint8_t* rgb_data,
+                         int width, int height) {
+    if (!handle || !rgb_data || width <= 0 || height <= 0) return -1;
+
+    // --- Preprocess: resize → normalize → CHW tensor ---
+    sancask::Image img;
+    img.width = width;
+    img.height = height;
+    img.channels = 3;
+    img.data.assign(rgb_data, rgb_data + static_cast<size_t>(width) * height * 3);
+
+    auto resized = sancask::resize_bilinear(img, CLS_WIDTH, CLS_HEIGHT);
+    auto tensor_data = sancask::to_chw_normalized(resized, MEAN, STD);
+
+    // --- Run inference ---
+    std::array<int64_t, 4> shape = {1, 3, CLS_HEIGHT, CLS_WIDTH};
+    auto mem_info = Ort::MemoryInfo::CreateCpu(
+        OrtArenaAllocator, OrtMemTypeDefault);
+
+    Ort::Value input = Ort::Value::CreateTensor<float>(
+        mem_info, tensor_data.data(), tensor_data.size(),
+        shape.data(), shape.size());
+
+    // Get input/output names dynamically (varies by model version)
+    Ort::AllocatorWithDefaultOptions allocator;
+    auto input_name_alloc = handle->session.GetInputNameAllocated(0, allocator);
+    auto output_name_alloc = handle->session.GetOutputNameAllocated(0, allocator);
+    const char* input_names[] = {input_name_alloc.get()};
+    const char* output_names[] = {output_name_alloc.get()};
+
+    std::vector<Ort::Value> outputs;
+    try {
+        outputs = handle->session.Run(
+            Ort::RunOptions{nullptr},
+            input_names, &input, 1,
+            output_names, 1);
+    } catch (...) {
+        return -1;
+    }
+
+    // --- Postprocess: argmax over [1, 2] output ---
+    if (outputs.empty()) return -1;
+
+    auto& out_tensor = outputs[0];
+    auto type_shape = out_tensor.GetTensorTypeAndShapeInfo();
+    auto out_shape = type_shape.GetShape();
+
+    // Output shape should be [1, 2] or [2]
+    float* out_data = out_tensor.GetTensorMutableData<float>();
+    int num_classes = static_cast<int>(out_shape.back());
+
+    if (num_classes < 2) return -1;
+
+    // argmax: 0 = 0° (upright), 1 = 180° (upside-down)
+    return (out_data[0] >= out_data[1]) ? 0 : 1;
+}
+
+void sancask_cls_destroy(SancaskCls* handle) {
+    delete handle;
+}
+
+}  // extern "C"

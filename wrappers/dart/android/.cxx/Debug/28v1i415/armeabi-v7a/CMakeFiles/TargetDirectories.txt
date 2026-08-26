@@ -1,0 +1,3 @@
+/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/28v1i415/armeabi-v7a/CMakeFiles/sancask_ocr_jni.dir
+/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/28v1i415/armeabi-v7a/CMakeFiles/edit_cache.dir
+/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/28v1i415/armeabi-v7a/CMakeFiles/rebuild_cache.dir

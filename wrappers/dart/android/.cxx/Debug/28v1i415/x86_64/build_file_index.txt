@@ -1,0 +1,1 @@
+/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/src/main/cpp/CMakeLists.txt

@@ -1,0 +1,15 @@
+# regression.txt — pre-merge regression test case list.
+# Run before every code merge. Fast (~10s per file).
+#
+# Supports directives (no hardcoded file names):
+#   ALL       — all image files in testfiles/ (auto-discovered)
+#   RANDOM    — randomly pick 1 file
+#   RANDOM:N  — randomly pick N files
+#   <name>    — specific testfile basename (without extension)
+#
+# Usage:
+#   python3 run_test.py regression
+#
+# Default: 1 random file — catches regressions fast without running
+# the full suite. Run benchmark for exhaustive coverage.
+RANDOM

@@ -1,0 +1,40 @@
+{
+  "buildFiles": [
+    "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/Users/kylin/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/405t5e4h/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/Users/kylin/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/405t5e4h/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "sancask_ocr_jni::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "x86_64",
+      "artifactName": "sancask_ocr_jni",
+      "output": "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_app/build/sancask_ocr_engine/intermediates/cxx/Debug/405t5e4h/obj/x86_64/libsancask_ocr_jni.so",
+      "runtimeFiles": [
+        "/Users/kylin/.local/share/onnxruntime-android-1.19.2/jni/x86_64/libonnxruntime.so"
+      ]
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "/Users/kylin/Library/Android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang.lld",
+      "cppCompilerExecutable": "/Users/kylin/Library/Android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++.lld"
+    }
+  },
+  "cFileExtensions": [],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}

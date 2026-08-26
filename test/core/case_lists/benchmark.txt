@@ -1,0 +1,16 @@
+# benchmark.txt — weekly CI/CD benchmark test case list.
+# Run weekly in CI/CD pipeline. Slower (~10s per file, hundreds of files).
+#
+# Supports directives (no hardcoded file names):
+#   ALL       — all image files in testfiles/ (auto-discovered)
+#   RANDOM    — randomly pick 1 file
+#   RANDOM:N  — randomly pick N files
+#   <name>    — specific testfile basename (without extension)
+#
+# Usage:
+#   python3 run_test.py benchmark
+#
+# Default: ALL — runs every image file in testfiles/. Files with .txt
+# labels are measured for accuracy + performance; files without labels
+# are measured for performance only.
+ALL

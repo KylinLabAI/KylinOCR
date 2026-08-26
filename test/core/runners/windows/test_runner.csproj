@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    test_runner.csproj - .NET project for the Windows OCR test runner.
+
+    Compiles test_runner.cs + SanCaskOcrCore.cs (from core/native/windows/)
+    into a console executable that exercises our OCR engine against fixture
+    images. Driven by ../../run_test.py.
+
+    See test_runner.cs header comment for the exact build and run commands
+    (kept out of this XML comment because XML forbids double-dash sequences).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- .NET 8 LTS + WinRT projection (Windows.Media.Ocr / Windows.Graphics.Imaging). -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>SanCask.OcrTest</RootNamespace>
+    <!-- Match the binary name expected by run_test.py. -->
+    <AssemblyName>sancask_test_runner_windows</AssemblyName>
+    <!-- SanCaskOcrCore.cs uses nullable reference types (Type?, object?). -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- Produce an .exe launcher (not just .dll) so it can be invoked directly. -->
+    <UseAppHost>true</UseAppHost>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Single source of truth: reference SanCaskOcrCore.cs from core/native/windows/
+         (same pattern as Android's build.gradle srcDirs — no code copying). -->
+    <Compile Include="..\..\..\core\native\windows\SanCaskOcrCore.cs" Link="SanCaskOcrCore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- test_runner.cs uses System.Drawing.Image.FromFile to read image dimensions. -->
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,7 @@
+# ninja log v5
+0	10487	1785390778334327053	CMakeFiles/sancask_ocr_jni.dir/sancask_jni.cpp.o	870928e4b021e5f
+7	10603	1785390778447762579	CMakeFiles/sancask_ocr_jni.dir/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/core/local/OCR/PaddleOCR/src/sancask_ocr.cpp.o	bdff76e9eed71b65
+2	17799	1785390785603257256	CMakeFiles/sancask_ocr_jni.dir/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/core/local/RotationDetect/PaddleDetect/cls/src/sancask_cls.cpp.o	9cdb3192fefdf723
+5	24008	1785390791701516432	CMakeFiles/sancask_ocr_jni.dir/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/core/local/OCR/PaddleOCR/rec/src/sancask_rec.cpp.o	62df6867e52689eb
+4	28468	1785390796231754406	CMakeFiles/sancask_ocr_jni.dir/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/core/local/OCR/PaddleOCR/det/src/sancask_det.cpp.o	2280c9da6c44348a
+28468	29695	1785390797475459755	/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_app/build/sancask_ocr_engine/intermediates/cxx/Debug/28v1i415/obj/arm64-v8a/libsancask_ocr_jni.so	907df05840f1c12c

@@ -1,0 +1,29 @@
+{
+  "buildFiles": [
+    "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/Users/kylin/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/28v1i415/armeabi-v7a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/Users/kylin/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_ocr_engine/wrappers/dart/android/.cxx/Debug/28v1i415/armeabi-v7a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "sancask_ocr_jni::@6890427a1f51a3e7e1df": {
+      "artifactName": "sancask_ocr_jni",
+      "abi": "armeabi-v7a",
+      "output": "/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_app/build/sancask_ocr_engine/intermediates/cxx/Debug/28v1i415/obj/armeabi-v7a/libsancask_ocr_jni.so",
+      "runtimeFiles": [
+        "/Users/kylin/.local/share/onnxruntime-android-1.22.0/jni/armeabi-v7a/libonnxruntime.so"
+      ]
+    }
+  }
+}
