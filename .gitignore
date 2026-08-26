@@ -19,3 +19,26 @@ dist/packages/
 dist/build/
 dist/out/
 build/
+
+# CMake / native build cache & artifacts
+.cxx/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.o
+*.a
+*.so
+*.dylib
+*.ninja
+.ninja_*
+ninja_*
+
+# Generated build caches (dart/flutter/gradle)
+.dart_tool/
+.gradle/
+.gradle.v2/
+
+# iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
+# scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
+# commit this copy — always edit core/native/ios/KylinOcrCore.swift.
+wrappers/dart/ios/Classes/KylinOcrCore.swift

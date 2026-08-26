@@ -1,0 +1,77 @@
+/// OCR engine type — identifies which strategy the engine uses internally.
+///
+/// The caller should NOT need to know which type is active — [OcrEngine] is
+/// a black box. This enum exists only for configuration and diagnostics.
+enum OcrEngineType {
+  /// OS built-in OCR (iOS VisionKit / Android ML Kit / HarmonyOS Core Vision).
+  /// Zero added app size, system-optimized, works fully offline.
+  system,
+
+  /// Local AI model OCR (e.g. PP-OCR via Paddle Lite / ONNX Runtime).
+  /// Bundled model, works offline, higher accuracy than system OCR for
+  /// complex medical documents. Increases app size by ~5-15 MB.
+  localAi,
+
+  /// Cloud OCR service (HTTP API). Highest accuracy but sends the image
+  /// to a remote server — privacy-sensitive. Only used when the user
+  /// explicitly opts in and configures an endpoint.
+  cloud,
+}
+
+/// OCR configuration — user preference for engine selection.
+///
+/// The app persists this (e.g. via SharedPreferences) and passes it to
+/// [OcrEngine]. The engine package itself has no storage dependency.
+class OcrConfig {
+  /// Preferred engine. If it fails or is unavailable, [fallback] is tried
+  /// in order.
+  final OcrEngineType preferred;
+
+  /// Fallback chain — tried in order if [preferred] fails or is unavailable.
+  final List<OcrEngineType> fallback;
+
+  /// Cloud OCR endpoint (only used when [preferred] or [fallback] includes
+  /// [OcrEngineType.cloud]). Example: `https://ocr.example.com/api/v1`.
+  final String? cloudEndpoint;
+
+  /// Cloud OCR API key (sent as `Authorization: Bearer <key>`).
+  final String? cloudApiKey;
+
+  /// Hard minimum per-block confidence. Blocks below this are dropped as
+  /// obvious noise. Default 0.2 — keeps garbled-but-useful 0.3-0.5 blocks
+  /// common in real medical records.
+  final double minConfidence;
+
+  const OcrConfig({
+    this.preferred = OcrEngineType.system,
+    this.fallback = const [OcrEngineType.cloud, OcrEngineType.localAi],
+    this.cloudEndpoint,
+    this.cloudApiKey,
+    this.minConfidence = 0.2,
+  });
+
+  /// Default config: system OCR first, no cloud/local-AI fallback (privacy-first).
+  /// The app can override to add fallback when the user opts in.
+  const OcrConfig.privacyFirst()
+      : preferred = OcrEngineType.system,
+        fallback = const [],
+        cloudEndpoint = null,
+        cloudApiKey = null,
+        minConfidence = 0.2;
+
+  OcrConfig copyWith({
+    OcrEngineType? preferred,
+    List<OcrEngineType>? fallback,
+    String? cloudEndpoint,
+    String? cloudApiKey,
+    double? minConfidence,
+  }) {
+    return OcrConfig(
+      preferred: preferred ?? this.preferred,
+      fallback: fallback ?? this.fallback,
+      cloudEndpoint: cloudEndpoint ?? this.cloudEndpoint,
+      cloudApiKey: cloudApiKey ?? this.cloudApiKey,
+      minConfidence: minConfidence ?? this.minConfidence,
+    );
+  }
+}

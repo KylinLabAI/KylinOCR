@@ -1,0 +1,79 @@
+# core/cloud — Cloud OCR Service
+
+**Status:** Placeholder — not yet implemented.
+
+## Purpose
+
+Remote OCR service accessed via HTTP. Highest accuracy (server-grade models,
+large context) but sends the original image to a third-party server —
+privacy-sensitive. Only used when the user explicitly opts in and configures
+an endpoint.
+
+## Planned providers
+
+| Provider | API | Strength | Status |
+|----------|-----|----------|--------|
+| Kylin Cloud OCR | REST `/recognize` | Self-hosted, medical-tuned | Planned |
+| Azure Computer Vision | REST `/vision/v3.2/ocr` | Multi-language, mature | Planned |
+| Google Cloud Vision | REST `/v1/images:annotate` | High accuracy | Planned |
+| Tencent OCR | REST `/ocr/general` | Chinese-optimized | Planned |
+| Baidu OCR | REST `/rest/2.0/ocr/v1/general_basic` | Chinese ID card / medical | Planned |
+
+## Architecture
+
+```
+wrappers/{dart,java,swift}/  ← language bindings (HTTP client)
+        │
+        ▼
+core/cloud/                   ← language-agnostic HTTP contract
+├── api_spec.yaml             ← OpenAPI spec for /recognize endpoint
+├── providers/                ← per-provider adapter implementations
+│   ├── kylin.go           ← self-hosted adapter (reference impl in Go)
+│   ├── azure.go
+│   ├── google.go
+│   └── tencent.go
+└── README.md
+```
+
+## HTTP contract (canonical)
+
+All cloud providers conform to a unified request/response shape so the
+wrapper layer is provider-agnostic:
+
+```http
+POST {endpoint}/recognize
+Authorization: Bearer {api_key}
+Content-Type: multipart/form-data
+
+image=<binary file>
+```
+
+```json
+{
+  "blocks": [
+    { "text": "...", "bbox": [x1, y1, x2, y2], "confidence": 0.95 }
+  ],
+  "latency_ms": 234,
+  "provider": "azure"
+}
+```
+
+## Why no C/C++ here
+
+Cloud OCR is network I/O bound — the CPU cost is negligible compared to
+latency. Implementations can live directly in each language wrapper (Dart
+`http`, Java `OkHttp`, Swift `URLSession`) with no shared core needed.
+
+The only shared artifact is the `api_spec.yaml` (OpenAPI) so all wrappers
+agree on the request/response contract.
+
+## Privacy considerations
+
+- **Default: disabled.** The OCR engine config (`OcrConfig`) defaults to
+  `OcrEngineType.system` with no cloud fallback.
+- **Explicit opt-in required.** The app's Settings screen must surface a
+  clear "Allow cloud OCR" toggle.
+- **Medical images.** For medical records, prefer system or local-AI OCR.
+  Cloud OCR should warn the user before uploading.
+- **Audit log.** When cloud OCR is used, record the provider + timestamp
+  in a local audit log so the user can review what was sent.
