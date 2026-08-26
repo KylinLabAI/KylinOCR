@@ -1,3 +1,78 @@
 # KylinOCR
 
-KylinOCR-style generic OCR SDK. See `docs/`, `examples/`.
+KylinOCR is a brand-agnostic, cross-platform OCR SDK. Its C++ core exposes a
+stable **C ABI** (cls / det / rec / ocr) that runs identically on iOS, macOS,
+Android, Windows and HarmonyOS NEXT via ONNX Runtime, and can be consumed
+directly (prebuilt library / FFI) or through thin language wrappers. It is an
+SDK, not an app: there is no App System Logger and no bundle id — consumers
+integrate the binary/core artifact.
+
+## Features
+
+- **One C ABI, every platform** — the same `kylin_cls_* / kylin_det_* /
+  kylin_rec_* / kylin_ocr_*` functions are called via C interop (iOS/macOS),
+  JNI (Android), P/Invoke (Windows) and NAPI (HarmonyOS NEXT).
+- **On-device PaddleOCR pipeline** — direction classification (cls) → text
+  detection (det, DB) → text recognition (rec, SVTR-LCNet), plus the combined
+  `kylin_ocr` det+rec pipeline.
+- **Offline by default** — ONNX Runtime inference with no network dependency;
+  models are ~9 MB total and downloaded separately.
+- **Thin wrappers only** — Dart/Java/Swift/ObjC wrappers just register a
+  channel and delegate to the core; no OCR logic is reimplemented.
+- **Centrally distributed** — package artifacts land in `dist/packages/`
+  (lib + include), build outputs in `dist/build/`.
+
+## Repository layout
+
+```
+KylinOCR/
+├── core/            # standalone package (zero wrapper dependency; C ABI / prebuilt lib)
+│   ├── native/      #   per-platform system OCR (ios/macos/android/ohos/windows)
+│   ├── local/       #   cross-platform C/C++ shared core (cls/det/rec/ocr)
+│   └── cloud/       #   cloud OCR (placeholder)
+├── wrappers/        # thin per-language packages, delegate to core/cpp
+├── examples/        # integration demos (core_only_cpp, dart_with_core, dart_with_wrapper)
+├── test/            # centralized tests (core + wrappers layered)
+├── docs/            # architecture + API docs
+├── dist/            # centralized distribution (gitignored except .gitkeep + README)
+└── scripts/         # build / sync / package -> dist / build_docs
+```
+
+## Which integration path should I use?
+
+Choose how deeply you want to integrate. The core C ABI is always underneath;
+wrappers are just convenience bindings over it.
+
+| If you…                                            | Use                            | What you get                                          |
+|----------------------------------------------------|--------------------------------|-------------------------------------------------------|
+| Control the platform, want zero runtime deps      | `core/` C ABI / prebuilt lib    | Full cls/det/rec/ocr control, no wrapper, `dist/packages` |
+| Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | OcrEngine facade delegating to core/local + system/cloud providers |
+| Are interop-only from another language            | `wrappers/<lang>/`              | Thin channel + delegation layer, headers included     |
+| Don't want on-device inference at all            | cloud API (optional)            | HTTP provider, opt-in, e.g. `cloud_ocr_provider.dart` |
+
+Decision flow:
+
+1. **Need on-device / offline OCR, and can call a C ABI?** → `core/`
+   (see `examples/core_only_cpp`).
+2. **In a Flutter app?** → `wrappers/dart` —
+   `core` vs `wrapper` facade (see `examples/dart_with_core`,
+   `examples/dart_with_wrapper`).
+3. **Everywhere else (Java/Swift/ObjC)?** → the matching `wrappers/<lang>/`.
+4. **Prefer remote processing?** → enable the cloud provider on top of core.
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — module layout and how
+  core / wrappers / dist fit together.
+- [docs/api.md](docs/api.md) — the exported C ABI reference for cls / det /
+  rec / ocr.
+
+## Building & packaging
+
+```bash
+# Build core/local and stage artifacts into dist/packages/
+./scripts/package.sh
+```
+
+See `core/local/README.md` for the detailed build matrix (Desktop/CI, Android
+Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
