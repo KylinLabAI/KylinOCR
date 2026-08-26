@@ -35,7 +35,7 @@
 - `<arch>` 取值：`arm64` / `x86_64` / `arm-v7a` / … （按构建矩阵）。
 - 产物一律使用 `kylin_*` 命名；禁止再出现 `sancask_*`。
 
-## GitHub workflow 约定（供 table / 阶段参考）
+## GitHub workflow 约定（已实现：`.github/workflows/release.yml`）
 
 - 触发：打 tag（`v0.1.0`）→ 触发 build + release；手动 workflow_dispatch 也可。
 - Job 拆分（各 job 独立、可复用）：
@@ -44,6 +44,7 @@
   3. `package-kylin-ocr`：下载资产 → 重组包内 `ios/`、`android/` → 生成 `kylin_ocr` 包。
   4. `publish-local-pub`：`dart pub publish` 到本地/私有 pub 源（hosted）。
 - 网络权限注意：内网消费方访问私有 pub 源时，需在 SanCask 侧配置 hosted 源（`PUB_HOSTED_URL` 或 `--hosted-url`）。
+- 本地单机发布可直接用 `scripts/publish_local_pub.sh`（配合 `PUB_HOSTED_URL`）。
 
 ## 打包进包的关键规则
 
@@ -77,7 +78,8 @@
 
 ## 后续待办
 
+- [x] 落实 GitHub workflow 到 `.github/workflows/release.yml`（已实现：build → release → package → publish）。
+- [x] 本地/私有 pub 发布脚本 `scripts/publish_local_pub.sh`（配合 `PUB_HOSTED_URL`；`pub_server` 参考实现无空安全，推荐用空安全 registry 或内网私有源）。
 - [ ] 确定本地/私有 pub registry 地址与部署方式（云端 / 内网单机）。
 - [ ] 确定 iOS xcframework、Android .so 的签名/公证策略（如需要）。
-- [ ] 落实 GitHub workflow 到 `.github/workflows/`（由后续任务实现）。
-- [ ] SanCask 侧配置 hosted 源并做一次端到端真机验证。
+- [ ] SanCask 侧配置 hosted 源并做一次端到端真机验证（依赖 kylin_ocr ^0.1.0 正式发布或私有源可达）。
