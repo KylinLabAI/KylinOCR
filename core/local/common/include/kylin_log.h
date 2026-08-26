@@ -59,4 +59,4 @@ void log_fatal(std::string_view component, std::string_view msg,
 
 }  // namespace kylin
 
-#endif  // SANCASK_LOG_H
+#endif  // KYLIN_LOG_H

@@ -32,3 +32,8 @@ compile_commands.json
 *.ninja
 .ninja_*
 ninja_*
+
+# Generated build caches (dart/flutter/gradle)
+.dart_tool/
+.gradle/
+.gradle.v2/
