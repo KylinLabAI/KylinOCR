@@ -10,12 +10,12 @@ import '../ocr_text_block.dart';
 /// - ONNX Runtime with a quantized OCR model
 /// - Paddle Lite
 ///
-/// The C/C++ core (`sancask_ocr_core`) is shared across all language SDKs
+/// The C/C++ core (`kylin_ocr_core`) is shared across all language SDKs
 /// (Dart/Java/Swift/JS) — only the FFI binding differs per language.
 ///
 /// When implemented, this provider will:
-/// 1. `dart:ffi` load the `libsancask_ocr_core.so` / `.dylib` / `.dll`
-/// 2. Call `sancask_ocr_recognize(imagePath, &outBlocks)` via FFI
+/// 1. `dart:ffi` load the `libkylin_ocr_core.so` / `.dylib` / `.dll`
+/// 2. Call `kylin_ocr_recognize(imagePath, &outBlocks)` via FFI
 /// 3. Marshal the C structs to [OcrTextBlock]s
 ///
 /// Images stay on-device — this is a fully offline, privacy-preserving provider.

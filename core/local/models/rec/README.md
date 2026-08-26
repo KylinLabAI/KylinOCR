@@ -41,7 +41,7 @@ https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/ppocr/utils/ppocr_
 ```
 
 Each line contains one character (UTF-8). The rec engine automatically inserts
-a CTC blank token at index 0 during `sancask_rec_create()`.
+a CTC blank token at index 0 during `kylin_rec_create()`.
 
 ## Input / output spec
 

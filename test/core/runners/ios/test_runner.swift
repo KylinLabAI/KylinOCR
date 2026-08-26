@@ -1,12 +1,12 @@
 // test_runner.swift — unified test runner for iOS.
 //
-// Calls SanCaskOcrCore (our engine), NOT VisionKit directly.
+// Calls KylinOcrCore (our engine), NOT VisionKit directly.
 // This verifies that OUR iOS engine code works correctly.
 //
 // IMPORTANT: iOS cannot run standalone command-line executables. This file
 // is compiled into an iOS test app (or run via `xcodebuild test`) that:
 //   1. Loads a test image from the app bundle
-//   2. Calls SanCaskOcrCore.recognize()
+//   2. Calls KylinOcrCore.recognize()
 //   3. Outputs JSON with the same format as other platforms
 //
 // The JSON output is identical to macOS test_runner.swift — see that file
@@ -14,7 +14,7 @@
 //
 // How to run on iOS:
 //   1. Create an iOS Test App target in Xcode
-//   2. Add core/native/ios/SanCaskOcrCore.swift to the target
+//   2. Add core/native/ios/KylinOcrCore.swift to the target
 //   3. Add this file to the target
 //   4. Add test images to the app bundle (copy from test/testfiles/)
 //   5. Run on a physical device (Vision framework requires real hardware
@@ -23,7 +23,7 @@
 //      Xcode > Window > Devices and Simulators > [device] > App Container
 //
 // Compile (within Xcode test target — not a standalone command):
-//   This file + ../../core/native/ios/SanCaskOcrCore.swift are compiled
+//   This file + ../../core/native/ios/KylinOcrCore.swift are compiled
 //   together as part of the iOS test app target.
 
 import Foundation
@@ -54,7 +54,7 @@ class IOSTestRunner {
         }
 
         // --- Call OUR engine, not VisionKit directly ---
-        let core = SanCaskOcrCore()
+        let core = KylinOcrCore()
         let startTime = DispatchTime.now()
 
         core.recognize(imagePath: imagePath) { result in
@@ -92,7 +92,7 @@ class IOSTestRunner {
 
                 let result: [String: Any] = [
                     "platform": "iOS",
-                    "engine": "SanCaskOcrCore",
+                    "engine": "KylinOcrCore",
                     "image_path": imagePath,
                     "image_width": cgImage.width,
                     "image_height": cgImage.height,
@@ -106,7 +106,7 @@ class IOSTestRunner {
                 completion(result)
 
             case .failure(let error):
-                completion(["error": "SanCaskOcrCore failed: \(error)"])
+                completion(["error": "KylinOcrCore failed: \(error)"])
             }
         }
     }

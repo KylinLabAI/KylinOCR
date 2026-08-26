@@ -1,12 +1,12 @@
 // test_runner.ets — unified test runner for HarmonyOS (鸿蒙).
 //
-// Calls SanCaskOcrCore (our engine), NOT Core Vision directly.
+// Calls KylinOcrCore (our engine), NOT Core Vision directly.
 // This verifies that OUR HarmonyOS engine code works correctly.
 //
 // IMPORTANT: HarmonyOS cannot run standalone command-line executables.
 // This file is compiled into a HarmonyOS test module (Hypium UI test)
 // that runs on a device or emulator:
-//   1. Add core/native/ohos/src/main/ets/SanCaskOcrCore.ets to the
+//   1. Add core/native/ohos/src/main/ets/KylinOcrCore.ets to the
 //      test module's source set (or reference via ohpm dependency)
 //   2. Add this file to the test module's ets Pages
 //   3. Add test images to the test module's resources/rawfile/
@@ -16,7 +16,7 @@
 // The JSON output schema is identical to other platforms
 // (platform/engine/latency_ms/blocks/text/etc.).
 
-import { SanCaskOcrCore } from '../../core/native/ohos/src/main/ets/SanCaskOcrCore';
+import { KylinOcrCore } from '../../core/native/ohos/src/main/ets/KylinOcrCore';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 
@@ -40,7 +40,7 @@ export class OhosTestRunner {
     const imageHeight = imageInfo.size.height;
 
     // --- Call OUR engine, not Core Vision directly ---
-    const core = new SanCaskOcrCore();
+    const core = new KylinOcrCore();
     const startTime = Date.now();
 
     try {
@@ -74,7 +74,7 @@ export class OhosTestRunner {
 
       return {
         platform: 'HarmonyOS',
-        engine: 'SanCaskOcrCore',
+        engine: 'KylinOcrCore',
         image_path: imagePath,
         image_width: imageWidth,
         image_height: imageHeight,
@@ -87,7 +87,7 @@ export class OhosTestRunner {
       } as Record<string, Object>;
     } catch (e) {
       const error = e as Error;
-      return { error: `SanCaskOcrCore failed: ${error.message}` } as Record<string, Object>;
+      return { error: `KylinOcrCore failed: ${error.message}` } as Record<string, Object>;
     } finally {
       imageSource.release();
       fileIo.closeSync(file);

@@ -3,7 +3,7 @@
   <!--
     test_runner.csproj - .NET project for the Windows OCR test runner.
 
-    Compiles test_runner.cs + SanCaskOcrCore.cs (from core/native/windows/)
+    Compiles test_runner.cs + KylinOcrCore.cs (from core/native/windows/)
     into a console executable that exercises our OCR engine against fixture
     images. Driven by ../../run_test.py.
 
@@ -15,10 +15,10 @@
     <OutputType>Exe</OutputType>
     <!-- .NET 8 LTS + WinRT projection (Windows.Media.Ocr / Windows.Graphics.Imaging). -->
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <RootNamespace>SanCask.OcrTest</RootNamespace>
+    <RootNamespace>Kylin.OcrTest</RootNamespace>
     <!-- Match the binary name expected by run_test.py. -->
-    <AssemblyName>sancask_test_runner_windows</AssemblyName>
-    <!-- SanCaskOcrCore.cs uses nullable reference types (Type?, object?). -->
+    <AssemblyName>kylin_test_runner_windows</AssemblyName>
+    <!-- KylinOcrCore.cs uses nullable reference types (Type?, object?). -->
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -27,9 +27,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Single source of truth: reference SanCaskOcrCore.cs from core/native/windows/
+    <!-- Single source of truth: reference KylinOcrCore.cs from core/native/windows/
          (same pattern as Android's build.gradle srcDirs — no code copying). -->
-    <Compile Include="..\..\..\core\native\windows\SanCaskOcrCore.cs" Link="SanCaskOcrCore.cs" />
+    <Compile Include="..\..\..\core\native\windows\KylinOcrCore.cs" Link="KylinOcrCore.cs" />
   </ItemGroup>
 
   <ItemGroup>

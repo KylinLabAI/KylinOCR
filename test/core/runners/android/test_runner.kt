@@ -1,12 +1,12 @@
 // test_runner.kt — unified test runner for Android.
 //
-// Calls SanCaskOcrCore (our engine), NOT ML Kit directly.
+// Calls KylinOcrCore (our engine), NOT ML Kit directly.
 // This verifies that OUR Android engine code works correctly.
 //
 // IMPORTANT: Android cannot run standalone command-line executables.
 // This file is compiled into an Android instrumented test (androidTest)
 // that runs on a device or emulator:
-//   1. Add core/native/android/src/main/kotlin/.../SanCaskOcrCore.kt
+//   1. Add core/native/android/src/main/kotlin/.../KylinOcrCore.kt
 //      to the androidTest source set (or reference via build.gradle)
 //   2. Add this file to the androidTest source set
 //   3. Add test images to androidTest/assets/ (copy from test/testfiles/)
@@ -15,13 +15,13 @@
 // The JSON output schema is identical to other platforms
 // (platform/engine/latency_ms/blocks/text/etc.).
 
-package tech.kylinlab.sancask.ocr.test
+package tech.kylinlab.kylin.ocr.test
 
 import android.content.Context
 import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
-import tech.kylinlab.sancask.ocr.SanCaskOcrCore
+import tech.kylinlab.kylin.ocr.KylinOcrCore
 import java.io.File
 
 /// Android test runner — runs on-device via instrumented tests.
@@ -45,10 +45,10 @@ class AndroidTestRunner(private val context: Context) {
         val imageHeight = options.outHeight
 
         // --- Call OUR engine, not ML Kit directly ---
-        val core = SanCaskOcrCore(context)
+        val core = KylinOcrCore(context)
         val startTime = System.nanoTime()
 
-        // SanCaskOcrCore uses callbacks — use a latch to block
+        // KylinOcrCore uses callbacks — use a latch to block
         val latch = java.util.concurrent.CountDownLatch(1)
         var resultBlocks: List<Map<String, Any>> = emptyList()
         var resultError: String? = null
@@ -69,7 +69,7 @@ class AndroidTestRunner(private val context: Context) {
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
 
         if (resultError != null) {
-            return JSONObject().put("error", "SanCaskOcrCore failed: $resultError")
+            return JSONObject().put("error", "KylinOcrCore failed: $resultError")
         }
 
         // Sort blocks by bbox y1 (top), then x1 (left)
@@ -87,7 +87,7 @@ class AndroidTestRunner(private val context: Context) {
 
         return JSONObject().apply {
             put("platform", "Android")
-            put("engine", "SanCaskOcrCore")
+            put("engine", "KylinOcrCore")
             put("image_path", imagePath)
             put("image_width", imageWidth)
             put("image_height", imageHeight)

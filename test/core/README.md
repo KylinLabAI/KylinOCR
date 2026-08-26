@@ -1,7 +1,7 @@
-# SanCask OCR Engine Test Automation
+# Kylin OCR Engine Test Automation
 
-Unified test automation for `sancask_ocr_engine`. Verifies that **our engine**
-(`SanCaskOcrCore`) works correctly — test runners call the engine, NOT the
+Unified test automation for `kylin_ocr`. Verifies that **our engine**
+(`KylinOcrCore`) works correctly — test runners call the engine, NOT the
 system SDK directly. This catches bugs in our wrapper code, not just in the
 underlying OCR API.
 
@@ -14,12 +14,12 @@ test/
 ├── case_lists/
 │   ├── regression.txt         ← Pre-merge case list (small, fast)
 │   └── benchmark.txt          ← Weekly CI/CD case list (all testfiles)
-├── runners/                   ← Platform test runners (all call SanCaskOcrCore)
-│   ├── macos/test_runner.swift    ← core/native/macos/SanCaskOcrCore
-│   ├── ios/test_runner.swift      ← core/native/ios/SanCaskOcrCore (on-device)
-│   ├── windows/test_runner.cs     ← core/native/windows/SanCaskOcrCore
-│   ├── android/test_runner.kt     ← core/native/android/SanCaskOcrCore (on-device)
-│   └── ohos/test_runner.ets       ← core/native/ohos/SanCaskOcrCore (on-device)
+├── runners/                   ← Platform test runners (all call KylinOcrCore)
+│   ├── macos/test_runner.swift    ← core/native/macos/KylinOcrCore
+│   ├── ios/test_runner.swift      ← core/native/ios/KylinOcrCore (on-device)
+│   ├── windows/test_runner.cs     ← core/native/windows/KylinOcrCore
+│   ├── android/test_runner.kt     ← core/native/android/KylinOcrCore (on-device)
+│   └── ohos/test_runner.ets       ← core/native/ohos/KylinOcrCore (on-device)
 └── testfiles/                 ← OCR test fixtures (images + labeled text only)
     ├── bingli_mz_1.jpg        ← Input image (OCR input)
     ├── bingli_mz_1.txt        ← Labeled text (OCR ground truth)
@@ -29,7 +29,7 @@ test/
 **Note:** `testfiles/` contains only OCR-related fixtures: images
 (`.jpg`/`.png`/`.jpeg`/`.pdf`) and labeled ground-truth text (`.txt`).
 Structured extraction ground truth (`.expected.json`) belongs in
-`sancask_field_extractor/test/testfiles/` — do NOT add `.expected.json`
+`kylin_field_extractor/test/testfiles/` — do NOT add `.expected.json`
 files here.
 
 ## Two modes, same script
@@ -46,7 +46,7 @@ difference is the case list. Each run produces both **performance metrics**
 ## Quick start (macOS)
 
 ```bash
-cd sancask_ocr_engine
+cd kylin_ocr
 
 # Pre-merge regression (fast, 1 file)
 python3 test/run_test.py regression
@@ -80,7 +80,7 @@ Sample output:
 
 ## What each run measures
 
-Every test run calls `SanCaskOcrCore.recognize(imagePath)` and produces:
+Every test run calls `KylinOcrCore.recognize(imagePath)` and produces:
 
 **Performance metrics:**
 | Metric | Meaning |
@@ -99,9 +99,9 @@ Every test run calls `SanCaskOcrCore.recognize(imagePath)` and produces:
 Pass/fail uses `max(sequential, recall)` ≥ threshold (default 0.85). Block
 ordering is an engine artifact, not a recognition quality signal.
 
-## Why call SanCaskOcrCore, not the system SDK directly?
+## Why call KylinOcrCore, not the system SDK directly?
 
-The test runner calls `SanCaskOcrCore` — our engine wrapper. This verifies:
+The test runner calls `KylinOcrCore` — our engine wrapper. This verifies:
 1. Our engine loads images correctly (NSImage/UIImage/BitmapFactory/etc.)
 2. Our bbox coordinate conversion works (normalized → pixel)
 3. Our output format (`text`/`bbox`/`confidence`) is correct
@@ -133,7 +133,7 @@ comments in each file for setup instructions.
 5. Run `python3 test/run_test.py <name>` to verify
 
 **Do NOT add `.expected.json` files** to `test/testfiles/` — structured
-extraction ground truth belongs in `sancask_field_extractor/test/testfiles/`.
+extraction ground truth belongs in `kylin_field_extractor/test/testfiles/`.
 
 ## CI/CD integration
 
@@ -141,7 +141,7 @@ extraction ground truth belongs in `sancask_field_extractor/test/testfiles/`.
 # Pre-merge gate (fast)
 - name: OCR regression test
   run: |
-    cd sancask_ocr_engine
+    cd kylin_ocr
     python3 test/run_test.py regression --threshold 0.85
 
 # Weekly benchmark (slow, all files)
@@ -149,7 +149,7 @@ extraction ground truth belongs in `sancask_field_extractor/test/testfiles/`.
   schedule:
     - cron: "0 3 * * 1"  # Monday 03:00 UTC
   run: |
-    cd sancask_ocr_engine
+    cd kylin_ocr
     python3 test/run_test.py benchmark --threshold 0.85
 ```
 

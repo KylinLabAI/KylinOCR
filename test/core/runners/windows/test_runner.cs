@@ -1,6 +1,6 @@
 // test_runner.cs — unified test runner for Windows.
 //
-// Calls SanCaskOcrCore (our engine), NOT Windows.Media.Ocr directly.
+// Calls KylinOcrCore (our engine), NOT Windows.Media.Ocr directly.
 // This verifies that OUR engine code works correctly.
 //
 // Output: single JSON object with both performance metrics AND recognized
@@ -8,10 +8,10 @@
 //
 // Compile (run_test.py does this automatically on Windows):
 //   dotnet build test/runners/windows/test_runner.csproj -c Release \
-//          -o %TEMP%\SanCask\windows_build
+//          -o %TEMP%\Kylin\windows_build
 //
 // Run:
-//   %TEMP%\SanCask\windows_build\sancask_test_runner_windows.exe <image-path>
+//   %TEMP%\Kylin\windows_build\kylin_test_runner_windows.exe <image-path>
 //
 // Or build+run in one step:
 //   dotnet run --project test/runners/windows/test_runner.csproj -- <image-path>
@@ -21,9 +21,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
-using SanCask.OcrCore;
+using Kylin.OcrCore;
 
-namespace SanCask.OcrTest
+namespace Kylin.OcrTest
 {
     class TestRunner
     {
@@ -43,7 +43,7 @@ namespace SanCask.OcrTest
             }
 
             // --- Call OUR engine, not Windows.Media.Ocr directly ---
-            var core = new SanCaskOcrCore();
+            var core = new KylinOcrCore();
             if (!core.IsAvailable())
             {
                 Console.Error.WriteLine(
@@ -100,7 +100,7 @@ namespace SanCask.OcrTest
             var result = new
             {
                 platform = "Windows",
-                engine = "SanCaskOcrCore",
+                engine = "KylinOcrCore",
                 image_path = imagePath,
                 image_width = imageWidth,
                 image_height = imageHeight,

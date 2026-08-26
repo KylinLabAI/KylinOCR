@@ -1,6 +1,6 @@
 // test_runner.swift — unified test runner for macOS.
 //
-// Calls SanCaskOcrCore (our engine), NOT VisionKit directly. This verifies
+// Calls KylinOcrCore (our engine), NOT VisionKit directly. This verifies
 // that OUR engine code works correctly — if VisionKit changes behavior or
 // our wrapper has a bug, this test will catch it.
 //
@@ -10,7 +10,7 @@
 //
 //   {
 //     "platform": "macOS",
-//     "engine": "SanCaskOcrCore",
+//     "engine": "KylinOcrCore",
 //     "image_path": "...",
 //     "image_width": 3072,
 //     "image_height": 4096,
@@ -25,12 +25,12 @@
 // Compile (run_test.py does this automatically):
 //   swiftc -O -parse-as-library \
 //     -framework Foundation -framework AppKit -framework Vision \
-//     ../../core/native/macos/SanCaskOcrCore.swift \
+//     ../../core/native/macos/KylinOcrCore.swift \
 //     test_runner.swift \
-//     -o /tmp/sancask_test_runner_macos
+//     -o /tmp/kylin_test_runner_macos
 //
 // Run:
-//   /tmp/sancask_test_runner_macos /path/to/image.png
+//   /tmp/kylin_test_runner_macos /path/to/image.png
 
 import Foundation
 import AppKit
@@ -59,7 +59,7 @@ struct TestRunner {
         }
 
         // --- Call OUR engine, not VisionKit directly ---
-        let core = SanCaskOcrCore()
+        let core = KylinOcrCore()
         let startTime = DispatchTime.now()
 
         core.recognize(imagePath: imagePath) { result in
@@ -81,13 +81,13 @@ struct TestRunner {
 
             case .failure(let error):
                 FileHandle.standardError.write(
-                    "SanCaskOcrCore failed: \(error)\n".data(using: .utf8)!
+                    "KylinOcrCore failed: \(error)\n".data(using: .utf8)!
                 )
                 exit(3)
             }
         }
 
-        // SanCaskOcrCore dispatches completion to the main queue.
+        // KylinOcrCore dispatches completion to the main queue.
         // Start the main run loop so the completion can fire.
         dispatchMain()
     }
@@ -127,7 +127,7 @@ struct TestRunner {
 
         let result: [String: Any] = [
             "platform": "macOS",
-            "engine": "SanCaskOcrCore",
+            "engine": "KylinOcrCore",
             "image_path": imagePath,
             "image_width": imageWidth,
             "image_height": imageHeight,

@@ -1,1 +1,0 @@
-/Users/kylin/dev/Workspace/SanCask/SanCask/sancask_app/build/sancask_ocr_engine/intermediates/cxx/Debug/28v1i415/obj/x86_64

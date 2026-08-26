@@ -1,0 +1,232 @@
+// kylin_rec.cpp — PaddleOCR text recognition implementation (SVTR-LCNet).
+//
+// Uses ONNX Runtime for inference with CTC greedy decoding.
+// Recognizes text from a cropped text region image (provided by det).
+//
+// Model: ch_PP-OCRv4_rec_infer.onnx (SVTR-LCNet)
+// Input:  [1, 3, 48, W] — height fixed at 48, width dynamic (aspect-ratio
+//         preserving, capped at max_width)
+// Output: [1, seq_len, num_classes] → CTC greedy decode → text string
+// Preproc: resize height to 48, width = 48 × (img_w / img_h) capped at max,
+//          normalize (mean=0.5, std=0.5), CHW transpose
+// Postproc: softmax → argmax per timestep → CTC decode (skip blanks and
+//           consecutive duplicates) → map indices to dictionary characters
+//
+// See kylin_rec.h for the public C API.
+#include "kylin_rec.h"
+#include "kylin_image.h"
+
+#include <onnxruntime_cxx_api.h>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <cmath>
+#include <algorithm>
+#include <memory>
+
+struct KylinRec {
+    Ort::Env env;
+    Ort::Session session{nullptr};
+    std::vector<std::string> dict;  // character dictionary (index 0 = CTC blank)
+
+    explicit KylinRec(OrtLoggingLevel level)
+        : env(level, "kylin_rec") {}
+};
+
+// PaddleOCR rec standard parameters
+static constexpr int REC_HEIGHT = 48;
+static constexpr int REC_MAX_WIDTH = 320;  // max input width
+static constexpr float MEAN[3] = {0.5f, 0.5f, 0.5f};
+static constexpr float STD[3]  = {0.5f, 0.5f, 0.5f};
+
+/// Load the PaddleOCR dictionary file (one character per line, UTF-8).
+/// A CTC blank token is inserted at index 0 (PaddleOCR convention).
+static bool load_dict(const char* path, std::vector<std::string>& dict) {
+    std::ifstream file(path);
+    if (!file.is_open()) return false;
+
+    dict.clear();
+    dict.emplace_back("<blank>");  // CTC blank at index 0
+
+    std::string line;
+    while (std::getline(file, line)) {
+        // Strip trailing \r for Windows-format files
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        dict.push_back(line);
+    }
+    return true;
+}
+
+/// Compute softmax of a row and return the argmax index + its probability.
+static void softmax_argmax(const float* row, int num_classes,
+                           int& out_idx, float& out_prob) {
+    // Numerical stability: subtract max
+    float max_val = row[0];
+    for (int i = 1; i < num_classes; ++i) {
+        if (row[i] > max_val) max_val = row[i];
+    }
+
+    float sum = 0.0f;
+    std::vector<float> probs(num_classes);
+    for (int i = 0; i < num_classes; ++i) {
+        probs[i] = std::exp(row[i] - max_val);
+        sum += probs[i];
+    }
+
+    int max_idx = 0;
+    float max_prob = probs[0];
+    for (int i = 1; i < num_classes; ++i) {
+        if (probs[i] > max_prob) {
+            max_prob = probs[i];
+            max_idx = i;
+        }
+    }
+
+    out_idx = max_idx;
+    out_prob = (sum > 0.f) ? (max_prob / sum) : 0.f;
+}
+
+extern "C" {
+
+KylinRec* kylin_rec_create(const char* model_path, const char* dict_path) {
+    if (!model_path || !dict_path) return nullptr;
+
+    auto* engine = new (std::nothrow) KylinRec(ORT_LOGGING_LEVEL_WARNING);
+    if (!engine) return nullptr;
+
+    // Load dictionary
+    if (!load_dict(dict_path, engine->dict)) {
+        delete engine;
+        return nullptr;
+    }
+
+    Ort::SessionOptions opts;
+    opts.SetIntraOpNumThreads(1);
+    opts.SetGraphOptimizationLevel(
+        GraphOptimizationLevel::ORT_ENABLE_ALL);
+
+    try {
+        engine->session = Ort::Session(engine->env, model_path, opts);
+    } catch (...) {
+        delete engine;
+        return nullptr;
+    }
+    return engine;
+}
+
+int kylin_rec_recognize(KylinRec* handle,
+                          const uint8_t* rgb_data,
+                          int width, int height,
+                          char* out_text, int out_text_size,
+                          float* out_confidence) {
+    if (!handle || !rgb_data || !out_text || out_text_size <= 0) return -1;
+    if (width <= 0 || height <= 0) return -1;
+
+    out_text[0] = '\0';
+
+    // --- Preprocess: resize preserving aspect ratio ---
+    float aspect = static_cast<float>(width) / height;
+    int rec_w = static_cast<int>(REC_HEIGHT * aspect);
+    rec_w = std::min(rec_w, REC_MAX_WIDTH);
+    rec_w = std::max(rec_w, 1);  // at least 1 pixel wide
+
+    kylin::Image img;
+    img.width = width;
+    img.height = height;
+    img.channels = 3;
+    img.data.assign(rgb_data, rgb_data + static_cast<size_t>(width) * height * 3);
+
+    auto resized = kylin::resize_bilinear(img, rec_w, REC_HEIGHT);
+    auto tensor_data = kylin::to_chw_normalized(resized, MEAN, STD);
+
+    // --- Run inference ---
+    std::array<int64_t, 4> shape = {1, 3, REC_HEIGHT, rec_w};
+    auto mem_info = Ort::MemoryInfo::CreateCpu(
+        OrtArenaAllocator, OrtMemTypeDefault);
+
+    Ort::Value input = Ort::Value::CreateTensor<float>(
+        mem_info, tensor_data.data(), tensor_data.size(),
+        shape.data(), shape.size());
+
+    Ort::AllocatorWithDefaultOptions allocator;
+    auto input_name_alloc = handle->session.GetInputNameAllocated(0, allocator);
+    auto output_name_alloc = handle->session.GetOutputNameAllocated(0, allocator);
+    const char* input_names[] = {input_name_alloc.get()};
+    const char* output_names[] = {output_name_alloc.get()};
+
+    std::vector<Ort::Value> outputs;
+    try {
+        outputs = handle->session.Run(
+            Ort::RunOptions{nullptr},
+            input_names, &input, 1,
+            output_names, 1);
+    } catch (...) {
+        return -1;
+    }
+
+    if (outputs.empty()) return -1;
+
+    // --- Get output shape [1, seq_len, num_classes] ---
+    auto& out_tensor = outputs[0];
+    auto type_shape = out_tensor.GetTensorTypeAndShapeInfo();
+    auto out_shape = type_shape.GetShape();
+
+    // seq_len is the second dimension (or first if batch is squeezed)
+    int seq_len = 0;
+    int num_classes = 0;
+    if (out_shape.size() == 3) {
+        seq_len = static_cast<int>(out_shape[1]);
+        num_classes = static_cast<int>(out_shape[2]);
+    } else if (out_shape.size() == 2) {
+        seq_len = static_cast<int>(out_shape[0]);
+        num_classes = static_cast<int>(out_shape[1]);
+    } else {
+        return -1;
+    }
+
+    if (seq_len <= 0 || num_classes <= 0) return -1;
+
+    float* out_data = out_tensor.GetTensorMutableData<float>();
+
+    // --- CTC greedy decode ---
+    std::string result;
+    float total_conf = 0.0f;
+    int char_count = 0;
+    int prev_idx = -1;  // previous decoded index (for CTC duplicate removal)
+
+    for (int t = 0; t < seq_len; ++t) {
+        const float* row = out_data + t * num_classes;
+
+        int max_idx = 0;
+        float max_prob = 0.0f;
+        softmax_argmax(row, num_classes, max_idx, max_prob);
+
+        // CTC: skip blank (index 0) and consecutive duplicates
+        if (max_idx != 0 && max_idx != prev_idx) {
+            if (max_idx < static_cast<int>(handle->dict.size())) {
+                result += handle->dict[max_idx];
+            }
+            total_conf += max_prob;
+            ++char_count;
+        }
+        prev_idx = max_idx;
+    }
+
+    // --- Output ---
+    if (out_confidence) {
+        *out_confidence = (char_count > 0) ? (total_conf / char_count) : 0.0f;
+    }
+
+    // Copy to output buffer (null-terminated)
+    int copy_len = std::min(static_cast<int>(result.size()), out_text_size - 1);
+    std::memcpy(out_text, result.data(), copy_len);
+    out_text[copy_len] = '\0';
+
+    return 0;
+}
+
+void kylin_rec_destroy(KylinRec* handle) {
+    delete handle;
+}
+
+}  // extern "C"

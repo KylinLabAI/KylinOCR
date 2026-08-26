@@ -50,7 +50,7 @@ boxes (4-point quadrilaterals):
 3. Map back to original image coordinates
 4. Find connected components (BFS flood fill, 4-connectivity)
 5. For each component: compute `minAreaRect` via rotating calipers on the
-   convex hull (see `sancask_geometry.h`)
+   convex hull (see `kylin_geometry.h`)
 6. Unclip (expand) each box by 1.6× ratio
 7. Filter boxes by area (≥ 16 px) and score (≥ 0.3)
 8. Return 4-point boxes (clockwise: top-left, top-right, bottom-right,
@@ -66,8 +66,8 @@ rec alone cannot process multi-line full images — it only works on
 single-line text crops produced by det. Therefore det is an essential
 prerequisite and cannot be omitted.
 
-The combined det + rec pipeline is exposed via the `sancask_ocr` C API
-(see `core/local/OCR/PaddleOCR/include/sancask_ocr.h`), which orchestrates
+The combined det + rec pipeline is exposed via the `kylin_ocr` C API
+(see `core/local/OCR/PaddleOCR/include/kylin_ocr.h`), which orchestrates
 det → crop → rec internally.
 
 ## Placement

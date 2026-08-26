@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""run_test.py — unified OCR test automation for sancask_ocr_engine.
+"""run_test.py — unified OCR test automation for kylin_ocr.
 
-Runs the platform-native test runner (which calls SanCaskOcrCore — OUR
+Runs the platform-native test runner (which calls KylinOcrCore — OUR
 engine, not the system SDK directly) on a list of test images, collects
 performance metrics + recognized text, and compares against labeled text
 where available.
@@ -46,7 +46,7 @@ CASE_LISTS_DIR = SCRIPT_DIR / "case_lists"
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"]
 
 # --- Temp directory (per AGENTS.md §9: {system-user-temp}/<app-name>/) ---
-TEMP_DIR = Path(tempfile.gettempdir()) / "SanCask"
+TEMP_DIR = Path(tempfile.gettempdir()) / "Kylin"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -97,8 +97,8 @@ def compile_runner():
 
     if sys.platform == "darwin":
         runner_src = SCRIPT_DIR / "runners" / "macos" / "test_runner.swift"
-        core_src = core_native_dir / "macos" / "SanCaskOcrCore.swift"
-        runner_bin = TEMP_DIR / "sancask_test_runner_macos"
+        core_src = core_native_dir / "macos" / "KylinOcrCore.swift"
+        runner_bin = TEMP_DIR / "kylin_test_runner_macos"
 
         print("Compiling macOS test runner...", file=sys.stderr)
         result = subprocess.run(
@@ -122,7 +122,7 @@ def compile_runner():
     elif sys.platform == "win32":
         project_file = SCRIPT_DIR / "runners" / "windows" / "test_runner.csproj"
         build_dir = TEMP_DIR / "windows_build"
-        runner_bin = build_dir / "sancask_test_runner_windows.exe"
+        runner_bin = build_dir / "kylin_test_runner_windows.exe"
 
         # Find dotnet: try PATH first, then ~/tools/dotnet (AGENTS.md convention).
         dotnet = shutil.which("dotnet")
@@ -214,7 +214,7 @@ def run_single_test(runner_bin, testcase, threshold):
     # Accuracy comparison (if .txt label exists)
     if label_file.is_file():
         actual_text = result_data.get("text", "")
-        actual_file = TEMP_DIR / "sancask_test_actual.txt"
+        actual_file = TEMP_DIR / "kylin_test_actual.txt"
         actual_file.write_text(actual_text, encoding="utf-8")
 
         compare_script = SCRIPT_DIR / "compare_text.py"
@@ -280,7 +280,7 @@ def print_help():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Unified OCR test automation for sancask_ocr_engine.",
+        description="Unified OCR test automation for kylin_ocr.",
         usage="%(prog)s <regression|benchmark|<testfile_name>> [--threshold 0.85]",
         add_help=False,
     )
@@ -316,7 +316,7 @@ def main():
     # --- Print header ---
     print("", file=sys.stderr)
     print("============================================", file=sys.stderr)
-    print("  SanCask OCR Engine Test", file=sys.stderr)
+    print("  Kylin OCR Engine Test", file=sys.stderr)
     print(f"  Mode: {args.mode} ({len(cases)} cases)", file=sys.stderr)
     print(f"  Platform: {platform_name}", file=sys.stderr)
     print(f"  Threshold: {args.threshold}", file=sys.stderr)

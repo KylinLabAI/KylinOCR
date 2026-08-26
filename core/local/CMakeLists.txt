@@ -1,4 +1,4 @@
-# CMakeLists.txt — builds the SanCask PaddleOCR shared core.
+# CMakeLists.txt — builds the Kylin PaddleOCR shared core.
 #
 # Folder structure (new):
 #   core/local/
@@ -7,13 +7,13 @@
 #     OCR/PaddleOCR/
 #       det/                                — text detection (DB)
 #       rec/                                — text recognition (SVTR-LCNet)
-#       src/sancask_ocr.cpp                 — combined det + rec pipeline
+#       src/kylin_ocr.cpp                 — combined det + rec pipeline
 #
 # This produces four shared libraries:
-#   - libsancask_cls.so  — direction classification (RotationDetect)
-#   - libsancask_det.so  — text detection
-#   - libsancask_rec.so  — text recognition
-#   - libsancask_ocr.so  — combined det + rec pipeline (links det + rec)
+#   - libkylin_cls.so  — direction classification (RotationDetect)
+#   - libkylin_det.so  — text detection
+#   - libkylin_rec.so  — text recognition
+#   - libkylin_ocr.so  — combined det + rec pipeline (links det + rec)
 #
 # Each platform links the appropriate library and calls the C API via its
 # native interop (JNI on Android, C interop on iOS/macOS, P/Invoke on Windows,
@@ -30,7 +30,7 @@
 #     -DONNXRUNTIME_INCLUDE_DIR=/path/to/onnxruntime/include
 #   cmake --build . --config Release
 cmake_minimum_required(VERSION 3.14)
-project(sancask_ocr_local CXX)
+project(kylin_ocr_local CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,10 +59,10 @@ endif()
 message(STATUS "ONNX Runtime lib: ${ONNXRUNTIME_LIB}")
 message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
 
-# Common include dir (sancask_image.h, sancask_geometry.h)
+# Common include dir (kylin_image.h, kylin_geometry.h)
 set(COMMON_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/common/include)
 # Common source (unified local-file logger, skills/logger-architect contract)
-set(COMMON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/common/src/sancask_log.cpp)
+set(COMMON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/common/src/kylin_log.cpp)
 
 # Module paths (new folder structure)
 set(CLS_DIR       ${CMAKE_CURRENT_SOURCE_DIR}/RotationDetect/PaddleDetect/cls)
@@ -71,67 +71,67 @@ set(DET_DIR       ${OCR_DIR}/det)
 set(REC_DIR       ${OCR_DIR}/rec)
 
 # --- cls library (direction classification, RotationDetect) ---
-add_library(sancask_cls SHARED
-    ${CLS_DIR}/src/sancask_cls.cpp
+add_library(kylin_cls SHARED
+    ${CLS_DIR}/src/kylin_cls.cpp
 )
-target_include_directories(sancask_cls PRIVATE
+target_include_directories(kylin_cls PRIVATE
     ${CLS_DIR}/include
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
 )
-target_link_libraries(sancask_cls ${ONNXRUNTIME_LIB})
+target_link_libraries(kylin_cls ${ONNXRUNTIME_LIB})
 
 # --- det library (text detection, DB) ---
-add_library(sancask_det SHARED
-    ${DET_DIR}/src/sancask_det.cpp
+add_library(kylin_det SHARED
+    ${DET_DIR}/src/kylin_det.cpp
 )
-target_include_directories(sancask_det PRIVATE
+target_include_directories(kylin_det PRIVATE
     ${DET_DIR}/include
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
 )
-target_link_libraries(sancask_det ${ONNXRUNTIME_LIB})
+target_link_libraries(kylin_det ${ONNXRUNTIME_LIB})
 
 # --- rec library (text recognition, SVTR-LCNet) ---
-add_library(sancask_rec SHARED
-    ${REC_DIR}/src/sancask_rec.cpp
+add_library(kylin_rec SHARED
+    ${REC_DIR}/src/kylin_rec.cpp
 )
-target_include_directories(sancask_rec PRIVATE
+target_include_directories(kylin_rec PRIVATE
     ${REC_DIR}/include
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
 )
-target_link_libraries(sancask_rec ${ONNXRUNTIME_LIB})
+target_link_libraries(kylin_rec ${ONNXRUNTIME_LIB})
 
 # --- ocr library (combined det + rec pipeline) ---
 # Static link against det + rec objects so the combined lib is self-contained
-# and consumers only need to link libsancask_ocr (plus cls separately).
-add_library(sancask_ocr SHARED
-    ${OCR_DIR}/src/sancask_ocr.cpp
+# and consumers only need to link libkylin_ocr (plus cls separately).
+add_library(kylin_ocr SHARED
+    ${OCR_DIR}/src/kylin_ocr.cpp
     ${COMMON_SRC}
 )
-target_include_directories(sancask_ocr PRIVATE
+target_include_directories(kylin_ocr PRIVATE
     ${OCR_DIR}/include
     ${DET_DIR}/include
     ${REC_DIR}/include
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
 )
-# Link the det and rec targets; their exports are consumed by sancask_ocr.
-target_link_libraries(sancask_ocr
-    sancask_det
-    sancask_rec
+# Link the det and rec targets; their exports are consumed by kylin_ocr.
+target_link_libraries(kylin_ocr
+    kylin_det
+    kylin_rec
     ${ONNXRUNTIME_LIB}
 )
 
 # --- Install ---
-install(TARGETS sancask_cls sancask_det sancask_rec sancask_ocr
+install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY ${CLS_DIR}/include/     DESTINATION include/sancask/cls)
-install(DIRECTORY ${DET_DIR}/include/     DESTINATION include/sancask/det)
-install(DIRECTORY ${REC_DIR}/include/     DESTINATION include/sancask/rec)
-install(DIRECTORY ${OCR_DIR}/include/     DESTINATION include/sancask/ocr)
-install(DIRECTORY common/include/         DESTINATION include/sancask/common)
+install(DIRECTORY ${CLS_DIR}/include/     DESTINATION include/kylin/cls)
+install(DIRECTORY ${DET_DIR}/include/     DESTINATION include/kylin/det)
+install(DIRECTORY ${REC_DIR}/include/     DESTINATION include/kylin/rec)
+install(DIRECTORY ${OCR_DIR}/include/     DESTINATION include/kylin/ocr)
+install(DIRECTORY common/include/         DESTINATION include/kylin/common)

@@ -1,6 +1,6 @@
 # CMakeLists.txt — HarmonyOS NEXT NAPI bridge for PaddleOCR cls.
 #
-# Builds libcls_napi.so that ArkTS (SanCaskOcrCore.ets) loads via:
+# Builds libcls_napi.so that ArkTS (KylinOcrCore.ets) loads via:
 #   import nativeCls from 'libcls_napi.so'
 #
 # Links against the shared C++ cls core (core/local/RotationDetect/PaddleDetect/cls) and ONNX Runtime
@@ -52,8 +52,8 @@ set(CORE_LOCAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../local)
 set(COMMON_INCLUDE ${CORE_LOCAL_DIR}/common/include)
 
 add_library(cls_napi SHARED
-    sancask_cls_napi.cpp
-    ${CORE_LOCAL_DIR}/RotationDetect/PaddleDetect/cls/src/sancask_cls.cpp
+    kylin_cls_napi.cpp
+    ${CORE_LOCAL_DIR}/RotationDetect/PaddleDetect/cls/src/kylin_cls.cpp
 )
 
 target_include_directories(cls_napi PRIVATE

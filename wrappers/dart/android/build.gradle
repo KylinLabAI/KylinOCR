@@ -1,17 +1,17 @@
-// sancask_ocr_engine — Android build.gradle for the Dart wrapper plugin.
+// kylin_ocr — Android build.gradle for the Dart wrapper plugin.
 //
 // The plugin's Android code (src/main/kotlin/) is a THIN binding. The actual
-// OCR implementation lives in core/native/android/ (SanCaskOcrCore.kt),
+// OCR implementation lives in core/native/android/ (KylinOcrCore.kt),
 // which has no Flutter dependency. We include both source dirs so Gradle
 // compiles them together.
 //
-// SanCaskOcrCore implements a multi-engine fallback (single universal APK):
+// KylinOcrCore implements a multi-engine fallback (single universal APK):
 //   1. HMS ML Kit OCR    — Huawei old HarmonyOS / EMUI devices
 //   2. Google ML Kit OCR — Pixel / GMS devices
 //   3. PaddleOCR (local)  — Xiaomi / OPPO / vivo and all devices without HMS or GMS
 // All three SDKs coexist in one APK; only the matching code path runs.
 
-group 'tech.kylinlab.sancask.ocr'
+group 'tech.kylinlab.kylin.ocr'
 version '1.0'
 
 buildscript {
@@ -36,7 +36,7 @@ rootProject.allprojects {
 apply plugin: 'com.android.library'
 
 android {
-    namespace 'tech.kylinlab.sancask.ocr'
+    namespace 'tech.kylinlab.kylin.ocr'
     compileSdk 34
 
     compileOptions {
@@ -51,14 +51,14 @@ android {
     sourceSets {
         main {
             // Include both the thin plugin binding AND the core native OCR.
-            // Path from wrappers/dart/android/ up to sancask_ocr_engine/, then
+            // Path from wrappers/dart/android/ up to kylin_ocr/, then
             // into core/native/android/. (android → dart → wrappers → root)
             java.srcDirs 'src/main/kotlin', '../../../core/native/android/src/main/kotlin'
         }
     }
 
     // JNI bridge for PaddleOCR (cls + det + rec + combined ocr, core/local/).
-    // Builds libsancask_ocr_jni.so via the CMake in src/main/cpp/.
+    // Builds libkylin_ocr_jni.so via the CMake in src/main/cpp/.
     externalNativeBuild {
         cmake {
             path 'src/main/cpp/CMakeLists.txt'
@@ -71,11 +71,11 @@ android {
 
         // ONNX Runtime Android directory (extracted from the AAR).
         // Pass via gradle.properties or command line:
-        //   -Psancask.onnxruntime.dir=/path/to/onnxruntime-android
+        //   -Pkylin.onnxruntime.dir=/path/to/onnxruntime-android
         externalNativeBuild {
             cmake {
                 // ONNXRUNTIME_ANDROID_DIR is consumed by src/main/cpp/CMakeLists.txt
-                arguments "-DONNXRUNTIME_ANDROID_DIR=${project.findProperty('sancask.onnxruntime.dir') ?: ''}"
+                arguments "-DONNXRUNTIME_ANDROID_DIR=${project.findProperty('kylin.onnxruntime.dir') ?: ''}"
                 // Optimize for size (mobile)
                 cFlags '-O2', '-fvisibility=hidden'
                 cppFlags '-O2', '-fvisibility=hidden', '-fexceptions'
@@ -103,8 +103,8 @@ dependencies {
 
     // Engine 3: PaddleOCR (local fallback, phase 1 — core/local/).
     // cls (direction classification) + det (text detection) + rec (SVTR-LCNet
-    // text recognition), combined into the sancask_ocr pipeline (det → crop → rec).
+    // text recognition), combined into the kylin_ocr pipeline (det → crop → rec).
     // Built via externalNativeBuild (see cmake config above) into
-    // libsancask_ocr_jni.so. Requires ONNX Runtime Android — set
-    // sancask.onnxruntime.dir in gradle.properties to the extracted AAR path.
+    // libkylin_ocr_jni.so. Requires ONNX Runtime Android — set
+    // kylin.onnxruntime.dir in gradle.properties to the extracted AAR path.
 }

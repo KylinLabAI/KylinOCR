@@ -23,33 +23,33 @@ without HMS Core or Google Play Services) uses the combined `ocr` pipeline.
 ```
 core/local/
 ├── common/include/
-│   ├── sancask_image.h              ← Header-only: bilinear resize, upsample,
+│   ├── kylin_image.h              ← Header-only: bilinear resize, upsample,
 │   │                                   CHW tensor, rotate_180, crop_text_region
-│   └── sancask_geometry.h           ← Header-only: convex hull, minAreaRect,
+│   └── kylin_geometry.h           ← Header-only: convex hull, minAreaRect,
 │                                       unclip_box, order_points (DB postprocessing)
 │
 ├── RotationDetect/
 │   └── PaddleDetect/
 │       └── cls/                     ← Direction classification (0°/180°)
-│           ├── include/sancask_cls.h   ← Public C API (stable ABI)
-│           └── src/sancask_cls.cpp     ← ONNX Runtime inference (48×192 input)
+│           ├── include/kylin_cls.h   ← Public C API (stable ABI)
+│           └── src/kylin_cls.cpp     ← ONNX Runtime inference (48×192 input)
 │
 ├── OCR/
 │   └── PaddleOCR/
 │       ├── det/                      ← Text detection (DB algorithm)
-│       │   ├── include/sancask_det.h   ← Public C API (4-point boxes)
-│       │   └── src/sancask_det.cpp     ← ONNX Runtime + DB postprocessing
+│       │   ├── include/kylin_det.h   ← Public C API (4-point boxes)
+│       │   └── src/kylin_det.cpp     ← ONNX Runtime + DB postprocessing
 │       ├── rec/                      ← Text recognition (SVTR-LCNet)
-│       │   ├── include/sancask_rec.h   ← Public C API (CTC decode)
-│       │   └── src/sancask_rec.cpp    ← ONNX Runtime + CTC greedy decode (48×W)
-│       ├── include/sancask_ocr.h    ← Combined det+rec C API
-│       └── src/sancask_ocr.cpp      ← Orchestrates det → crop → rec
+│       │   ├── include/kylin_rec.h   ← Public C API (CTC decode)
+│       │   └── src/kylin_rec.cpp    ← ONNX Runtime + CTC greedy decode (48×W)
+│       ├── include/kylin_ocr.h    ← Combined det+rec C API
+│       └── src/kylin_ocr.cpp      ← Orchestrates det → crop → rec
 │
 ├── models/                          ← Model assets (downloaded separately)
 │   ├── cls/README.md
 │   ├── det/README.md
 │   └── rec/README.md
-├── CMakeLists.txt                   ← Builds libsancask_cls + _det + _rec + _ocr
+├── CMakeLists.txt                   ← Builds libkylin_cls + _det + _rec + _ocr
 └── README.md                        ← This file
 ```
 
@@ -59,7 +59,7 @@ core/local/
   the first one; future additions may include a full 4-angle classifier
   (0°/90°/180°/270°) and document layout analysis (PP-DocLayout).
 - **OCR** holds models that recognize text. det detects text regions, rec
-  recognizes text content, and `sancask_ocr` combines them into a single
+  recognizes text content, and `kylin_ocr` combines them into a single
   pipeline.
 
 This separation keeps the door open for future AI model integrations (e.g.
@@ -102,10 +102,10 @@ cmake --build . --config Release
 ```
 
 Produces four shared libraries:
-- `libsancask_cls.{so,dylib,dll}` — direction classification
-- `libsancask_det.{so,dylib,dll}` — text detection
-- `libsancask_rec.{so,dylib,dll}` — text recognition
-- `libsancask_ocr.{so,dylib,dll}` — combined det+rec pipeline (links det + rec)
+- `libkylin_cls.{so,dylib,dll}` — direction classification
+- `libkylin_det.{so,dylib,dll}` — text detection
+- `libkylin_rec.{so,dylib,dll}` — text recognition
+- `libkylin_ocr.{so,dylib,dll}` — combined det+rec pipeline (links det + rec)
 
 ### Android (via Gradle)
 
@@ -114,7 +114,7 @@ The JNI bridge is built by Gradle's `externalNativeBuild`. See
 `wrappers/dart/android/src/main/cpp/CMakeLists.txt`.
 
 The JNI library compiles cls + det + rec + ocr sources directly into a single
-`libsancask_ocr_jni.so` (avoids packaging multiple .so files).
+`libkylin_ocr_jni.so` (avoids packaging multiple .so files).
 
 ### iOS / macOS (via CocoaPods / Swift Package)
 
@@ -125,7 +125,7 @@ bridging header.
 ### Windows (via MSBuild)
 
 Compile the C++ sources into a DLL and link ONNX Runtime. The C# plugin
-calls the C API via P/Invoke (`[DllImport("sancask_cls")]`).
+calls the C API via P/Invoke (`[DllImport("kylin_cls")]`).
 
 ## Model files
 
@@ -185,11 +185,11 @@ installation package.
 
 | Platform | File | Integration |
 |----------|------|-------------|
-| Android | `core/native/android/.../SanCaskOcrCore.kt` | JNI → `sancask_cls_classify` + `sancask_ocr_recognize` (combined det+rec) |
-| iOS | `core/native/ios/SanCaskOcrCore.swift` | C interop → `sancask_cls_classify` (rotation before Vision) |
-| macOS | `core/native/macos/SanCaskOcrCore.swift` | C interop → `sancask_cls_classify` (rotation before Vision) |
-| Windows | `core/native/windows/SanCaskOcrCore.cs` | P/Invoke → `sancask_cls_classify` (rotation before WinRT) |
-| HarmonyOS NEXT | `core/native/ohos/.../SanCaskOcrCore.ets` | NAPI → `sancask_cls_classify` (rotation before Core Vision) |
+| Android | `core/native/android/.../KylinOcrCore.kt` | JNI → `kylin_cls_classify` + `kylin_ocr_recognize` (combined det+rec) |
+| iOS | `core/native/ios/KylinOcrCore.swift` | C interop → `kylin_cls_classify` (rotation before Vision) |
+| macOS | `core/native/macos/KylinOcrCore.swift` | C interop → `kylin_cls_classify` (rotation before Vision) |
+| Windows | `core/native/windows/KylinOcrCore.cs` | P/Invoke → `kylin_cls_classify` (rotation before WinRT) |
+| HarmonyOS NEXT | `core/native/ohos/.../KylinOcrCore.ets` | NAPI → `kylin_cls_classify` (rotation before Core Vision) |
 
 On Android, the PaddleOCR `ocr` (combined det + rec) pipeline is used as the
 terminal fallback engine when neither HMS ML Kit nor Google ML Kit is

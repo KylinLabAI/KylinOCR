@@ -19,3 +19,16 @@ dist/packages/
 dist/build/
 dist/out/
 build/
+
+# CMake / native build cache & artifacts
+.cxx/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.o
+*.a
+*.so
+*.dylib
+*.ninja
+.ninja_*
+ninja_*

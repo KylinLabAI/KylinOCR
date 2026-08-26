@@ -170,7 +170,7 @@
       "languageVersion": "3.4"
     },
     {
-      "name": "sancask_ocr_engine",
+      "name": "kylin_ocr",
       "rootUri": "../",
       "packageUri": "lib/",
       "languageVersion": "3.5"

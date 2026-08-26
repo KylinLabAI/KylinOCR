@@ -1,5 +1,5 @@
 #!/bin/bash
-# sync_ios_core.sh — Sync SanCaskOcrCore.swift from core/native/ios/ to the
+# sync_ios_core.sh — Sync KylinOcrCore.swift from core/native/ios/ to the
 # iOS plugin's Classes/ directory.
 #
 # CocoaPods cannot include source files outside the pod's root directory:
@@ -13,15 +13,15 @@
 #   1. ios/Podfile         — before pod install (ensures file exists in Pods.xcodeproj)
 #   2. podspec script_phase — before every compile (ensures file is always latest)
 #
-# The copied file is gitignored — always edit core/native/ios/SanCaskOcrCore.swift.
+# The copied file is gitignored — always edit core/native/ios/KylinOcrCore.swift.
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENGINE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-SRC="$ENGINE_ROOT/core/native/ios/SanCaskOcrCore.swift"
-DST="$ENGINE_ROOT/wrappers/dart/ios/Classes/SanCaskOcrCore.swift"
+SRC="$ENGINE_ROOT/core/native/ios/KylinOcrCore.swift"
+DST="$ENGINE_ROOT/wrappers/dart/ios/Classes/KylinOcrCore.swift"
 
 if [ ! -f "$SRC" ]; then
   echo "warning: Source not found: $SRC"
@@ -29,4 +29,4 @@ if [ ! -f "$SRC" ]; then
 fi
 
 cp "$SRC" "$DST"
-echo "Synced SanCaskOcrCore.swift -> wrappers/dart/ios/Classes/"
+echo "Synced KylinOcrCore.swift -> wrappers/dart/ios/Classes/"

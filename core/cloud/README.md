@@ -13,7 +13,7 @@ an endpoint.
 
 | Provider | API | Strength | Status |
 |----------|-----|----------|--------|
-| SanCask Cloud OCR | REST `/recognize` | Self-hosted, medical-tuned | Planned |
+| Kylin Cloud OCR | REST `/recognize` | Self-hosted, medical-tuned | Planned |
 | Azure Computer Vision | REST `/vision/v3.2/ocr` | Multi-language, mature | Planned |
 | Google Cloud Vision | REST `/v1/images:annotate` | High accuracy | Planned |
 | Tencent OCR | REST `/ocr/general` | Chinese-optimized | Planned |
@@ -28,7 +28,7 @@ wrappers/{dart,java,swift}/  ← language bindings (HTTP client)
 core/cloud/                   ← language-agnostic HTTP contract
 ├── api_spec.yaml             ← OpenAPI spec for /recognize endpoint
 ├── providers/                ← per-provider adapter implementations
-│   ├── sancask.go           ← self-hosted adapter (reference impl in Go)
+│   ├── kylin.go           ← self-hosted adapter (reference impl in Go)
 │   ├── azure.go
 │   ├── google.go
 │   └── tencent.go

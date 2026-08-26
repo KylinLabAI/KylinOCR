@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sancask_ocr_engine/sancask_ocr_engine.dart';
+import 'package:kylin_ocr/kylin_ocr.dart';
 
 /// A fake provider for testing — returns canned blocks or throws.
 class _FakeProvider implements OcrProvider {

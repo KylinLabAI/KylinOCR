@@ -7,7 +7,7 @@ import 'providers/cloud_ocr_provider.dart';
 
 /// OCR Engine — the public facade. A black box.
 ///
-/// This is the **Dart/Flutter adapter** for the SanCask OCR Engine SDK.
+/// This is the **Dart/Flutter adapter** for the Kylin OCR Engine SDK.
 /// It is intentionally thin: it only orchestrates provider selection and
 /// fallback — no OCR computation runs in Dart. Heavy lifting lives in the
 /// native layer:

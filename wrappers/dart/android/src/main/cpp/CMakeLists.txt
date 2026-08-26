@@ -1,19 +1,19 @@
 # CMakeLists.txt — Android JNI bridge for PaddleOCR (cls + det + rec + ocr).
 #
-# Builds libsancask_ocr_jni.so that Kotlin calls via System.loadLibrary.
+# Builds libkylin_ocr_jni.so that Kotlin calls via System.loadLibrary.
 # Compiles all C++ sources directly into a single .so (simpler than linking
 # against multiple shared libs on Android; avoids extra .so packaging).
 #
 # Sources included (new folder structure):
-#   RotationDetect/PaddleDetect/cls/src/sancask_cls.cpp  — direction classification
-#   OCR/PaddleOCR/det/src/sancask_det.cpp                — text detection (DB)
-#   OCR/PaddleOCR/rec/src/sancask_rec.cpp                — text recognition (SVTR-LCNet)
-#   OCR/PaddleOCR/src/sancask_ocr.cpp                    — combined det + rec pipeline
+#   RotationDetect/PaddleDetect/cls/src/kylin_cls.cpp  — direction classification
+#   OCR/PaddleOCR/det/src/kylin_det.cpp                — text detection (DB)
+#   OCR/PaddleOCR/rec/src/kylin_rec.cpp                — text recognition (SVTR-LCNet)
+#   OCR/PaddleOCR/src/kylin_ocr.cpp                    — combined det + rec pipeline
 #
 # This CMake is invoked by Gradle's externalNativeBuild (see build.gradle).
 cmake_minimum_required(VERSION 3.10)
 
-project(sancask_ocr_jni CXX)
+project(kylin_ocr_jni CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,7 +46,7 @@ set_target_properties(onnxruntime PROPERTIES
 )
 
 # --- Core source paths (new folder structure) ---
-# Path from wrappers/dart/android/src/main/cpp/ up to sancask_ocr_engine/,
+# Path from wrappers/dart/android/src/main/cpp/ up to kylin_ocr/,
 # then into core/local/. (cpp → main → src → android → dart → wrappers → root)
 set(CORE_LOCAL_DIR ../../../../../../core/local)
 set(COMMON_INCLUDE  ${CORE_LOCAL_DIR}/common/include)
@@ -57,18 +57,18 @@ set(DET_DIR  ${OCR_DIR}/det)
 set(REC_DIR  ${OCR_DIR}/rec)
 
 # Build all C++ sources directly into the JNI library (single .so).
-# This avoids needing to package libsancask_*.so separately; the combined
-# pipeline (sancask_ocr.cpp) calls into det + rec via the same translation
+# This avoids needing to package libkylin_*.so separately; the combined
+# pipeline (kylin_ocr.cpp) calls into det + rec via the same translation
 # unit boundary, and the linker resolves them at build time.
-add_library(sancask_ocr_jni SHARED
-    sancask_jni.cpp
-    ${CLS_DIR}/src/sancask_cls.cpp
-    ${DET_DIR}/src/sancask_det.cpp
-    ${REC_DIR}/src/sancask_rec.cpp
-    ${OCR_DIR}/src/sancask_ocr.cpp
+add_library(kylin_ocr_jni SHARED
+    kylin_jni.cpp
+    ${CLS_DIR}/src/kylin_cls.cpp
+    ${DET_DIR}/src/kylin_det.cpp
+    ${REC_DIR}/src/kylin_rec.cpp
+    ${OCR_DIR}/src/kylin_ocr.cpp
 )
 
-target_include_directories(sancask_ocr_jni PRIVATE
+target_include_directories(kylin_ocr_jni PRIVATE
     ${CLS_DIR}/include
     ${DET_DIR}/include
     ${REC_DIR}/include
@@ -81,7 +81,7 @@ target_include_directories(sancask_ocr_jni PRIVATE
 find_library(log-lib log)
 find_library(bitmap-lib jnigraphics)
 
-target_link_libraries(sancask_ocr_jni
+target_link_libraries(kylin_ocr_jni
     onnxruntime
     ${log-lib}
     ${bitmap-lib}
