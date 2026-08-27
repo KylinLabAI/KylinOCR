@@ -34,6 +34,10 @@ dependency. It then calls `kylin_cls_create` / `kylin_cls_classify` /
 `kylin_cls_destroy` and prints the text-direction label
 (`0` = upright, `1` = upside-down / 180°).
 
+Path resolution: the image argument is resolved relative to the current working
+directory (like any CLI file argument); a **relative** model path is resolved
+relative to the repo root (use an absolute path to point at a model elsewhere).
+
 Exit codes: `0` success, `1` runtime error, `2` usage error.
 
 ### Generate a tiny raw RGB file

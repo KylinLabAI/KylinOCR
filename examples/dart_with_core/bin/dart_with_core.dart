@@ -137,7 +137,19 @@ Future<int> _run(List<String> args) async {
     return _exitError;
   }
 
-  final lib = DynamicLibrary.open(libPath);
+  // Wrapping the FFI section keeps the 0/1/2 exit-code contract intact: a
+  // missing native library, an unresolved symbol, or a failed create/classify
+  // is reported as a readable error and exits 1 instead of an unhandled stack.
+  late final DynamicLibrary lib;
+  try {
+    lib = DynamicLibrary.open(libPath);
+  } catch (e) {
+    stderr.writeln('error: failed to load $libPath ($e). '
+        'Check the runtime library lookup note in README.md '
+        '(DYLD_LIBRARY_PATH if the ONNX Runtime dependency is unresolved).');
+    return _exitError;
+  }
+
   final clsCreate = lib.lookupFunction<_ClsCreateNative, _ClsCreateDart>(
       'kylin_cls_create');
   final clsClassify =
