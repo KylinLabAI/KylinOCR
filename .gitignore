@@ -35,6 +35,7 @@ ninja_*
 
 # Generated build caches (dart/flutter/gradle)
 .dart_tool/
+.flutter-plugins-dependencies
 .gradle/
 .gradle.v2/
 
