@@ -1,0 +1,13 @@
+name: dart_with_core
+description: >-
+  KylinOCR dart_with_core demo — drive the zero-wrapper core C ABI
+  (libkylin_cls) directly from Dart via dart:ffi, bypassing the wrapper facade.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  # FFI bindings for calling kylin_cls_* from Dart.
+  ffi: ^2.1.0

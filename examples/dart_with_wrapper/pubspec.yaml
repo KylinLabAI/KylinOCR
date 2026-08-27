@@ -1,0 +1,26 @@
+name: dart_with_wrapper
+description: >-
+  KylinOCR dart_with_wrapper demo — drive the high-level OcrEngine facade from
+  package:kylin_ocr instead of the C ABI.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  kylin_ocr:
+    # Dev source: path to the wrapper package in this repo. A real app would
+    # consume the published binary instead (kylin_ocr: ^0.1.0 from a hosted /
+    # private pub registry) — see KylinOCR docs/binary-distribution.md §版本源.
+    path: ../../wrappers/dart
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
