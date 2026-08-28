@@ -180,16 +180,16 @@ void main() {
   });
 
   group('Providers — contract', () {
-    test('LocalAiOcrProvider isAvailable returns false (not yet implemented)', () async {
+    test('LocalAiOcrProvider.isAvailable returns false when no modelDir', () async {
       final provider = LocalAiOcrProvider();
       expect(await provider.isAvailable(), false);
     });
 
-    test('LocalAiOcrProvider.recognize throws UnimplementedError', () async {
-      final provider = LocalAiOcrProvider();
+    test('LocalAiOcrProvider.recognize throws KylinOcrException without models', () async {
+      final provider = LocalAiOcrProvider(modelDir: '/no/such/models');
       expect(
         () => provider.recognize('/x.png'),
-        throwsA(isA<UnimplementedError>()),
+        throwsA(isA<KylinOcrException>()),
       );
     });
 
