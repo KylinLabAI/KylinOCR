@@ -1,10 +1,12 @@
 # KylinOCR binary distribution release
 #
 # Implements the binary consumption chain (see docs/binary-distribution.md):
-#   build-core (matrix) → release-assets → package-kylin-ocr → publish-local-pub
+#   build-core (matrix) → release-assets → package-kylin-ocr → attach-to-release
+#                          (+ optional publish-local-pub when PUB_HOSTED_URL set)
 #
-# Consumers (e.g. SanCask) pull the published `kylin_ocr` package from a
-# hosted pub source — they never reference KylinOCR source via path:/git:.
+# Consumers (e.g. SanCask) pull the `kylin_ocr` package + native libs DIRECTLY
+# from the GitHub Release (Option B — no pub registry required). A fetch script
+# (scripts/fetch_kylin_ocr) downloads + verifies by sha256 into a local vendor/.
 #
 # Trigger: pushing a version tag (v0.1.0) OR manual workflow_dispatch.
 # The Dart package version (pubspec version) must match the tag (0.1.0 ↔ v0.1.0).
@@ -18,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       pub_registry_url:
-        description: 'Hosted pub registry to publish to (PUB_HOSTED_URL)'
+        description: 'Optional hosted pub registry to ALSO publish to (PUB_HOSTED_URL). Leave empty to distribute via GitHub Release only (Option B).'
         required: false
         default: ''
 
@@ -46,8 +48,10 @@ jobs:
         include:
           - os: macos-latest
             arch: x86_64
-          # - os: ubuntu-latest
-          #   arch: x86_64
+          - os: ubuntu-latest
+            arch: x86_64
+          - os: windows-latest
+            arch: x86_64
     steps:
       - uses: actions/checkout@v4
 
@@ -62,11 +66,21 @@ jobs:
           ./scripts/package.sh
 
       - name: Package core artifact
+        shell: bash
         run: |
           mkdir -p dist/out
-          tar -C dist/packages -czf \
-            "dist/out/kylin_core-${{ matrix.os }}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz" \
-            lib include
+          # Upload name MUST match scripts/fetch_kylin_ocr.py asset naming:
+          # kylin_core-<os_key>-<arch>-<ver>.tar.gz  (os_key lowercase; no -latest)
+          # Map GitHub runner labels to the fetch script's os_key:
+          #   macos-latest -> macos, ubuntu-latest -> linux, windows-latest -> windows
+          case "${{ matrix.os }}" in
+            macos-latest)   os_key="macos" ;;
+            ubuntu-latest)  os_key="linux" ;;
+            windows-latest) os_key="windows" ;;
+            *) os_key="$(echo "${{ matrix.os }}" | sed 's/-latest$//' | tr '[:upper:]' '[:lower:]')" ;;
+          esac
+          asset="kylin_core-${os_key}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz"
+          tar -C dist/packages -czf "dist/out/${asset}" lib include
           ls -la dist/out/
 
       - name: Upload core artifact
@@ -78,7 +92,7 @@ jobs:
   # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
   release-assets:
     name: Create GitHub Release with assets
-    needs: build-core
+    needs: [build-core, package-kylin-ocr]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,19 +103,25 @@ jobs:
           path: assets/
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Download kylin_ocr package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_ocr-package
+          path: assets/
+
+      - name: Create GitHub Release (incl. kylin_ocr package)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" \
             assets/* \
             --title "KylinOCR ${{ env.RELEASE_VERSION }}" \
-            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution. See docs/binary-distribution.md." || true
+            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution.\n\nConsume via scripts/fetch_kylin_ocr (Option B): downloads kylin_ocr package + native libs from this Release, sha256-verified. No pub registry required. See docs/binary-distribution.md." || true
 
   # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
   package-kylin-ocr:
     name: Assemble kylin_ocr package
-    needs: release-assets
+    needs: [build-core]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,15 +154,25 @@ jobs:
           tar -czf ../../dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz . \
             --exclude=.dart_tool --exclude=build
 
+      - name: Write SHA256 of assembled package
+        run: |
+          cd dist/out
+          sha256sum "kylin_ocr-${RELEASE_VERSION#v}.tar.gz" \
+            > "kylin_ocr-${RELEASE_VERSION#v}.tar.gz.sha256"
+
       - name: Upload assembled package
         uses: actions/upload-artifact@v4
         with:
           name: kylin_ocr-package
-          path: dist/out/kylin_ocr-*.tar.gz
+          path: dist/out/kylin_ocr-*.tar.gz*
 
-  # ── 4. publish-local-pub: publish kylin_ocr to a hosted pub source ─────
+  # ── 4. publish-local-pub: OPTIONAL — publish kylin_ocr to a hosted pub ──
+  # Only runs when PUB_HOSTED_URL is configured. Option B (default) distributes
+  # entirely via GitHub Release, so this job is skipped unless a registry is
+  # explicitly provided (input or repo var).
   publish-local-pub:
-    name: Publish kylin_ocr to hosted pub source
+    name: Publish kylin_ocr to hosted pub source (optional)
+    if: ${{ inputs.pub_registry_url != '' || vars.PUB_HOSTED_URL != '' }}
     needs: package-kylin-ocr
     runs-on: ubuntu-latest
     steps:
@@ -157,6 +187,21 @@ jobs:
         with:
           name: kylin_ocr-package
           path: dist/out/
+
+      # ── Version gate (release automation rule 8) ──────────────────────────
+      # Reject when the git tag (vX.Y.Z) does not match the Dart package
+      # version (X.Y.Z). Without this, a mismatched tag could publish a
+      # misleading version to the hosted pub source.
+      - name: Version gate (tag == pubspec version)
+        run: |
+          TAG="${RELEASE_VERSION#v}"
+          PKG_VER="$(grep -m1 '^version:' wrappers/dart/pubspec.yaml | sed 's/version:[[:space:]]*//')"
+          echo "tag version = $TAG"
+          echo "pubspec version = $PKG_VER"
+          if [ "$TAG" != "$PKG_VER" ]; then
+            echo "::error::Version mismatch: tag v$TAG != pubspec $PKG_VER"
+            exit 1
+          fi
 
       - name: Publish to hosted pub registry
         env:

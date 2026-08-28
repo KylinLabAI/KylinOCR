@@ -46,6 +46,7 @@ export 'src/ocr_engine.dart';
 export 'src/ocr_provider.dart';
 export 'src/ocr_config.dart';
 export 'src/ocr_text_block.dart';
+export 'src/ocr_exceptions.dart';
 export 'src/providers/system_ocr_provider.dart';
 export 'src/providers/local_ai_ocr_provider.dart';
 export 'src/providers/cloud_ocr_provider.dart';

@@ -1,0 +1,126 @@
+# KylinOCR internal-test CI
+#
+# Implements the internal-test env for an SDK repo (project_form: sdk):
+#   - Triggered ONLY by `test-*` tags (tag-only, no PR/branch-push) to save
+#     GitHub Free build minutes.
+#   - Quality gate: `dart analyze` + `dart test` on the 3-platform matrix.
+#   - Assemble the kylin_ocr package and publish it as a GitHub PRELEASE
+#     (prerelease: true) — never `latest`, never mirrors to Gitee.
+#   - Gitee mirror is intentionally ABSENT (SDK publishes to a hosted pub
+#     source, not to GitHub/Gitee binary releases — see release.yml).
+#
+# The released `kylin_ocr` package is consumed by SanCask via a hosted pub
+# source; this prerelease is for QA to install the internal-test build.
+
+name: KylinOCR Internal Test CI
+
+on:
+  push:
+    tags:
+      - 'test-*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ── lint + unit/integration gate ───────────────────────────────────────
+  test:
+    name: test (${{ matrix.os }})
+    if: startsWith(github.ref, 'refs/tags/test-')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Dart/Flutter analyze
+        working-directory: wrappers/dart
+        run: flutter analyze
+
+      - name: Dart unit + integration tests
+        working-directory: wrappers/dart
+        run: flutter test
+
+  # ── assemble the kylin_ocr package (release-shaped) ──────────────────────
+  build-test-package:
+    name: Assemble kylin_ocr test package
+    if: startsWith(github.ref, 'refs/tags/test-')
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Validate package (dry-run)
+        working-directory: wrappers/dart
+        run: |
+          flutter pub get
+          dart pub publish --dry-run
+
+      - name: Assemble package archive
+        working-directory: wrappers/dart
+        run: |
+          mkdir -p ../../dist/out
+          tar -czf ../../dist/out/kylin_ocr-test.tar.gz . \
+            --exclude=.dart_tool --exclude=build
+
+      - name: Upload test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin_ocr-test-package
+          path: dist/out/kylin_ocr-test.tar.gz
+          retention-days: 1
+
+  # ── publish the test package as a GitHub PRELEASE ───────────────────────
+  publish-test-package:
+    name: Publish kylin_ocr test prerelease
+    if: startsWith(github.ref, 'refs/tags/test-')
+    needs: build-test-package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download test package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_ocr-test-package
+          path: dist/out/
+
+      - name: Write SHA256
+        run: |
+          cd dist/out
+          sha256sum kylin_ocr-test.tar.gz > kylin_ocr-test.tar.gz.sha256
+
+      - name: Create GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            dist/out/kylin_ocr-test.tar.gz \
+            dist/out/kylin_ocr-test.tar.gz.sha256 \
+            --title "KylinOCR ${{ github.ref_name }} (internal test)" \
+            --notes "Internal test build of KylinOCR. Prerelease — not for production use." \
+            --prerelease
+
+      - name: Delete this run's artifacts (release storage hygiene)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id' | while read -r id; do
+            [ -z "$id" ] && continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          done
