@@ -62,10 +62,16 @@ Decision flow:
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — module layout and how
-  core / wrappers / dist fit together.
-- [docs/api.md](docs/api.md) — the exported C ABI reference for cls / det /
-  rec / ocr.
+Authored documentation lives in the product draft and is surfaced here through the
+`docs/engineering` and `docs/production` directories (machine-specific junctions to
+`kylin_app/draft/KylinOCR/docs/`). The single entry point is
+[docs/references.md](docs/references.md).
+
+- [docs/references.md](docs/references.md) — pointer to all docs (mandatory).
+- [docs/engineering/](docs/engineering/) (junction) — architecture, API, PRD,
+  module design, binary distribution.
+- [docs/production/](docs/production/) (junction) — product introduction,
+  release channels, deployment.
 
 ## Building & packaging
 
