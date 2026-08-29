@@ -15,6 +15,7 @@
 // See kylin_rec.h for the public C API.
 #include "kylin_rec.h"
 #include "kylin_image.h"
+#include "kylin_ort_path.h"
 
 #include <onnxruntime_cxx_api.h>
 #include <vector>
@@ -106,7 +107,8 @@ KylinRec* kylin_rec_create(const char* model_path, const char* dict_path) {
         GraphOptimizationLevel::ORT_ENABLE_ALL);
 
     try {
-        engine->session = Ort::Session(engine->env, model_path, opts);
+        const auto ort_path = kylin::kylin_to_ort_path(model_path);
+        engine->session = Ort::Session(engine->env, ort_path.c_str(), opts);
     } catch (...) {
         delete engine;
         return nullptr;

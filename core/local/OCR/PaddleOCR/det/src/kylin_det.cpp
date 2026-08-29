@@ -21,6 +21,7 @@
 #include "kylin_det.h"
 #include "kylin_image.h"
 #include "kylin_geometry.h"
+#include "kylin_ort_path.h"
 
 #include <onnxruntime_cxx_api.h>
 #include <vector>
@@ -62,7 +63,8 @@ KylinDet* kylin_det_create(const char* model_path) {
         GraphOptimizationLevel::ORT_ENABLE_ALL);
 
     try {
-        engine->session = Ort::Session(engine->env, model_path, opts);
+        const auto ort_path = kylin::kylin_to_ort_path(model_path);
+        engine->session = Ort::Session(engine->env, ort_path.c_str(), opts);
     } catch (...) {
         delete engine;
         return nullptr;

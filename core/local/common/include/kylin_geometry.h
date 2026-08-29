@@ -9,6 +9,13 @@
 #pragma once
 
 #include <cmath>
+
+// MSVC only defines M_PI when _USE_MATH_DEFINES is set before <cmath>.
+// Provide a portable fallback so this header builds on every toolchain
+// (GCC/Clang already define M_PI; the #ifndef keeps them untouched).
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <vector>
 #include <algorithm>
 
