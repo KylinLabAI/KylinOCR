@@ -36,6 +36,16 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Windows/MSVC does not export symbols from a DLL unless they are marked
+# __declspec(dllexport) or a .def file is supplied. Without exports, MSVC
+# generates NO import library (.lib) for kylin_det / kylin_rec, and linking
+# kylin_ocr against them fails with:
+#   LINK : fatal error LNK1181: cannot open input file 'Release\kylin_det.lib'
+# On Linux/macOS all symbols are visible by default, which is why this only
+# shows up on Windows. Let CMake auto-export every symbol (correct for a
+# C-ABI surface like ours — no C++ types cross the boundary).
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
