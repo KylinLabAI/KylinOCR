@@ -138,7 +138,12 @@ target_link_libraries(kylin_ocr
 install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
-    RUNTIME DESTINATION bin
+    # Windows: RUNTIME is the .dll, ARCHIVE is the import .lib. Both must land
+    # in lib/ — scripts/package.sh only packages `lib` + `include`, and
+    # KylinOcrBindings.resolveLibDir() opens <pkg>/lib/<os>/<arch>/<name>.dll.
+    # Sending the .dll to bin/ left consumers with import libs but no runtime,
+    # so DynamicLibrary.open failed at runtime.
+    RUNTIME DESTINATION lib
 )
 install(DIRECTORY ${CLS_DIR}/include/     DESTINATION include/kylin/cls)
 install(DIRECTORY ${DET_DIR}/include/     DESTINATION include/kylin/det)

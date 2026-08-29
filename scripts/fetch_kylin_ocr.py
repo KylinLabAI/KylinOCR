@@ -24,8 +24,8 @@ access to github.com. No pub tooling needed.
 
 Usage:
     python fetch_kylin_ocr.py                 # use ./kylin_ocr.version, ./vendor
-    python fetch_kylin_ocr.py --version v0.1.0 --out ../SanCask/vendor
-    python fetch_kylin_ocr.py --repo KylinLab.OPC/KylinOCR
+    python fetch_kylin_ocr.py --version v0.0.1 --out ../SanCask/vendor
+    python fetch_kylin_ocr.py --repo KylinLabAI/KylinOCR
 """
 
 from __future__ import annotations
@@ -42,7 +42,11 @@ import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-DEFAULT_REPO = "KylinLab.OPC/KylinOCR"
+# The GitHub org/owner that hosts the source repo and its Releases.
+# NOTE: `KylinLab.OPC` is the local KylinAgents repo, NOT a GitHub owner —
+# using it here made every fetch 404. The GitHub mirror is KylinLabAI/<repo>
+# (Gitee origin is KylinLab/<repo>).
+DEFAULT_REPO = "KylinLabAI/KylinOCR"
 VERSION_FILENAME = "kylin_ocr.version"
 GITHUB_API = "https://api.github.com/repos/{repo}/releases/tags/{tag}"
 
@@ -79,33 +83,85 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path) -> None:
+def github_token() -> str | None:
+    """Resolve a GitHub token for PRIVATE repos.
+
+    KylinOCR lives in a private GitHub repo, so unauthenticated API calls and
+    asset downloads return 404 (GitHub deliberately returns 404 instead of 401
+    for private repos). Resolution order:
+      1. --token / GITHUB_TOKEN / KYLINOCR_GITHUB_TOKEN (env)
+      2. `gh auth token` (GitHub CLI, if installed & logged in)
+    Returns None for public repos — no auth header is then sent.
+    """
+    for env_name in ("KYLINOCR_GITHUB_TOKEN", "GITHUB_TOKEN"):
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            return val
+    try:
+        proc = subprocess.run(["gh", "auth", "token"],
+                              capture_output=True, text=True, timeout=30)
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def request_headers(token: str | None,
+                    binary: bool = False) -> dict[str, str]:
+    headers = {"User-Agent": "fetch_kylin_ocr"}
+    # Asset downloads from the API need the octet-stream media type;
+    # JSON is correct for release/API metadata.
+    headers["Accept"] = ("application/octet-stream" if binary
+                         else "application/vnd.github+json")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def download(url: str, dest: Path, token: str | None = None) -> None:
     print(f"  GET {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "fetch_kylin_ocr"})
+    req = urllib.request.Request(url, headers=request_headers(token, binary=True))
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             dest.write_bytes(resp.read())
     except HTTPError as e:
+        if e.code in (401, 403, 404) and not token:
+            raise RuntimeError(
+                f"download failed ({e.code}): {url}\n"
+                "This looks like a PRIVATE repo. Set GITHUB_TOKEN (or run "
+                "`gh auth login`) so the fetch is authenticated."
+            ) from e
         raise RuntimeError(f"download failed ({e.code}): {url}") from e
     except URLError as e:
         raise RuntimeError(f"network error: {e} — {url}") from e
 
 
 def fetch_release_assets(repo: str, tag: str, version: str,
-                         out: Path, os_key: str, arch_key: str) -> None:
+                         out: Path, os_key: str, arch_key: str,
+                         token: str | None = None) -> None:
     api_url = GITHUB_API.format(repo=repo, tag=tag)
-    req = urllib.request.Request(api_url, headers={"User-Agent": "fetch_kylin_ocr"})
+    req = urllib.request.Request(api_url, headers=request_headers(token))
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             release = json.loads(resp.read().decode())
     except HTTPError as e:
         if e.code == 404:
+            hint = ("\nThis repo is private — set GITHUB_TOKEN or run "
+                    "`gh auth login`.") if not token else ""
             raise RuntimeError(
-                f"Release {tag} not found for {repo}. Did you tag & run release.yml?"
+                f"Release {tag} not found for {repo}. Did you tag & run "
+                f"release.yml?{hint}"
             ) from e
         raise RuntimeError(f"github api error ({e.code}): {api_url}") from e
 
-    assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
+    # For PRIVATE repos, `browser_download_url` (github.com/.../download/...)
+    # 404s without a browser session; the API asset endpoint (a["url"]) works
+    # with an Authorization header + Accept: application/octet-stream.
+    # Public repos work fine with either, so prefer the API URL when authed.
+    assets = {}
+    for a in release.get("assets", []):
+        assets[a["name"]] = a["url"] if token else a["browser_download_url"]
     pkg_name = f"kylin_ocr-{version}.tar.gz"
     pkg_sha = f"{pkg_name}.sha256"
     native_name = native_asset_name(os_key, arch_key, version)
@@ -122,10 +178,10 @@ def fetch_release_assets(repo: str, tag: str, version: str,
     # package + its sha256
     pkg_path = out / pkg_name
     sha_path = out / pkg_sha
-    download(assets[pkg_sha], sha_path)
+    download(assets[pkg_sha], sha_path, token)
     expected = sha_path.read_text().strip().split()[0]
     if not pkg_path.exists() or sha256_file(pkg_path) != expected:
-        download(assets[pkg_name], pkg_path)
+        download(assets[pkg_name], pkg_path, token)
         got = sha256_file(pkg_path)
         if got != expected:
             raise RuntimeError(f"sha256 mismatch for {pkg_name}: {got} != {expected}")
@@ -134,7 +190,7 @@ def fetch_release_assets(repo: str, tag: str, version: str,
 
     # native lib
     native_path = out / native_name
-    download(assets[native_name], native_path)
+    download(assets[native_name], native_path, token)
 
     # Extract package → <out>/kylin_ocr
     pkg_dest = out / "kylin_ocr"
@@ -158,22 +214,28 @@ def fetch_release_assets(repo: str, tag: str, version: str,
 
     # Record resolved version for idempotency
     (pkg_dest / ".fetched_version").write_text(tag)
-    print(f"  ✓ kylin_ocr {tag} ready at {pkg_dest}")
+    # NOTE: keep console output ASCII-only. Windows consoles default to GBK,
+    # where non-ASCII markers like U+2713 raise UnicodeEncodeError.
+    print(f"  [ok] kylin_ocr {tag} ready at {pkg_dest}")
 
 
 def main() -> None:
     here = Path.cwd()
     p = argparse.ArgumentParser(description="Fetch KylinOCR from GitHub Release (Option B).")
-    p.add_argument("--version", help="override version (e.g. v0.1.0)")
+    p.add_argument("--version", help="override version (e.g. v0.0.1)")
     p.add_argument("--repo", default=DEFAULT_REPO, help=f"github repo (default {DEFAULT_REPO})")
     p.add_argument("--out", default=str(here / "vendor"),
                    help="output dir (default: ./vendor)")
+    p.add_argument("--token", default="",
+                   help="GitHub token for PRIVATE repos. Defaults to "
+                        "$KYLINOCR_GITHUB_TOKEN / $GITHUB_TOKEN, then "
+                        "`gh auth token`. Not needed for public repos.")
     args = p.parse_args()
 
     version_file = here / VERSION_FILENAME
     tag = args.version or (
         version_file.read_text().strip() if version_file.exists()
-        else "v0.1.0"
+        else "v0.0.1"
     )
     if not tag.startswith("v"):
         tag = f"v{tag}"
@@ -181,9 +243,16 @@ def main() -> None:
     out = Path(args.out).resolve()
     os_key, arch_key = detect_platform()
 
-    print(f"==> Fetching KylinOCR {tag} ({os_key}/{arch_key}) → {out}")
+    token = args.token.strip() or github_token()
+    if token:
+        print("==> Using an authenticated GitHub token (private repo)")
+    else:
+        print("==> No GitHub token found — private repos will 404 "
+              "(set GITHUB_TOKEN or run `gh auth login`)")
+
+    print(f"==> Fetching KylinOCR {tag} ({os_key}/{arch_key}) -> {out}")
     try:
-        fetch_release_assets(args.repo, tag, version, out, os_key, arch_key)
+        fetch_release_assets(args.repo, tag, version, out, os_key, arch_key, token)
     except RuntimeError as e:
         sys.exit(f"error: {e}")
 
