@@ -203,8 +203,12 @@ jobs:
           # Stage the assembled package for the publish job / local repo.
           # ${RELEASE_VERSION#v}: strip "v" so the archive matches the Dart
           # package version (kylin_ocr-0.1.0.tar.gz, not kylin_ocr-v0.1.0).
-          tar -czf ../../dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz . \
-            --exclude=.dart_tool --exclude=build
+          # NOTE: GNU tar treats --exclude placed AFTER the non-option
+          # argument as an error ("has no effect", exit 2), so the excludes
+          # MUST precede the `.` source argument.
+          tar -czf ../../dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz \
+            --exclude=.dart_tool --exclude=build \
+            .
 
       - name: Write SHA256 of assembled package
         run: |

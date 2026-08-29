@@ -74,8 +74,11 @@ jobs:
         working-directory: wrappers/dart
         run: |
           mkdir -p ../../dist/out
-          tar -czf ../../dist/out/kylin_ocr-test.tar.gz . \
-            --exclude=.dart_tool --exclude=build
+          # GNU tar errors ("--exclude has no effect", exit 2) when --exclude
+          # follows the non-option source argument, so keep them before `.`.
+          tar -czf ../../dist/out/kylin_ocr-test.tar.gz \
+            --exclude=.dart_tool --exclude=build \
+            .
 
       - name: Upload test package
         uses: actions/upload-artifact@v4
