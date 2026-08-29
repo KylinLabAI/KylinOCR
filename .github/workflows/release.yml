@@ -55,6 +55,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ── Version gate (app-ci-workflow-creator rule 8) ─────────────────────
+      # MANDATORY: validate BEFORE spending runner minutes. Must live on the
+      # always-run build job — placing it only in the optional publish-local-pub
+      # job meant the default Option-B path had NO version gate at all.
+      - name: Version gate (tag == pubspec version)
+        shell: bash
+        run: |
+          TAG="${RELEASE_VERSION#v}"
+          PKG_VER="$(grep -m1 '^version:' wrappers/dart/pubspec.yaml | sed 's/version:[[:space:]]*//')"
+          echo "tag version     = $TAG"
+          echo "pubspec version = $PKG_VER"
+          if [ "$TAG" != "$PKG_VER" ]; then
+            echo "::error::Version mismatch: tag v$TAG != pubspec $PKG_VER"
+            exit 1
+          fi
+          echo "✓ version gate passed"
+
       - name: Install ONNX Runtime (macOS)
         if: runner.os == 'macOS'
         run: |
