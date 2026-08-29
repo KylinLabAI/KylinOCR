@@ -208,7 +208,27 @@ def fetch_release_assets(repo: str, tag: str, version: str,
         shutil.rmtree(tmp)
     tmp.mkdir()
     subprocess.run(["tar", "-xzf", str(native_path), "-C", str(tmp)], check=True)
+
+    # The core tarball ships two top-level dirs: `lib/` (the binaries: .so /
+    # .dylib / .dll + Windows import .lib) and `include/` (public headers).
+    #
+    # KylinOcrBindings.resolveLibDir() resolves to <pkg>/lib/<os>/<arch> and
+    # opens <that>/<name>, so the binaries must sit DIRECTLY in native_dest —
+    # copying the tarball's `lib/` verbatim would nest them one level too deep
+    # (<os>/<arch>/lib/...) and DynamicLibrary.open would fail.
+    lib_src = tmp / "lib"
+    inc_src = tmp / "include"
+    if lib_src.is_dir():
+        for item in lib_src.iterdir():
+            shutil.move(str(item), str(native_dest / item.name))
+    if inc_src.is_dir():
+        inc_dest = native_dest / "include"
+        if inc_dest.exists():
+            shutil.rmtree(inc_dest)
+        shutil.move(str(inc_src), str(inc_dest))
     for item in tmp.iterdir():
+        if item.name in ("lib", "include"):
+            continue
         shutil.move(str(item), str(native_dest / item.name))
     shutil.rmtree(tmp)
 
