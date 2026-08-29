@@ -72,12 +72,47 @@ jobs:
           fi
           echo "✓ version gate passed"
 
-      - name: Install ONNX Runtime (macOS)
-        if: runner.os == 'macOS'
+      # ONNX Runtime is a HARD prerequisite of core/local/CMakeLists.txt:
+      #   find_library(ONNXRUNTIME_LIB onnxruntime HINTS ${ONNXRUNTIME_LIBDIR} ENV ONNXRUNTIME_LIBDIR)
+      # Without it CMake fails with FATAL_ERROR, so it must be provisioned on
+      # EVERY runner — not just macOS — and exported to both this step and CMake.
+      - name: Provision ONNX Runtime
+        shell: bash
         run: |
-          brew install onnxruntime || true
+          set -euo pipefail
+          ORT_VERSION="1.18.1"
+          ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
+          mkdir -p "$ORT_ROOT"
+          case "${{ runner.os }}" in
+            Linux)
+              pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+              ;;
+            macOS)
+              pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz"
+              ;;
+            Windows)
+              pkg="onnxruntime-win-x64-${ORT_VERSION}.zip"
+              ;;
+          esac
+          url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
+          echo "Downloading $url"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${pkg}"
+          if [[ "${pkg}" == *.zip ]]; then
+            unzip -q "${RUNNER_TEMP}/${pkg}" -d "$ORT_ROOT"
+          else
+            tar -xzf "${RUNNER_TEMP}/${pkg}" -C "$ORT_ROOT"
+          fi
+          # Extracted layout: <root>/onnxruntime-<os>-<arch>-<ver>/{lib,include}
+          ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
+          echo "ONNX_HOME=${ONNX_HOME}"
+          echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"     >> "$GITHUB_ENV"
+          echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
+          ls -la "${ONNX_HOME}/lib"
 
       - name: Build & stage core libraries
+        # bash on every runner — scripts/package.sh is a POSIX script and the
+        # Windows default shell (pwsh) cannot execute it.
+        shell: bash
         run: |
           chmod +x scripts/package.sh
           ./scripts/package.sh
