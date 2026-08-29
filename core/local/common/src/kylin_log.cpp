@@ -15,12 +15,6 @@
 #include <thread>
 #ifdef _WIN32
 #include <direct.h>
-// <windows.h> (reached transitively via onnxruntime_cxx_api.h) #defines ERROR
-// as a macro (0). That breaks the qualified enumerator `LogLevel::ERROR`:
-//   error C2589: 'constant': illegal token on right side of '::'
-// Undefine the macro here so the enumerator parses. LogLevel itself is
-// unchanged — only the token clash is removed.
-#undef ERROR
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -28,6 +22,14 @@
 
 #ifdef _WIN32
 #include <windows.h>
+// <windows.h> #defines ERROR as a macro (0), which breaks the qualified
+// enumerator `LogLevel::ERROR`:
+//   error C2589: 'constant': illegal token on right side of '::'
+//   error C2062: type '<error>' unexpected
+// This MUST come AFTER the <windows.h> include above — undefining earlier has
+// no effect because windows.h re-defines it. LogLevel itself is unchanged;
+// only the token clash is removed.
+#undef ERROR
 #else
 #include <unistd.h>
 #endif
