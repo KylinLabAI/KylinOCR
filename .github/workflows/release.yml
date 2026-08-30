@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-13         # Intel x86_64
+          - os: macos-15-intel   # Intel x86_64 (macos-13 retired 2025-12-04; macos-15-intel is its supported replacement)
             arch: x86_64
           - os: macos-latest     # Apple Silicon arm64
             arch: arm64
@@ -150,9 +150,9 @@ jobs:
           # Upload name MUST match scripts/fetch_kylin_ocr.py asset naming:
           # kylin_core-<os_key>-<arch>-<ver>.tar.gz  (os_key lowercase; no -latest)
           # Map GitHub runner labels to the fetch script's os_key:
-          #   macos-latest -> macos, ubuntu-latest -> linux, windows-latest -> windows
+          #   macos-latest|macos-15-intel -> macos, ubuntu-latest -> linux, windows-latest -> windows
           case "${{ matrix.os }}" in
-            macos-latest|macos-13)            os_key="macos" ;;
+            macos-latest|macos-15-intel)      os_key="macos" ;;
             ubuntu-latest|ubuntu-24.04-arm)   os_key="linux" ;;
             windows-latest)                   os_key="windows" ;;
             *) os_key="$(echo "${{ matrix.os }}" | sed 's/-latest$//' | tr '[:upper:]' '[:lower:]')" ;;
