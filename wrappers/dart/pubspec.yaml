@@ -1,6 +1,6 @@
 name: kylin_ocr
 description: Kylin OCR Engine — Dart/Flutter adapter. Thin wrapper that delegates to the native core (VisionKit/ML Kit/Core Vision) via Platform Channel, with pluggable fallback chain (local AI via FFI, cloud via HTTP).
-version: 0.0.1
+version: 0.0.2
 homepage: https://gitee.com/KylinLab/KylinOCR
 repository: https://gitee.com/KylinLab/KylinOCR
 
