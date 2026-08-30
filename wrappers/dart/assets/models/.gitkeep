@@ -1,0 +1,4 @@
+# Models are NOT committed here. scripts/fetch_kylin_ocr.py downloads the
+# kylin_models-<ver>.tar.gz Release asset and stages the ONNX files into this
+# directory. This placeholder keeps the pubspec `assets/models/` reference valid
+# (Flutter requires the declared asset directory to exist in the package).

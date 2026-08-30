@@ -30,9 +30,10 @@ class LocalAiOcrProvider implements OcrProvider {
   /// `ch_PP-OCRv4_det_infer.onnx`, `ch_PP-OCRv4_rec_infer.onnx`,
   /// `ppocr_keys_v1.txt`, and optionally `ch_ppocr_mobile_v2.0_cls.onnx`.
   ///
-  /// Must be supplied by the app (e.g. from `getApplicationSupportDirectory`
-  /// after copying the bundled `package:kylin_ocr/assets/` models). When
-  /// `null` the provider reports itself unavailable.
+  /// Must be supplied by the app. The SDK bundles the models under
+  /// `assets/models/`; copy them to a writable dir via
+  /// `KylinOcrModels.ensure(getApplicationSupportDirectory())` and pass the
+  /// returned path here. When `null` the provider reports itself unavailable.
   final String? modelDir;
 
   /// Optional explicit path to the cls (rotation) model. Defaults to

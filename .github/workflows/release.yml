@@ -144,7 +144,7 @@ jobs:
   # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
   release-assets:
     name: Create GitHub Release with assets
-    needs: [build-core, package-kylin-ocr]
+    needs: [build-core, package-kylin-ocr, package-models]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,6 +159,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: kylin_ocr-package
+          path: assets/
+
+      - name: Download kylin_models package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_models-package
           path: assets/
 
       - name: Create GitHub Release (incl. kylin_ocr package)
@@ -221,6 +227,48 @@ jobs:
         with:
           name: kylin_ocr-package
           path: dist/out/kylin_ocr-*.tar.gz*
+
+  # ── 3b. package-models: ship the ONNX models alongside the package ─────
+  # Without these the Dart `LocalAiOcrProvider` has nothing to load, so the
+  # offline path could never return real blocks (DoD G-1). Models are static
+  # files — no toolchain / no ONNX Runtime needed on this runner.
+  #
+  # The archive is FLATTENED: LocalAiOcrProvider resolves every model as
+  # `<modelDir>/<fixed filename>`, so the tarball must contain the files at
+  # its root rather than under det/ rec/ cls/ subdirectories.
+  package-models:
+    name: Assemble kylin_models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble models archive (flattened)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/out
+          staging="$(mktemp -d)"
+          # Expected by LocalAiOcrProvider._detModel / _recModel / _dictPath
+          # and the optional cls model.
+          cp core/local/models/det/ch_PP-OCRv4_det_infer.onnx  "$staging/"
+          cp core/local/models/rec/ch_PP-OCRv4_rec_infer.onnx  "$staging/"
+          cp core/local/models/rec/ppocr_keys_v1.txt           "$staging/"
+          cp core/local/models/cls/ch_ppocr_mobile_v2.0_cls.onnx "$staging/"
+          ls -la "$staging"
+          tar -czf "dist/out/kylin_models-${RELEASE_VERSION#v}.tar.gz" \
+            -C "$staging" .
+
+      - name: Write SHA256 of models archive
+        run: |
+          cd dist/out
+          sha256sum "kylin_models-${RELEASE_VERSION#v}.tar.gz" \
+            > "kylin_models-${RELEASE_VERSION#v}.tar.gz.sha256"
+
+      - name: Upload models archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin_models-package
+          path: dist/out/kylin_models-*.tar.gz*
 
   # ── 4. publish-local-pub: OPTIONAL — publish kylin_ocr to a hosted pub ──
   # Only runs when PUB_HOSTED_URL is configured. Option B (default) distributes

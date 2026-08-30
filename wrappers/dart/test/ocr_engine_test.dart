@@ -212,4 +212,34 @@ void main() {
       expect(await provider.isAvailable(), false);
     });
   });
+
+  group('KylinOcrModels — bundled model contract', () {
+    test('asset names match LocalAiOcrProvider model paths', () {
+      // LocalAiOcrProvider resolves (from inside kylin_ocr):
+      //   _detModel  = <modelDir>/ch_PP-OCRv4_det_infer.onnx
+      //   _recModel  = <modelDir>/ch_PP-OCRv4_rec_infer.onnx
+      //   _dictPath  = <modelDir>/ppocr_keys_v1.txt
+      //   _clsModel  = <modelDir>/ch_ppocr_mobile_v2.0_cls.onnx
+      // The bundled asset set MUST line up exactly, otherwise the offline
+      // path silently fails to load models.
+      const expected = {
+        'ch_PP-OCRv4_det_infer.onnx',
+        'ch_PP-OCRv4_rec_infer.onnx',
+        'ppocr_keys_v1.txt',
+        'ch_ppocr_mobile_v2.0_cls.onnx',
+      };
+      expect(Set<String>.from(KylinOcrModels.assetNames), expected);
+
+      // cls is optional — the three required models must always be present.
+      final required = expected.difference({'ch_ppocr_mobile_v2.0_cls.onnx'});
+      expect(KylinOcrModels.assetNames.toSet().containsAll(required), isTrue);
+    });
+
+    test('asset base targets the package models directory', () {
+      expect(
+        KylinOcrModels.assetBase,
+        'packages/kylin_ocr/assets/models/',
+      );
+    });
+  });
 }

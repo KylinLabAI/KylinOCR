@@ -165,6 +165,8 @@ def fetch_release_assets(repo: str, tag: str, version: str,
     pkg_name = f"kylin_ocr-{version}.tar.gz"
     pkg_sha = f"{pkg_name}.sha256"
     native_name = native_asset_name(os_key, arch_key, version)
+    models_name = f"kylin_models-{version}.tar.gz"
+    models_sha = f"{models_name}.sha256"
 
     missing = [n for n in (pkg_name, pkg_sha, native_name) if n not in assets]
     if missing:
@@ -172,6 +174,11 @@ def fetch_release_assets(repo: str, tag: str, version: str,
             f"Release {tag} is missing assets: {missing}. "
             f"Available: {sorted(assets)}"
         )
+
+    # Models are optional: releases predating the models asset (e.g. v0.0.1)
+    # still resolve the package + native libs fine, but the offline OCR path
+    # will have no models to load — warn instead of failing.
+    have_models = models_name in assets
 
     out.mkdir(parents=True, exist_ok=True)
 
@@ -191,6 +198,30 @@ def fetch_release_assets(repo: str, tag: str, version: str,
     # native lib
     native_path = out / native_name
     download(assets[native_name], native_path, token)
+
+    # models (optional, only present from the release that added them)
+    models_path = None
+    if have_models:
+        models_path = out / models_name
+        m_sha_path = out / models_sha
+        if models_sha in assets:
+            download(assets[models_sha], m_sha_path, token)
+            m_expected = m_sha_path.read_text().strip().split()[0]
+            if not models_path.exists() or sha256_file(models_path) != m_expected:
+                download(assets[models_name], models_path, token)
+                m_got = sha256_file(models_path)
+                if m_got != m_expected:
+                    raise RuntimeError(
+                        f"sha256 mismatch for {models_name}: "
+                        f"{m_got} != {m_expected}")
+            else:
+                print(f"  (cached, verified) {models_name}")
+        else:
+            download(assets[models_name], models_path, token)
+    else:
+        print(f"  (warning) {models_name} not in this release — the offline "
+              f"OCR path will have no models; LocalAiOcrProvider will report "
+              f"itself unavailable.")
 
     # Extract package → <out>/kylin_ocr
     pkg_dest = out / "kylin_ocr"
@@ -231,6 +262,24 @@ def fetch_release_assets(repo: str, tag: str, version: str,
             continue
         shutil.move(str(item), str(native_dest / item.name))
     shutil.rmtree(tmp)
+
+    # Extract models → <out>/kylin_ocr/assets/models/
+    # LocalAiOcrProvider resolves every model as <modelDir>/<fixed filename>,
+    # and the Dart package declares these as bundled assets (assets/models/),
+    # so consumers can copy them to a writable dir and pass the path as modelDir.
+    if models_path and models_path.exists():
+        models_dest = pkg_dest / "assets" / "models"
+        models_dest.mkdir(parents=True, exist_ok=True)
+        tmp_m = out / "_models_extract"
+        if tmp_m.exists():
+            shutil.rmtree(tmp_m)
+        tmp_m.mkdir()
+        subprocess.run(["tar", "-xzf", str(models_path), "-C", str(tmp_m)],
+                       check=True)
+        for item in tmp_m.iterdir():
+            shutil.move(str(item), str(models_dest / item.name))
+        shutil.rmtree(tmp_m)
+        print(f"  [ok] models staged at {models_dest}")
 
     # Record resolved version for idempotency
     (pkg_dest / ".fetched_version").write_text(tag)
