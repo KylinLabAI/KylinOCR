@@ -46,12 +46,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-13         # Intel x86_64
             arch: x86_64
-          - os: ubuntu-latest
+          - os: macos-latest     # Apple Silicon arm64
+            arch: arm64
+          - os: ubuntu-latest    # x86_64
             arch: x86_64
-          - os: windows-latest
+          - os: ubuntu-24.04-arm # aarch64 (arm64)
+            arch: arm64
+          - os: windows-latest   # x86_64
             arch: x86_64
+          # Windows arm64 has no GA GitHub-hosted runner yet; add
+          # `windows-11-arm` here once it is generally available.
     steps:
       - uses: actions/checkout@v4
 
@@ -83,15 +89,16 @@ jobs:
           ORT_VERSION="1.18.1"
           ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
           mkdir -p "$ORT_ROOT"
-          case "${{ runner.os }}" in
-            Linux)
-              pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
-              ;;
-            macOS)
-              pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz"
-              ;;
-            Windows)
-              pkg="onnxruntime-win-x64-${ORT_VERSION}.zip"
+          # macOS ships a universal2 ONNX Runtime (covers both x86_64 and
+          # arm64); Linux/Windows need the arch-specific package.
+          case "${{ runner.os }}-${{ matrix.arch }}" in
+            Linux-x86_64)   pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            Linux-arm64)    pkg="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz" ;;
+            macOS-*)        pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            Windows-x86_64) pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *)
+              echo "::error::Unsupported os/arch: ${{ runner.os }}-${{ matrix.arch }}"
+              exit 1
               ;;
           esac
           url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
@@ -126,9 +133,9 @@ jobs:
           # Map GitHub runner labels to the fetch script's os_key:
           #   macos-latest -> macos, ubuntu-latest -> linux, windows-latest -> windows
           case "${{ matrix.os }}" in
-            macos-latest)   os_key="macos" ;;
-            ubuntu-latest)  os_key="linux" ;;
-            windows-latest) os_key="windows" ;;
+            macos-latest|macos-13)            os_key="macos" ;;
+            ubuntu-latest|ubuntu-24.04-arm)   os_key="linux" ;;
+            windows-latest)                   os_key="windows" ;;
             *) os_key="$(echo "${{ matrix.os }}" | sed 's/-latest$//' | tr '[:upper:]' '[:lower:]')" ;;
           esac
           asset="kylin_core-${os_key}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz"
