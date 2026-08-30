@@ -396,8 +396,10 @@ jobs:
           set -euo pipefail
           test -f _e2e_vendor/kylin_ocr/lib/kylin_ocr.dart \
             || { echo "::error::package not extracted"; exit 1; }
-          # Native lib for the runner's own OS/arch (linux/x86_64 -> .so).
-          test -f _e2e_vendor/kylin_ocr/lib/linux/x86_64/kylin_ocr.so \
+          # Native lib for the runner's own OS/arch (linux/x86_64 -> libkylin_ocr.so;
+          # the build stages libkylin_*.so via cmake --install, and the Dart binding
+          # opens libkylin_ocr.so — see wrappers/dart/lib/src/ffi/kylin_ocr_bindings.dart).
+          test -f _e2e_vendor/kylin_ocr/lib/linux/x86_64/libkylin_ocr.so \
             || { echo "::error::native lib missing"; exit 1; }
           # Models shipped from v0.0.2 onward.
           test -f _e2e_vendor/kylin_ocr/assets/models/ch_PP-OCRv4_det_infer.onnx \
