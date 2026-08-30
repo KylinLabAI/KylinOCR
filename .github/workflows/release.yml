@@ -36,12 +36,31 @@ permissions:
   contents: write
 
 jobs:
+  # ── 0. no-tag-info guard ──────────────────────────────────────────────
+  # Fails loudly (and explains how to release) when this workflow is kicked
+  # off without a version tag (e.g. a manual workflow_dispatch off a branch).
+  no-tag-info:
+    name: No tag — show release instructions
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::This workflow only runs on a version tag (vX.Y.Z)."
+          echo "To cut a release:"
+          echo "  1. bump wrappers/dart/pubspec.yaml 'version:' to match the tag"
+          echo "  2. git tag -a v0.0.2 -m 'KylinOCR v0.0.2'"
+          echo "  3. git push origin v0.0.2"
+          echo "The tag must equal the pubspec version (enforced by the version gate)."
+          exit 1
+
   # ── 1. build-core: build native artifacts per platform/arch ────────────
   # Produces dist/packages/{lib,include} via scripts/package.sh, then
   # tars them as a workflow artifact named per the product matrix.
   build-core:
     name: build-core (${{ matrix.os }}/${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    # Only build on an actual version tag (not manual dispatch off a branch).
+    if: github.ref_type == 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -147,6 +166,7 @@ jobs:
         with:
           name: kylin_core-${{ matrix.os }}-${{ matrix.arch }}
           path: dist/out/kylin_core-*.tar.gz
+          retention-days: 1   # safety net; release-assets deletes them post-release
 
   # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
   release-assets:
@@ -181,7 +201,21 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             assets/* \
             --title "KylinOCR ${{ env.RELEASE_VERSION }}" \
-            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution.\n\nConsume via scripts/fetch_kylin_ocr (Option B): downloads kylin_ocr package + native libs from this Release, sha256-verified. No pub registry required. See docs/binary-distribution.md." || true
+            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution.\n\nConsume via scripts/fetch_kylin_ocr (Option B): downloads kylin_ocr package + native libs from this Release, sha256-verified. No pub registry required. See docs/binary-distribution.md."
+
+      # Primary storage hygiene (Rule 4): delete the build artifacts now that
+      # they are packaged into the Release. retention-days:1 on each upload is
+      # only the safety net. Failures here are non-fatal (the release exists).
+      - name: Delete build artifacts (release storage hygiene)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id' | while read -r id; do
+            [ -z "$id" ] && continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          done
 
   # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
   package-kylin-ocr:
@@ -234,6 +268,7 @@ jobs:
         with:
           name: kylin_ocr-package
           path: dist/out/kylin_ocr-*.tar.gz*
+          retention-days: 1
 
   # ── 3b. package-models: ship the ONNX models alongside the package ─────
   # Without these the Dart `LocalAiOcrProvider` has nothing to load, so the
@@ -276,6 +311,7 @@ jobs:
         with:
           name: kylin_models-package
           path: dist/out/kylin_models-*.tar.gz*
+          retention-days: 1
 
   # ── 4. publish-local-pub: OPTIONAL — publish kylin_ocr to a hosted pub ──
   # Only runs when PUB_HOSTED_URL is configured. Option B (default) distributes
@@ -331,3 +367,39 @@ jobs:
           pkg_dir="$(mktemp -d)"
           tar -xzf "dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz" -C "$pkg_dir"
           dart pub publish --force --directory "$pkg_dir"
+
+  # ── 5. e2e-distribution: smoke-test the Option-B fetch chain ──────────
+  # Skip-until-present style gate (skill rule): the fetch script exists in
+  # the repo, so this always runs on a v* tag and proves the Release assets
+  # are downloadable + sha256-verified + extractable (the exact path every
+  # consumer follows). Fails loudly if any asset is missing or corrupt.
+  e2e-distribution:
+    name: E2E — fetch kylin_ocr from Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-assets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch from this Release (sha256-verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/fetch_kylin_ocr.py --out _e2e_vendor --token "$GH_TOKEN"
+
+      - name: Assert package + native lib + models extracted
+        run: |
+          set -euo pipefail
+          test -f _e2e_vendor/kylin_ocr/lib/kylin_ocr.dart \
+            || { echo "::error::package not extracted"; exit 1; }
+          # Native lib for the runner's own OS/arch (linux/x86_64 -> .so).
+          test -f _e2e_vendor/kylin_ocr/lib/linux/x86_64/kylin_ocr.so \
+            || { echo "::error::native lib missing"; exit 1; }
+          # Models shipped from v0.0.2 onward.
+          test -f _e2e_vendor/kylin_ocr/assets/models/ch_PP-OCRv4_det_infer.onnx \
+            || { echo "::error::models missing"; exit 1; }
+          echo "E2E fetch chain OK"

@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # required to DELETE this run's artifacts (storage hygiene)
 
 jobs:
   # ── lint + unit/integration gate ───────────────────────────────────────
