@@ -39,6 +39,11 @@ ninja_*
 .gradle/
 .gradle.v2/
 
+# Python (release.yml / cleanup.yml skill audit, rule 16)
+__pycache__/
+*.pyc
+scripts/__pycache__/
+
 # iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
 # commit this copy — always edit core/native/ios/KylinOcrCore.swift.

@@ -36,22 +36,47 @@ permissions:
   contents: write
 
 jobs:
+  # ── 0. no-tag-info guard ──────────────────────────────────────────────
+  # Fails loudly (and explains how to release) when this workflow is kicked
+  # off without a version tag (e.g. a manual workflow_dispatch off a branch).
+  no-tag-info:
+    name: No tag — show release instructions
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::This workflow only runs on a version tag (vX.Y.Z)."
+          echo "To cut a release:"
+          echo "  1. bump wrappers/dart/pubspec.yaml 'version:' to match the tag"
+          echo "  2. git tag -a v0.0.2 -m 'KylinOCR v0.0.2'"
+          echo "  3. git push origin v0.0.2"
+          echo "The tag must equal the pubspec version (enforced by the version gate)."
+          exit 1
+
   # ── 1. build-core: build native artifacts per platform/arch ────────────
   # Produces dist/packages/{lib,include} via scripts/package.sh, then
   # tars them as a workflow artifact named per the product matrix.
   build-core:
     name: build-core (${{ matrix.os }}/${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    # Only build on an actual version tag (not manual dispatch off a branch).
+    if: github.ref_type == 'tag'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15-intel   # Intel x86_64 (macos-13 retired 2025-12-04; macos-15-intel is its supported replacement)
             arch: x86_64
-          - os: ubuntu-latest
+          - os: macos-latest     # Apple Silicon arm64
+            arch: arm64
+          - os: ubuntu-latest    # x86_64
             arch: x86_64
-          - os: windows-latest
+          - os: ubuntu-24.04-arm # aarch64 (arm64)
+            arch: arm64
+          - os: windows-latest   # x86_64
             arch: x86_64
+          # Windows arm64 has no GA GitHub-hosted runner yet; add
+          # `windows-11-arm` here once it is generally available.
     steps:
       - uses: actions/checkout@v4
 
@@ -87,15 +112,16 @@ jobs:
           ORT_VERSION="1.18.1"
           ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
           mkdir -p "$ORT_ROOT"
-          case "${{ runner.os }}" in
-            Linux)
-              pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
-              ;;
-            macOS)
-              pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz"
-              ;;
-            Windows)
-              pkg="onnxruntime-win-x64-${ORT_VERSION}.zip"
+          # macOS ships a universal2 ONNX Runtime (covers both x86_64 and
+          # arm64); Linux/Windows need the arch-specific package.
+          case "${{ runner.os }}-${{ matrix.arch }}" in
+            Linux-x86_64)   pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            Linux-arm64)    pkg="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz" ;;
+            macOS-*)        pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            Windows-x86_64) pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *)
+              echo "::error::Unsupported os/arch: ${{ runner.os }}-${{ matrix.arch }}"
+              exit 1
               ;;
           esac
           url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
@@ -128,11 +154,11 @@ jobs:
           # Upload name MUST match scripts/fetch_kylin_ocr.py asset naming:
           # kylin_core-<os_key>-<arch>-<ver>.tar.gz  (os_key lowercase; no -latest)
           # Map GitHub runner labels to the fetch script's os_key:
-          #   macos-latest -> macos, ubuntu-latest -> linux, windows-latest -> windows
+          #   macos-latest|macos-15-intel -> macos, ubuntu-latest -> linux, windows-latest -> windows
           case "${{ matrix.os }}" in
-            macos-latest)   os_key="macos" ;;
-            ubuntu-latest)  os_key="linux" ;;
-            windows-latest) os_key="windows" ;;
+            macos-latest|macos-15-intel)      os_key="macos" ;;
+            ubuntu-latest|ubuntu-24.04-arm)   os_key="linux" ;;
+            windows-latest)                   os_key="windows" ;;
             *) os_key="$(echo "${{ matrix.os }}" | sed 's/-latest$//' | tr '[:upper:]' '[:lower:]')" ;;
           esac
           asset="kylin_core-${os_key}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz"
@@ -144,6 +170,7 @@ jobs:
         with:
           name: kylin_core-${{ matrix.os }}-${{ matrix.arch }}
           path: dist/out/kylin_core-*.tar.gz
+          retention-days: 1   # safety net; release-assets deletes them post-release
 
   # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
   release-assets:
@@ -152,7 +179,7 @@ jobs:
     # ref would publish a bogus release named after the branch (e.g. "master").
     # workflow_dispatch therefore stays a build-only dry run.
     if: github.ref_type == 'tag'
-    needs: [build-core, package-kylin-ocr]
+    needs: [build-core, package-kylin-ocr, package-models]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -167,6 +194,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: kylin_ocr-package
+          path: assets/
+
+      - name: Download kylin_models package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_models-package
           path: assets/
 
       - name: Create GitHub Release (incl. kylin_ocr package)
@@ -192,6 +225,20 @@ jobs:
             gh release create "$TAG" assets/* \
               --title "KylinOCR ${RELEASE_VERSION}" --notes "$notes"
           fi
+
+      # Primary storage hygiene (Rule 4): delete the build artifacts now that
+      # they are packaged into the Release. retention-days:1 on each upload is
+      # only the safety net. Failures here are non-fatal (the release exists).
+      - name: Delete build artifacts (release storage hygiene)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id' | while read -r id; do
+            [ -z "$id" ] && continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          done
 
   # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
   package-kylin-ocr:
@@ -244,6 +291,50 @@ jobs:
         with:
           name: kylin_ocr-package
           path: dist/out/kylin_ocr-*.tar.gz*
+          retention-days: 1
+
+  # ── 3b. package-models: ship the ONNX models alongside the package ─────
+  # Without these the Dart `LocalAiOcrProvider` has nothing to load, so the
+  # offline path could never return real blocks (DoD G-1). Models are static
+  # files — no toolchain / no ONNX Runtime needed on this runner.
+  #
+  # The archive is FLATTENED: LocalAiOcrProvider resolves every model as
+  # `<modelDir>/<fixed filename>`, so the tarball must contain the files at
+  # its root rather than under det/ rec/ cls/ subdirectories.
+  package-models:
+    name: Assemble kylin_models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble models archive (flattened)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/out
+          staging="$(mktemp -d)"
+          # Expected by LocalAiOcrProvider._detModel / _recModel / _dictPath
+          # and the optional cls model.
+          cp core/local/models/det/ch_PP-OCRv4_det_infer.onnx  "$staging/"
+          cp core/local/models/rec/ch_PP-OCRv4_rec_infer.onnx  "$staging/"
+          cp core/local/models/rec/ppocr_keys_v1.txt           "$staging/"
+          cp core/local/models/cls/ch_ppocr_mobile_v2.0_cls.onnx "$staging/"
+          ls -la "$staging"
+          tar -czf "dist/out/kylin_models-${RELEASE_VERSION#v}.tar.gz" \
+            -C "$staging" .
+
+      - name: Write SHA256 of models archive
+        run: |
+          cd dist/out
+          sha256sum "kylin_models-${RELEASE_VERSION#v}.tar.gz" \
+            > "kylin_models-${RELEASE_VERSION#v}.tar.gz.sha256"
+
+      - name: Upload models archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin_models-package
+          path: dist/out/kylin_models-*.tar.gz*
+          retention-days: 1
 
   # ── 4. publish-local-pub: OPTIONAL — publish kylin_ocr to a hosted pub ──
   # Only runs when PUB_HOSTED_URL is configured. Option B (default) distributes
@@ -251,7 +342,7 @@ jobs:
   # explicitly provided (input or repo var).
   publish-local-pub:
     name: Publish kylin_ocr to hosted pub source (optional)
-    if: ${{ inputs.pub_registry_url != '' || vars.PUB_HOSTED_URL != '' }}
+    if: ${{ github.ref_type == 'tag' && (inputs.pub_registry_url != '' || vars.PUB_HOSTED_URL != '') }}
     needs: package-kylin-ocr
     runs-on: ubuntu-latest
     steps:
@@ -303,3 +394,43 @@ jobs:
           pkg_dir="$(mktemp -d)"
           tar -xzf "dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz" -C "$pkg_dir"
           dart pub publish --force --directory "$pkg_dir"
+
+  # ── 5. e2e-distribution: smoke-test the Option-B fetch chain ──────────
+  # Skip-until-present style gate (skill rule): the fetch script exists in
+  # the repo, so this always runs on a v* tag and proves the Release assets
+  # are downloadable + sha256-verified + extractable (the exact path every
+  # consumer follows). Fails loudly if any asset is missing or corrupt.
+  e2e-distribution:
+    name: E2E — fetch kylin_ocr from Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-assets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch from this Release (sha256-verified)
+        env:
+          # Pass the token via env (KYLINOCR_GITHUB_TOKEN), not as a CLI arg,
+          # so it never appears in the process list / ps output.
+          KYLINOCR_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/fetch_kylin_ocr.py --out _e2e_vendor
+
+      - name: Assert package + native lib + models extracted
+        run: |
+          set -euo pipefail
+          test -f _e2e_vendor/kylin_ocr/lib/kylin_ocr.dart \
+            || { echo "::error::package not extracted"; exit 1; }
+          # Native lib for the runner's own OS/arch (linux/x86_64 -> libkylin_ocr.so;
+          # the build stages libkylin_*.so via cmake --install, and the Dart binding
+          # opens libkylin_ocr.so — see wrappers/dart/lib/src/ffi/kylin_ocr_bindings.dart).
+          test -f _e2e_vendor/kylin_ocr/lib/linux/x86_64/libkylin_ocr.so \
+            || { echo "::error::native lib missing"; exit 1; }
+          # Models shipped from v0.0.2 onward.
+          test -f _e2e_vendor/kylin_ocr/assets/models/ch_PP-OCRv4_det_infer.onnx \
+            || { echo "::error::models missing"; exit 1; }
+          echo "E2E fetch chain OK"

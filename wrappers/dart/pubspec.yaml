@@ -1,6 +1,6 @@
 name: kylin_ocr
 description: Kylin OCR Engine — Dart/Flutter adapter. Thin wrapper that delegates to the native core (VisionKit/ML Kit/Core Vision) via Platform Channel, with pluggable fallback chain (local AI via FFI, cloud via HTTP).
-version: 0.0.1
+version: 0.0.2
 homepage: https://gitee.com/KylinLab/KylinOCR
 repository: https://gitee.com/KylinLab/KylinOCR
 
@@ -20,10 +20,13 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
-# Declares this package as a Flutter plugin with native code.
-# The native plugin layers (ios/Classes/, android/) are THIN bindings that
-# call into core/native/ (the actual OCR implementation, no Flutter dep).
+# Bundled ONNX models (shipped via the kylin_models-<ver>.tar.gz Release asset
+# and staged into assets/models/ by scripts/fetch_kylin_ocr.py). Native FFI
+# cannot open Flutter assets directly, so consumers copy these to a writable
+# dir (see KylinOcrModels.ensure) and pass that path as modelDir.
 flutter:
+  assets:
+    - assets/models/
   plugin:
     platforms:
       ios:
@@ -31,3 +34,7 @@ flutter:
       android:
         package: tech.kylinlab.kylin.ocr
         pluginClass: KylinOcrEnginePlugin
+
+# Declares this package as a Flutter plugin with native code.
+# The native plugin layers (ios/Classes/, android/) are THIN bindings that
+# call into core/native/ (the actual OCR implementation, no Flutter dep).

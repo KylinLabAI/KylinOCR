@@ -1,3 +1,19 @@
+## 0.0.2
+
+- Distribute the ONNX models as a new Release asset `kylin_models-<ver>.tar.gz`
+  (flattened det/rec/cls + ppocr_keys_v1.txt). `scripts/fetch_kylin_ocr.py`
+  downloads + sha256-verifies it into `vendor/kylin_ocr/assets/models/`
+  (optional / backward-compatible for older releases). The offline
+  `LocalAiOcrProvider` now has models to load — `recognize` can return real
+  blocks instead of always reporting "models missing".
+- Declare `assets/models/` in pubspec; add `KylinOcrModels.ensure` to copy the
+  bundled models to a writable dir (FFI needs real file paths) and return the
+  `modelDir` to pass to `LocalAiOcrProvider`.
+- Build arm64 native libs: `kylin_core-macos-arm64` and `kylin_core-linux-arm64`
+  are now produced (Apple-Silicon macOS, Linux aarch64). Windows arm64 pending
+  a GA GitHub-hosted arm runner.
+- `.gitignore` now excludes Python caches (`__pycache__/`, `*.pyc`).
+
 ## 0.0.1
 
 - Initial release of the `kylin_ocr` Dart/Flutter adapter.

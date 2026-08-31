@@ -82,3 +82,36 @@ Authored documentation lives in the product draft and is surfaced here through t
 
 See `core/local/README.md` for the detailed build matrix (Desktop/CI, Android
 Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
+
+## Getting Started (for consumers)
+
+Pick an integration path from [Which integration path should I use?](#which-integration-path-should-i-use) above:
+
+- **C/C++ / zero-dependency**: use `core/` (prebuilt lib or FFI over the C ABI `kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*`).
+- **Flutter / Dart**: depend on `wrappers/dart` (`package:kylin_ocr`).
+- **Other languages**: use the matching `wrappers/<lang>/` (Java/Swift/ObjC) thin binding.
+
+Models (~9 MB) are downloaded separately and run fully offline via ONNX Runtime.
+
+## Development
+
+```bash
+# Build core/local and stage artifacts into dist/packages/
+./scripts/package.sh
+
+# Run the centralized test suite (core + wrappers)
+# see test/ for the layered test layout
+```
+
+See `core/local/README.md` for the full build matrix (Desktop/CI, Android Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
+
+## Contributing
+
+1. Fork and create a feature branch.
+2. Keep the C ABI (`kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*`) stable — wrappers only delegate.
+3. Run `./scripts/package.sh` and the relevant `test/` suite before opening a PR.
+4. Open a PR describing the change and its platform impact.
+
+## License
+
+Licensed under the MIT License — see [LICENSE](LICENSE).

@@ -30,9 +30,10 @@ class LocalAiOcrProvider implements OcrProvider {
   /// `ch_PP-OCRv4_det_infer.onnx`, `ch_PP-OCRv4_rec_infer.onnx`,
   /// `ppocr_keys_v1.txt`, and optionally `ch_ppocr_mobile_v2.0_cls.onnx`.
   ///
-  /// Must be supplied by the app (e.g. from `getApplicationSupportDirectory`
-  /// after copying the bundled `package:kylin_ocr/assets/` models). When
-  /// `null` the provider reports itself unavailable.
+  /// Must be supplied by the app. The SDK bundles the models under
+  /// `assets/models/`; copy them to a writable dir via
+  /// `KylinOcrModels.ensure(getApplicationSupportDirectory())` and pass the
+  /// returned path here. When `null` the provider reports itself unavailable.
   final String? modelDir;
 
   /// Optional explicit path to the cls (rotation) model. Defaults to
@@ -44,6 +45,12 @@ class LocalAiOcrProvider implements OcrProvider {
 
   KylinOcrBindings? _bindings;
   String? _libDir;
+
+  // Cache a positive availability probe so repeated checks (e.g. a UI provider
+  // list polling `OcrEngine.availability()`) don't re-open the native lib and
+  // rebuild the engine every call. Only the success path is cached — a false
+  // result is recomputed next time in case models/libs appear later.
+  bool? _availabilityCache;
 
   LocalAiOcrProvider({
     this.modelDir,
@@ -82,17 +89,22 @@ class LocalAiOcrProvider implements OcrProvider {
 
   @override
   Future<bool> isAvailable() async {
+    if (_availabilityCache != null) return _availabilityCache!;
     if (!_modelsPresent()) return false;
+    var ok = false;
     try {
       // Probe: can we open the native lib and create the engine?
       _bindings ??= await _ensureBindings();
       final handle = _bindings!.createOcr(_detModel, _recModel, _dictPath);
       if (handle == null) return false;
       _bindings!.destroyOcr(handle);
-      return true;
+      ok = true;
     } on Object {
       return false;
     }
+    // Only cache success; a false probe is recomputed if conditions change.
+    if (ok) _availabilityCache = true;
+    return ok;
   }
 
   @override
