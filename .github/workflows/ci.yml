@@ -6,11 +6,14 @@
 #   - Quality gate: `dart analyze` + `dart test` on the 3-platform matrix.
 #   - Assemble the kylin_ocr package and publish it as a GitHub PRELEASE
 #     (prerelease: true) — never `latest`, never mirrors to Gitee.
-#   - Gitee mirror is intentionally ABSENT (SDK publishes to a hosted pub
-#     source, not to GitHub/Gitee binary releases — see release.yml).
+#   - Gitee mirror is intentionally ABSENT. KylinOCR distributes via GitHub
+#     Release binary assets (Option B) — see release.yml. No hosted pub
+#     registry is required; the kylin_ocr package + native libs are pulled
+#     directly from the GitHub Release by scripts/fetch_kylin_ocr.py.
 #
-# The released `kylin_ocr` package is consumed by SanCask via a hosted pub
-# source; this prerelease is for QA to install the internal-test build.
+# The released `kylin_ocr` package is consumed by SanCask via a `path:` dep on
+# the fetched vendor (Option B); this prerelease is for QA to install the
+# internal-test build.
 
 name: KylinOCR Internal Test CI
 

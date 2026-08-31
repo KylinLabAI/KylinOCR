@@ -46,6 +46,12 @@ class LocalAiOcrProvider implements OcrProvider {
   KylinOcrBindings? _bindings;
   String? _libDir;
 
+  // Cache a positive availability probe so repeated checks (e.g. a UI provider
+  // list polling `OcrEngine.availability()`) don't re-open the native lib and
+  // rebuild the engine every call. Only the success path is cached — a false
+  // result is recomputed next time in case models/libs appear later.
+  bool? _availabilityCache;
+
   LocalAiOcrProvider({
     this.modelDir,
     this.clsModelPath,
@@ -83,17 +89,22 @@ class LocalAiOcrProvider implements OcrProvider {
 
   @override
   Future<bool> isAvailable() async {
+    if (_availabilityCache != null) return _availabilityCache!;
     if (!_modelsPresent()) return false;
+    var ok = false;
     try {
       // Probe: can we open the native lib and create the engine?
       _bindings ??= await _ensureBindings();
       final handle = _bindings!.createOcr(_detModel, _recModel, _dictPath);
       if (handle == null) return false;
       _bindings!.destroyOcr(handle);
-      return true;
+      ok = true;
     } on Object {
       return false;
     }
+    // Only cache success; a false probe is recomputed if conditions change.
+    if (ok) _availabilityCache = true;
+    return ok;
   }
 
   @override

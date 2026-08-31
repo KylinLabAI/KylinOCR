@@ -387,9 +387,11 @@ jobs:
 
       - name: Fetch from this Release (sha256-verified)
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Pass the token via env (KYLINOCR_GITHUB_TOKEN), not as a CLI arg,
+          # so it never appears in the process list / ps output.
+          KYLINOCR_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python scripts/fetch_kylin_ocr.py --out _e2e_vendor --token "$GH_TOKEN"
+          python scripts/fetch_kylin_ocr.py --out _e2e_vendor
 
       - name: Assert package + native lib + models extracted
         run: |
