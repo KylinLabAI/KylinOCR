@@ -110,3 +110,31 @@ folder**, NEVER into the repository tree. Use `$TMPDIR` (macOS/Linux, fallback
 `/tmp`) or `$TEMP` (Windows). Prefer a repo-scoped subdir such as
 `$TMPDIR/KylinOCR/<purpose>/` so artifacts stay isolated and cleanable, and never
 `git add` them.
+
+## Runtime Dependencies (Toolchain)
+
+This SDK ships Dart/Flutter wrapper + example packages. The toolchain needed to
+lint and test them locally is installed and shared across projects:
+
+- **Flutter SDK**: `~/tool/flutter` (Flutter 3.44.7, Dart 3.12.2). Satisfies the
+  package constraints `sdk: ^3.5.0` / `flutter: >=3.24.0`. Note: mirror-resolved
+  transitive deps (e.g. `ffi 2.2.0`, `vm_service 15.3.0`, `test_api 0.7.11`) raise
+  the *effective* minimum to Dart ≥3.10 for `wrappers/dart` and
+  `examples/dart_with_wrapper`, and ≥3.7 for `examples/dart_with_core`; the
+  installed 3.12.2 SDK satisfies all of them.
+- On a fresh shell it is already on `PATH` via the block added to `~/.zshrc`
+  (plain `flutter` command). HarmonyOS builds use the separate `flutter_ohos()`
+  shell function (OpenHarmony fork at `~/tool/flutter_ohos`); never mix the two
+  for the same build.
+- Upstream `storage.googleapis.com` is unreachable in this environment, so pub/
+  engine fetches use the China mirror via env vars exported in `~/.zshrc`:
+  `PUB_HOSTED_URL=https://pub.flutter-io.cn` and
+  `FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`.
+- Lint/test the Dart packages from each package dir:
+  - `wrappers/dart` → `flutter analyze` + `flutter test`
+  - `examples/dart_with_wrapper` → `flutter analyze` + `flutter test`
+  - `examples/dart_with_core` → `flutter analyze` (no `test/` dir)
+- `flutter --version` prints a harmless `github.com` fetch error (the mirror SDK
+  keeps a `.git` pointing upstream); `analyze`/`test` are unaffected.
+- `flutter build ios/android` additionally needs Xcode / Android SDK — not
+  required for `analyze`/`test`.
