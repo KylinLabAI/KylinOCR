@@ -60,6 +60,10 @@ jobs:
       # always-run build job — placing it only in the optional publish-local-pub
       # job meant the default Option-B path had NO version gate at all.
       - name: Version gate (tag == pubspec version)
+        # Tag pushes only. workflow_dispatch has no tag, so RELEASE_VERSION is
+        # the 0.0.0-dev placeholder and the gate would ALWAYS fail, making the
+        # manual trigger unusable.
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           TAG="${RELEASE_VERSION#v}"
@@ -144,6 +148,10 @@ jobs:
   # ── 2. release-assets: aggregate artifacts → GitHub Release ────────────
   release-assets:
     name: Create GitHub Release with assets
+    # Tag pushes only: `gh release create ${{ github.ref_name }}` on a branch
+    # ref would publish a bogus release named after the branch (e.g. "master").
+    # workflow_dispatch therefore stays a build-only dry run.
+    if: github.ref_type == 'tag'
     needs: [build-core, package-kylin-ocr]
     runs-on: ubuntu-latest
     steps:
@@ -162,13 +170,28 @@ jobs:
           path: assets/
 
       - name: Create GitHub Release (incl. kylin_ocr package)
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            assets/* \
-            --title "KylinOCR ${{ env.RELEASE_VERSION }}" \
-            --notes "KylinOCR ${{ env.RELEASE_VERSION }} — binary distribution.\n\nConsume via scripts/fetch_kylin_ocr (Option B): downloads kylin_ocr package + native libs from this Release, sha256-verified. No pub registry required. See docs/binary-distribution.md." || true
+          set -euo pipefail
+          # printf, not a "\n" inside double quotes — bash keeps the latter
+          # literal, so the release notes rendered as one line with a stray \n.
+          notes="$(printf '%s\n\n%s\n' \
+            "KylinOCR ${RELEASE_VERSION} — binary distribution." \
+            "Consume via scripts/fetch_kylin_ocr.py (Option B): downloads the kylin_ocr package + native libs from this Release, sha256-verified. No pub registry required. See docs/binary-distribution.md.")"
+          # A re-run for an existing tag must UPDATE the assets, not fail. The
+          # previous `|| true` swallowed every failure instead, so a broken
+          # upload still reported the release job as successful.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+            gh release edit "$TAG" \
+              --title "KylinOCR ${RELEASE_VERSION}" --notes "$notes"
+          else
+            gh release create "$TAG" assets/* \
+              --title "KylinOCR ${RELEASE_VERSION}" --notes "$notes"
+          fi
 
   # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
   package-kylin-ocr:
@@ -249,6 +272,10 @@ jobs:
       # version (X.Y.Z). Without this, a mismatched tag could publish a
       # misleading version to the hosted pub source.
       - name: Version gate (tag == pubspec version)
+        # Tag pushes only — same reason as the build-core gate: on
+        # workflow_dispatch RELEASE_VERSION is the 0.0.0-dev placeholder, so an
+        # unguarded gate would fail every manual publish.
+        if: github.ref_type == 'tag'
         run: |
           TAG="${RELEASE_VERSION#v}"
           PKG_VER="$(grep -m1 '^version:' wrappers/dart/pubspec.yaml | sed 's/version:[[:space:]]*//')"

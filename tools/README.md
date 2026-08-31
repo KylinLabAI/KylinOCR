@@ -22,7 +22,8 @@
   `release.yml` 的 `package-kylin-ocr` 一致）
 - 发布：设定 `PUB_HOSTED_URL` 后 `dart pub publish --force`（与
   `release.yml` 的 `publish-local-pub` 一致）
-- 默认输出目录 `<repo>/out/`（gitignore）；`build.py` 与本文档作为开发工具提交
+- 默认输出目录 `<repo>/dist/out/`（gitignore；`dist/` 是唯一分发根，见
+  `AGENTS.md`）；`build.py` 与本文档作为开发工具提交
 
 ## 平台说明
 
@@ -63,10 +64,10 @@ python tools/build.py --out-dir dist
 
 ## 产物
 
-默认输出到 `<repo>/out/`：
+默认输出到 `<repo>/dist/out/`：
 
 ```
-out/
+dist/out/
   kylin_ocr-<version>.tar.gz
   kylin_ocr-<version>.tar.gz.sha256
 ```

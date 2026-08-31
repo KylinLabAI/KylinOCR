@@ -115,15 +115,6 @@ typedef _KylinClsDestroy = void Function(Pointer<Void> handle);
 /// optional — if it (or its model) is missing the rotation step is skipped
 /// gracefully (matches the 5 native bridges' behaviour).
 class KylinOcrBindings {
-  static String _libName(String base) {
-    if (base.startsWith('lib')) return base;
-    assert(
-      false,
-      'expected a base lib name like "kylin_ocr"',
-    );
-    return base;
-  }
-
   /// Maps a logical library name (`kylin_ocr`, `kylin_cls`) to the platform
   /// shared-object filename.
   static String _platformLib(String name) {
@@ -261,12 +252,13 @@ class KylinOcrBindings {
         return DynamicLibrary.open(full);
       }
     }
-    try {
-      return DynamicLibrary.open(name);
-    } on ArgumentError {
-      // Some platforms resolve via the bare name too.
-      return DynamicLibrary.open(_libName(name));
-    }
+    // Not staged locally: let the platform loader resolve it via its search
+    // path (LD_LIBRARY_PATH / dyld / PATH). A failure propagates as the
+    // ArgumentError DynamicLibrary.open throws — the optional cls load treats
+    // that as "unavailable", while for kylin_ocr it is a real misconfiguration
+    // the caller must see. (Retrying the same name here was a no-op, and its
+    // assert tripped on Windows where the file is `kylin_ocr.dll`.)
+    return DynamicLibrary.open(name);
   }
 
   /// Creates the combined det+rec engine. Returns `null` on failure

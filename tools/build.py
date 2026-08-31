@@ -32,9 +32,9 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # =====================================================================
@@ -126,9 +126,13 @@ def assemble_package(version: str, out_dir: Path) -> Path:
     run(["flutter", "pub", "get"], cwd=PKG_ROOT)
     archive = out_dir / f"kylin_ocr-{version}.tar.gz"
     # Mirror release.yml: tar the package, exclude build caches.
+    # GNU tar treats --exclude placed AFTER the non-option source argument as
+    # an error ("--exclude has no effect", exit 2), so the excludes MUST come
+    # before `.` — same ordering as ci.yml / release.yml.
     run([
-        "tar", "-czf", str(archive), ".",
+        "tar", "-czf", str(archive),
         "--exclude=.dart_tool", "--exclude=build",
+        ".",
     ], cwd=PKG_ROOT)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(archive.suffix + ".sha256") \
@@ -144,12 +148,11 @@ def publish(archive: Path, version: str) -> None:
             "error: PUB_HOSTED_URL (or --pub-url) not set. Configure it before "
             "publishing (see docs/binary-distribution.md)."
         )
-    tmp = Path("/tmp") / f"kylin_ocr-pub-{version}"
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    tmp.mkdir(parents=True)
-    run(["tar", "-xzf", str(archive), "-C", str(tmp)])
-    run(["dart", "pub", "publish", "--force", "--directory", str(tmp)])
+    # Runtime scratch MUST live in the system temp dir (AGENTS.md), never a
+    # hardcoded /tmp (absent on Windows) and never inside the repo tree.
+    with tempfile.TemporaryDirectory(prefix=f"kylin_ocr-pub-{version}-") as tmp:
+        run(["tar", "-xzf", str(archive), "-C", tmp])
+        run(["dart", "pub", "publish", "--force", "--directory", tmp])
 
 
 # =====================================================================
