@@ -21,6 +21,9 @@
 #
 # Prerequisites:
 #   - ONNX Runtime installed (set ONNXRUNTIME_LIBDIR and ONNXRUNTIME_INCLUDE_DIR)
+#   - KylinMask C SDK — log redaction (set KYLINMASK_ROOT containing
+#     include/kylinmask.h + kylinmask.hpp and lib/ with the kylinmask library;
+#     or KYLINMASK_LIBDIR / KYLINMASK_INCLUDE_DIR)
 #   - C++14 compiler
 #
 # Usage:
@@ -68,6 +71,25 @@ endif()
 
 message(STATUS "ONNX Runtime lib: ${ONNXRUNTIME_LIB}")
 message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
+
+# --- KylinMask discovery (log redaction; the only external C++ dependency) ---
+find_library(KYLINMASK_LIB kylinmask
+    HINTS ${KYLINMASK_ROOT}/lib ENV KYLINMASK_LIBDIR)
+if(NOT KYLINMASK_LIB)
+    message(FATAL_ERROR
+        "KylinMask library not found. Set KYLINMASK_ROOT to the SDK root "
+        "containing lib/libkylinmask (kylinmask.dll.lib on Windows).")
+endif()
+find_path(KYLINMASK_INCLUDE kylinmask.hpp
+    HINTS ${KYLINMASK_ROOT}/include ENV KYLINMASK_INCLUDE_DIR)
+if(NOT KYLINMASK_INCLUDE)
+    message(FATAL_ERROR
+        "KylinMask headers not found (need kylinmask.h and kylinmask.hpp "
+        "in the same include dir).")
+endif()
+
+message(STATUS "KylinMask lib: ${KYLINMASK_LIB}")
+message(STATUS "KylinMask include: ${KYLINMASK_INCLUDE}")
 
 # Common include dir (kylin_image.h, kylin_geometry.h)
 set(COMMON_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/common/include)
@@ -126,12 +148,14 @@ target_include_directories(kylin_ocr PRIVATE
     ${REC_DIR}/include
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
+    ${KYLINMASK_INCLUDE}
 )
 # Link the det and rec targets; their exports are consumed by kylin_ocr.
 target_link_libraries(kylin_ocr
     kylin_det
     kylin_rec
     ${ONNXRUNTIME_LIB}
+    ${KYLINMASK_LIB}
 )
 
 # --- Install ---

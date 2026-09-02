@@ -97,8 +97,24 @@ cd core/local
 mkdir build && cd build
 cmake .. \
   -DONNXRUNTIME_LIBDIR=/path/to/onnxruntime/lib \
-  -DONNXRUNTIME_INCLUDE_DIR=/path/to/onnxruntime/include
+  -DONNXRUNTIME_INCLUDE_DIR=/path/to/onnxruntime/include \
+  -DKYLINMASK_ROOT=/path/to/kylinmask-sdk
 cmake --build . --config Release
+```
+
+`KYLINMASK_ROOT` points at a KylinMask C SDK root with `include/kylinmask.h` +
+`include/kylinmask.hpp` and `lib/` containing the kylinmask library (build it
+from the KylinMask repo with `cargo build --release`, then stage
+`core/include/kylinmask.h`, `wrappers/cpp/include/kylinmask.hpp`, and the
+`target/release` kylinmask library). The logger's sink-level redaction links
+against it — KylinMask is the only external dependency of the C++ core.
+
+The logger redaction can be tested standalone (no ONNX Runtime needed):
+
+```bash
+cmake -S core/local/common/tests -B build/redact-test -DKYLINMASK_ROOT=/path/to/kylinmask-sdk
+cmake --build build/redact-test --config Release
+cd build/redact-test && ctest -C Release
 ```
 
 Produces four shared libraries:

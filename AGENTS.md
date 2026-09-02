@@ -95,6 +95,14 @@ Which docs to read by task type:
 - Do not modify generated files directly (skeleton, package scaffolding).
 - Preserve existing code style.
 - Core languages: `cpp` (core), `dart`/`java`/`swift`/`objc` (thin wrappers).
+- **Sanctioned external dependency exception**: the C++ unified logger
+  (`core/local/common/src/kylin_log.cpp`) links the **KylinMask C++ SDK** for
+  sink-level redaction (migration plan M13, user-approved 2026-09-02). The
+  deny-list is single-sourced from KylinMask's logger-v1 profile — do NOT
+  reintroduce local redaction key copies. Build/link via `KYLINMASK_ROOT`
+  (see `core/local/README.md`); other platform packaging (Android JNI per-ABI
+  `.so`, iOS/macOS) must ship the KylinMask native library and is tracked as
+  a follow-up.
 
 ## Quality Bar
 
