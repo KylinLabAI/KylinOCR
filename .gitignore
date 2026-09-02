@@ -18,6 +18,8 @@ docs/production
 dist/packages/
 dist/build/
 dist/out/
+# Pulled KylinMask SDK (scripts/pull-kylinmask.py, KYLINMASK_ROOT layout)
+dist/kylinmask/
 build/
 
 # CMake / native build cache & artifacts

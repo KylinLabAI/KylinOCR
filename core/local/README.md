@@ -103,11 +103,17 @@ cmake --build . --config Release
 ```
 
 `KYLINMASK_ROOT` points at a KylinMask C SDK root with `include/kylinmask.h` +
-`include/kylinmask.hpp` and `lib/` containing the kylinmask library (build it
-from the KylinMask repo with `cargo build --release`, then stage
-`core/include/kylinmask.h`, `wrappers/cpp/include/kylinmask.hpp`, and the
-`target/release` kylinmask library). The logger's sink-level redaction links
-against it — KylinMask is the only external dependency of the C++ core.
+`include/kylinmask.hpp` and `lib/` containing the kylinmask library. Fetch the
+pinned artifact from KylinArtifacts instead of building a sibling KylinMask
+checkout (sha256-verified against the Gitee manifest):
+
+```bash
+python scripts/pull-kylinmask.py    # -> dist/kylinmask/ (version pinned in the script)
+```
+
+then pass `-DKYLINMASK_ROOT=<repo>/dist/kylinmask`. The logger's sink-level
+redaction links against it — KylinMask is the only external dependency of the
+C++ core.
 
 The logger redaction can be tested standalone (no ONNX Runtime needed):
 
