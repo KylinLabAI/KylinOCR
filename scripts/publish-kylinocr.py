@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Publish the CI-built KylinOCR engine artifacts to KylinArtifacts.
 
-Per kylinartifacts-adoption-plan.md §P3, publishes two products:
+Per kylinartifacts-adoption-plan.md §P3, publishes three products:
   kylinocr         native engine libs + headers per platform — from the GitHub
                    Release asset kylin_core-<os>-<arch>-<ver>.tar.gz
   kylinocr-models  ONNX models (~9 MB, platform-independent, published as
                    platform `any`) — from kylin_models-<ver>.tar.gz
+  kylinocr-dart    kylin_ocr Dart/Flutter wrapper package (platform `any`) —
+                   from kylin_ocr-<ver>.tar.gz
 
 The engine binaries are NOT rebuilt locally: release.yml already builds and
 ships them on the KylinLabAI/KylinOCR GitHub Releases — the same assets the
@@ -15,7 +17,7 @@ kyart.py without github.com access.
 
 Usage:
   python scripts/publish-kylinocr.py                    # version from kylin_ocr.version
-  python scripts/publish-kylinocr.py --only libs        # one of: libs | models
+  python scripts/publish-kylinocr.py --only libs        # one of: libs | models | dart
   python scripts/publish-kylinocr.py --version 0.0.2
   python scripts/publish-kylinocr.py --asset-platform windows-x86_64
                                                         # override the release
@@ -48,6 +50,7 @@ GITHUB_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{{tag}}"
 
 PRODUCT_LIBS = "kylinocr"
 PRODUCT_MODELS = "kylinocr-models"
+PRODUCT_DART = "kylinocr-dart"
 
 # Release-asset os/arch keys (fetch_kylin_ocr.py naming) ->
 # KylinArtifacts platform keys (publish.py --platform).
@@ -142,8 +145,8 @@ def main():
         description="Publish KylinOCR engine artifacts to KylinArtifacts.")
     parser.add_argument("--version", default=None,
                         help="override the pinned version (e.g. 0.0.2)")
-    parser.add_argument("--only", choices=("libs", "models"), default=None,
-                        help="publish a single product instead of both")
+    parser.add_argument("--only", choices=("libs", "models", "dart"), default=None,
+                        help="publish a single product instead of all three")
     parser.add_argument("--asset-platform", default=None, metavar="OS-ARCH",
                         help="release-asset os-arch (e.g. windows-x86_64); "
                              "default: current host")
@@ -165,8 +168,10 @@ def main():
 
     libs_name = f"kylin_core-{asset_os_arch}-{ver}.tar.gz"
     models_name = f"kylin_models-{ver}.tar.gz"
+    dart_name = f"kylin_ocr-{ver}.tar.gz"
     wanted = ([libs_name] if args.only in (None, "libs") else []) + \
-             ([models_name] if args.only in (None, "models") else [])
+             ([models_name] if args.only in (None, "models") else []) + \
+             ([dart_name] if args.only in (None, "dart") else [])
     missing = [n for n in wanted if n not in assets]
     if missing:
         sys.exit(f"error: release {version} is missing assets {missing}; "
@@ -196,6 +201,12 @@ def main():
             if h != expected:
                 sys.exit(f"error: sha256 mismatch for {models_name}: {h} != {expected}")
         publish(kyart, PRODUCT_MODELS, ver, "any", models_path)
+
+    if args.only in (None, "dart"):
+        dart_path = dl / dart_name
+        print(f"==> downloading {dart_name}")
+        dart_path.write_bytes(gh_rest(assets[dart_name], octet))
+        publish(kyart, PRODUCT_DART, ver, "any", dart_path)
 
 
 if __name__ == "__main__":
