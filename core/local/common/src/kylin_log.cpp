@@ -1,9 +1,12 @@
 // Kylin unified local-file logger — C++ implementation.
-// See kylin_log.h for the contract. Standard library only.
+// See kylin_log.h for the contract. Redaction is delegated to the KylinMask
+// C++ SDK (the only external dependency of the C++ core — sanctioned, see
+// AGENTS.md); the rest uses the standard library only.
 
 #include "kylin_log.h"
 
-#include <cctype>
+#include <kylinmask.hpp>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,10 +46,6 @@ std::string g_service = "kylin-ocr-engine";
 std::string g_log_path;
 std::string g_device_id;
 thread_local std::string g_trace_id = "no-trace";
-
-const char* kRedactKeys[] = {
-    "password", "token", "authorization", "secret", "cookie",
-    "ssn", "id_card", "phone", "email", "api_key", nullptr};
 
 const char* level_str(LogLevel l) {
   switch (l) {
@@ -151,15 +150,22 @@ std::string today() {
   return std::string(buf);
 }
 
-bool is_redact(const std::string& key) {
-  // Lowercase the key so `Token`/`Password` etc. are caught, matching the
-  // case-insensitive redaction in TS/Python/Swift/Dart.
-  std::string lower;
-  lower.reserve(key.size());
-  for (char c : key) lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  for (int i = 0; kRedactKeys[i]; ++i)
-    if (lower == kRedactKeys[i]) return true;
-  return false;
+// Unified-logger redaction (contract §6.3) via the KylinMask C++ SDK.
+// The deny-list is single-sourced from KylinMask's logger-v1 profile
+// (KylinMask repo: configs/profiles/logger-v1.json) — the same 10 workspace
+// keys, matched case-insensitively and recursively. This replaces the former
+// local kRedactKeys/is_redact copy. If the profile changes upstream, update
+// this literal (the redaction test pins the behavior).
+kylinmask::Engine& mask_engine() {
+  // logger-v1 profile as JSON: key-denylist redaction only, no content rules
+  // (same scope the local implementation had).
+  static const char* kLoggerV1Cfg =
+      "{\"include_builtin\":false,"
+      "\"structured\":{\"key_denylist\":[\"password\",\"token\","
+      "\"authorization\",\"secret\",\"cookie\",\"ssn\",\"id_card\","
+      "\"phone\",\"email\",\"api_key\"]}}";
+  static kylinmask::Engine eng(kLoggerV1Cfg);
+  return eng;
 }
 
 // Minimal JSON string escape.
@@ -179,6 +185,27 @@ std::string jstr(const std::string& s) {
   }
   o.push_back('"');
   return o;
+}
+
+// Serialize `fields` to a JSON object string, run structured masking over it,
+// and return the masked JSON (deny-listed key values replaced by "***").
+// On any masking failure the fields are dropped entirely: a log record must
+// never carry unmasked field values.
+std::string masked_fields_json(const std::map<std::string, std::string>& fields) {
+  std::ostringstream in;
+  in << "{";
+  bool first = true;
+  for (const auto& kv : fields) {
+    if (!first) in << ",";
+    first = false;
+    in << jstr(kv.first) << ":" << jstr(kv.second);
+  }
+  in << "}";
+  try {
+    return mask_engine().mask_json(in.str());
+  } catch (const std::exception&) {
+    return "{}";
+  }
 }
 
 void rotate_if_needed(const std::string& path) {
@@ -275,15 +302,8 @@ void log_emit(LogLevel level, std::string_view component,
       << "\",\"service\":\"" << g_service << "\",\"trace_id\":\""
       << get_trace_id() << "\",\"span_id\":null,\"device_id\":\""
       << g_device_id << "\",\"logger\":\"" << component
-      << "\",\"message\":" << jstr(std::string(message)) << ",\"fields\":{";
-  bool first = true;
-  for (const auto& kv : fields) {
-    if (!first) oss << ",";
-    first = false;
-    const std::string& val = is_redact(kv.first) ? "***" : kv.second;
-    oss << jstr(kv.first) << ":" << jstr(val);
-  }
-  oss << "}}\n";
+      << "\",\"message\":" << jstr(std::string(message))
+      << ",\"fields\":" << masked_fields_json(fields) << "}\n";
 
   // Rotate BEFORE opening the output stream so writes always land on the
   // current (post-rotation) g_log_path, not a renamed .1 file.

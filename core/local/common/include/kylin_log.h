@@ -5,9 +5,11 @@
 // 32-hex trace_id, PII-safe device_id, sink-level redaction.
 //
 // Header-only-ish: declare in this header, define in kylin_log.cpp.
-// Preferred SDK: spdlog (backup: glog). This minimal implementation uses the
+// Sink-level redaction is delegated to the KylinMask C++ SDK (logger-v1
+// deny-list profile) — KylinMask is the only external dependency of the C++
+// core (sanctioned, see AGENTS.md). The rest of this implementation uses the
 // C++ standard library only so it can be linked into the engine without
-// adding a third-party dependency to the build.
+// adding further third-party dependencies to the build.
 
 #ifndef KYLIN_LOG_H
 #define KYLIN_LOG_H
