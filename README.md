@@ -114,4 +114,4 @@ See `core/local/README.md` for the full build matrix (Desktop/CI, Android Gradle
 
 ## License
 
-Licensed under the MIT License — see [LICENSE](LICENSE).
+Licensed under the KylinLab.tech Commercial License — see [LICENSE](LICENSE).
