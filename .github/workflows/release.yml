@@ -17,6 +17,8 @@ on:
   push:
     tags:
       - 'v*'
+    tags-ignore:
+      - '*-rc*'
   workflow_dispatch:
     inputs:
       pub_registry_url:
