@@ -43,6 +43,12 @@ from pathlib import Path
 APP_NAME = "kylin_ocr"            # artifact prefix, whitespace-free
 APP_NAME_TITLE = "KylinOCR"       # display name
 TOOLCHAIN = "flutter"             # Flutter/Dart SDK
+# Canonical asset arch token for the native core tarball. The on-disk staging
+# dir keeps `x86_64` because the Dart FFI binding's resolveLibDir() expects it.
+ASSET_ARCH = {"x86_64": "x64"}
+
+def asset_arch(arch_key: str) -> str:
+    return ASSET_ARCH.get(arch_key, arch_key)
 TOOLCHAIN_BIN = "flutter"
 CROSS_COMPILABLE = False          # native core is host-OS only
 DART_PKG_DIR = "wrappers/dart"    # the Dart package root
@@ -155,6 +161,26 @@ def publish(archive: Path, version: str) -> None:
         run(["dart", "pub", "publish", "--force", "--directory", tmp])
 
 
+def package_core(os_key: str, arch_key: str, version: str, out_dir: Path) -> Path:
+    """Build the native core then stage a canonical tarball.
+
+    Asset name: kylin_core-<version>-<os_key>-<arch_key>.tar.gz
+    (`asset_arch` maps x86_64 -> x64; the staging dir keeps x86_64 so the Dart
+    FFI binding's resolveLibDir() keeps working)."""
+    if not os_key or not arch_key:
+        sys.exit("error: --package-core requires --os and --arch")
+    build_native_core()  # scripts/package.sh -> dist/packages/{lib,include}
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    asset = out_dir / f"kylin_core-{version}-{os_key}-{asset_arch(arch_key)}.tar.gz"
+    pkg = REPO_ROOT / "dist" / "packages"
+    run(["tar", "-czf", str(asset), "-C", str(pkg), "lib", "include"])
+    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+    asset.with_name(asset.name + ".sha256").write_text(f"{digest}  {asset.name}\n")
+    print(f"    core staged -> {asset}")
+    return asset
+
+
 # =====================================================================
 # CLI
 # =====================================================================
@@ -170,6 +196,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--pub-url", help="hosted pub URL (overrides PUB_HOSTED_URL)")
     p.add_argument("--version", help="version (default: git tag > pubspec)")
     p.add_argument("--out-dir", help="output dir (default: <repo>/out)")
+    p.add_argument("--package-core", action="store_true",
+                   help="build+stage the native core tarball (kylin_core-<ver>-<os>-<arch>.tar.gz)")
+    p.add_argument("--os", help="core OS key for --package-core (macos/linux/windows)")
+    p.add_argument("--arch", help="core arch for --package-core (x64/arm64 or x86_64/arm64)")
     p.add_argument("--list", action="store_true",
                    help="show what this script does and exit")
     return p.parse_args()
@@ -189,6 +219,11 @@ def main() -> None:
     args = parse_args()
     if args.list:
         print_info()
+        return
+    if args.package_core:
+        version = resolve_version(args)
+        out_dir = (REPO_ROOT / args.out_dir) if args.out_dir else (REPO_ROOT / "dist" / "out")
+        package_core(args.os, args.arch, version, out_dir)
         return
     if args.pub_url:
         os.environ["PUB_HOSTED_URL"] = args.pub_url

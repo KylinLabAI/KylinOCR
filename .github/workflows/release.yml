@@ -153,17 +153,21 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/out
-          # Upload name MUST match scripts/fetch_kylin_ocr.py asset naming:
-          # kylin_core-<os_key>-<arch>-<ver>.tar.gz  (os_key lowercase; no -latest)
-          # Map GitHub runner labels to the fetch script's os_key:
-          #   macos-latest|macos-15-intel -> macos, ubuntu-latest -> linux, windows-latest -> windows
+          # Canonical asset name: kylin_core-<version>-<os>-<arch>.tar.gz
+          # (version after product; arch token `x64`/`arm64`). The fetch script
+          # derives the same name; the on-disk staging dir stays `x86_64`.
           case "${{ matrix.os }}" in
             macos-latest|macos-15-intel)      os_key="macos" ;;
             ubuntu-latest|ubuntu-24.04-arm)   os_key="linux" ;;
             windows-latest)                   os_key="windows" ;;
             *) os_key="$(echo "${{ matrix.os }}" | sed 's/-latest$//' | tr '[:upper:]' '[:lower:]')" ;;
           esac
-          asset="kylin_core-${os_key}-${{ matrix.arch }}-${RELEASE_VERSION#v}.tar.gz"
+          case "${{ matrix.arch }}" in
+            x86_64) arch_key="x64" ;;
+            arm64)  arch_key="arm64" ;;
+            *)      arch_key="${{ matrix.arch }}" ;;
+          esac
+          asset="kylin_core-${RELEASE_VERSION#v}-${os_key}-${arch_key}.tar.gz"
           tar -C dist/packages -czf "dist/out/${asset}" lib include
           ls -la dist/out/
 

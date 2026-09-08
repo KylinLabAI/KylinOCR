@@ -68,8 +68,14 @@ def detect_platform() -> tuple[str, str]:
     return os_key, arch_key
 
 
+# canonical asset arch token; the on-disk staging dir keeps `x86_64` (Dart FFI)
+ASSET_ARCH = {"x86_64": "x64"}
+
 def native_asset_name(os_key: str, arch_key: str, version: str) -> str:
-    return f"kylin_core-{os_key}-{arch_key}-{version}.tar.gz"
+    # Canonical: kylin_core-<version>-<os>-<arch>.tar.gz (version after product;
+    # arch token `x64`/`arm64`). Extraction still uses `arch_key` (e.g. x86_64)
+    # so the Dart FFI binding's resolveLibDir() keeps working.
+    return f"kylin_core-{version}-{os_key}-{ASSET_ARCH.get(arch_key, arch_key)}.tar.gz"
 
 
 # --------------------------------------------------------------------------

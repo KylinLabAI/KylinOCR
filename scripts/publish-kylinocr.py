@@ -3,7 +3,7 @@
 
 Per kylinartifacts-adoption-plan.md §P3, publishes three products:
   kylinocr         native engine libs + headers per platform — from the GitHub
-                   Release asset kylin_core-<os>-<arch>-<ver>.tar.gz
+                   Release asset kylin_core-<ver>-<os>-<arch>.tar.gz
   kylinocr-models  ONNX models (~9 MB, platform-independent, published as
                    platform `any`) — from kylin_models-<ver>.tar.gz
   kylinocr-dart    kylin_ocr Dart/Flutter wrapper package (platform `any`) —
@@ -166,7 +166,9 @@ def main():
     release = json.loads(gh_rest(GITHUB_API.format(tag=version)))
     assets = {a["name"]: a["url"] for a in release.get("assets", [])}
 
-    libs_name = f"kylin_core-{asset_os_arch}-{ver}.tar.gz"
+    os_key, _, raw_arch = asset_os_arch.partition("-")
+    asset_arch_key = "x64" if raw_arch == "x86_64" else raw_arch
+    libs_name = f"kylin_core-{ver}-{os_key}-{asset_arch_key}.tar.gz"
     models_name = f"kylin_models-{ver}.tar.gz"
     dart_name = f"kylin_ocr-{ver}.tar.gz"
     wanted = ([libs_name] if args.only in (None, "libs") else []) + \
