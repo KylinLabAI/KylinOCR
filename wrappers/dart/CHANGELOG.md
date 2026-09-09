@@ -1,3 +1,20 @@
+## 0.1.0
+
+- Release process alignment (qa-release-manager / app-ci-workflow-creator):
+  `ci.yml` is the internal-test channel for `v*-rc*` tags — quality gate,
+  version gate (tag base == pubspec version), release-shaped package build,
+  and publication to **KylinArtifacts** (`kylinocr-dart`, non-official) for
+  QA pulls via `kyart pull`. No GitHub prereleases on the source repo.
+- `release.yml` (official `v*` tags only, `-rc` excluded via a single
+  negative-pattern tag filter) now mirrors every release asset to
+  KylinArtifacts by default (`publish-kylinartifacts` job: kylinocr libs ×
+  platforms, kylinocr-models, kylinocr-dart).
+- `cleanup.yml` prunes old internal test artifacts on KylinArtifacts
+  (`clean.py --prune-daily`, keep newest per product, manifest kept in sync).
+- `scripts/publish-kylinocr.py`: `--all-platforms` for CI publishing, pinned
+  tooling via `--kylinartifacts-dir`, release type derived from the version
+  shape (`-rcN` → non-official).
+
 ## 0.0.2
 
 - Distribute the ONNX models as a new Release asset `kylin_models-<ver>.tar.gz`

@@ -2,14 +2,19 @@
 #
 # Implements the binary consumption chain (see docs/binary-distribution.md):
 #   build-core (matrix) → release-assets → package-kylin-ocr → attach-to-release
+#                          → publish-kylinartifacts (central store, default ON)
 #                          (+ optional publish-local-pub when PUB_HOSTED_URL set)
 #
 # Consumers (e.g. SanCask) pull the `kylin_ocr` package + native libs DIRECTLY
 # from the GitHub Release (Option B — no pub registry required). A fetch script
 # (scripts/fetch_kylin_ocr) downloads + verifies by sha256 into a local vendor/.
 #
-# Trigger: pushing a version tag (v0.1.0) OR manual workflow_dispatch.
+# Trigger: pushing an OFFICIAL version tag (v0.1.0) OR manual workflow_dispatch.
 # The Dart package version (pubspec version) must match the tag (0.1.0 ↔ v0.1.0).
+# Pre-release (vX.Y.Z-rcN) tags are NOT handled here — ci.yml is the internal
+# test channel for those (KylinArtifacts non-official). GitHub Actions forbids
+# combining `tags` with `tags-ignore` on the same event, so the exclusion is
+# expressed as a single `tags` filter with a negative pattern.
 
 name: KylinOCR Binary Release
 
@@ -17,8 +22,7 @@ on:
   push:
     tags:
       - 'v*'
-    tags-ignore:
-      - '*-rc*'
+      - '!v*-rc*'
   workflow_dispatch:
     inputs:
       pub_registry_url:
@@ -245,6 +249,53 @@ jobs:
             [ -z "$id" ] && continue
             gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
           done
+
+  # ── 2b. publish-kylinartifacts: mirror every release asset to KylinArtifacts
+  # ─────────────────────────────────────────────────────────────────────────
+  # app-release-ci-workflow: KylinArtifacts is the DEFAULT central store for
+  # every release (app / service / SDK binary alike) — ON by default, not
+  # opt-in. Reuses the repo publish engine (scripts/publish-kylinocr.py,
+  # Rule 0) which downloads the just-created Release assets (no rebuild) and
+  # pushes products kylinocr (per platform) + kylinocr-models + kylinocr-dart.
+  # Release type derives from the version shape (official: no -rc here).
+  # Secrets (set on this repo, same contract as the skill template):
+  #   GH_CI_PUBLIC_TOKEN   PAT repo scope: publish to KylinLabAI/KylinArtifacts
+  #   GITEE_RELEASE_TOKEN  Gitee PAT: manifest.json push to the Gitee primary
+  # Variables:
+  #   KYLINARTIFACTS_VERSION  pin the KylinArtifacts tooling commit/tag (master)
+  publish-kylinartifacts:
+    name: Publish to KylinArtifacts
+    if: github.ref_type == 'tag'
+    needs: [release-assets]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Provision KylinArtifacts tooling (pinned)
+        run: |
+          set -euo pipefail
+          KA_DIR="${RUNNER_TEMP}/kylinartifacts"
+          REF="${{ vars.KYLINARTIFACTS_VERSION || 'master' }}"
+          git clone --depth 1 --branch "$REF" \
+            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+
+      - name: Publish all release assets (libs × platforms, models, dart)
+        # The engine derives --release-type from the version shape (official
+        # here — release.yml never fires on -rc tags) and passes the pinned
+        # tooling via --kylinartifacts-dir (no second clone, no mirror wait).
+        run: |
+          python3 scripts/publish-kylinocr.py \
+            --version "${RELEASE_VERSION#v}" \
+            --all-platforms \
+            --kylinartifacts-dir "${RUNNER_TEMP}/kylinartifacts"
 
   # ── 3. package-kylin-ocr: assemble the kylin_ocr package ──────────────
   package-kylin-ocr:

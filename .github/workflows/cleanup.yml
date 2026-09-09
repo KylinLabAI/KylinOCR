@@ -1,9 +1,14 @@
 # KylinOCR Auto Cleanup
 #
 # Mirrors the app-ci-workflow-creator cleanup-template but scoped to an SDK
-# repo: prunes the internal-test prereleases created by ci.yml (keep newest 1)
-# and deletes expired artifacts/caches to stay within GitHub Free limits.
-# SDK repos have NO Gitee mirror to clean up.
+# repo: deletes expired artifacts/caches to stay within GitHub Free limits,
+# and prunes the internal-test artifacts on KylinLabAI/KylinArtifacts (the
+# central internal artifacts repo where ci.yml publishes its vX.Y.Z-rcN QA
+# packages) — KylinArtifacts, NOT the source repo. Pruning runs the
+# KylinArtifacts `clean.py --prune-daily` tool so the Gitee manifest is kept
+# in sync; it only touches non-official (prerelease) entries and keeps the
+# newest test build per product. Needs GH_CI_PUBLIC_TOKEN (repo scope on
+# KylinArtifacts) + GITEE_RELEASE_TOKEN (manifest index push).
 
 name: KylinOCR Cleanup
 
@@ -48,27 +53,37 @@ jobs:
           done
           echo "Caches cleanup completed."
 
-  prune-prereleases:
-    name: Prune old prereleases (keep newest 1)
+  # ------------------------------------------------------------------
+  # Prune internal test artifacts on KylinArtifacts — keep only the NEWEST
+  # test build per product. Every pre-release (vX.Y.Z-rcN) tag publishes a
+  # test package to KylinArtifacts (ci.yml); without pruning the central
+  # internal artifacts repo would fill with stale test entries. Uses the
+  # KylinArtifacts clean tool (--prune-daily) rather than raw `gh release
+  # delete` so the Gitee manifest index is pruned in the same transaction;
+  # official releases are never in scope.
+  # ------------------------------------------------------------------
+  prune-internal-test-artifacts:
+    name: Prune old KylinArtifacts test artifacts (keep newest 1 per product)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
     steps:
-      - name: Delete all prereleases except the newest
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Provision KylinArtifacts tooling (pinned)
         run: |
-          repo="${{ github.repository }}"
-          tags=$(gh api --paginate "repos/$repo/releases" \
-            --jq '[.[] | select(.prerelease == true)] | sort_by(.created_at) | reverse | .[].tag_name')
-          if [ -z "$tags" ]; then echo "No prereleases to prune."; exit 0; fi
-          first=1
-          echo "$tags" | while IFS= read -r tag; do
-            [ -z "$tag" ] && continue
-            if [ "$first" -eq 1 ]; then
-              echo "Keeping newest prerelease: $tag"; first=0; continue
-            fi
-            echo "Deleting old prerelease: $tag"
-            gh release delete "$tag" --repo "$repo" --yes --cleanup-tag || echo "  -> already gone"
-          done
-          echo "Prerelease prune completed."
+          set -euo pipefail
+          KA_DIR="${RUNNER_TEMP}/kylinartifacts"
+          REF="${{ vars.KYLINARTIFACTS_VERSION || 'master' }}"
+          git clone --depth 1 --branch "$REF" \
+            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+
+      - name: Prune old KylinArtifacts test artifacts (non-official only)
+        run: |
+          set -euo pipefail
+          MANIFEST_REPO="https://oauth2:${GITEE_RELEASE_TOKEN}@gitee.com/KylinLab/KylinArtifacts.git"
+          python3 "${RUNNER_TEMP}/kylinartifacts/scripts/clean.py" \
+            --prune-daily \
+            --keep-latest 1 \
+            --manifest-repo "$MANIFEST_REPO" \
+            --yes

@@ -23,6 +23,15 @@ Usage:
                                                         # override the release
                                                         # asset's os-arch part
                                                         # (default: current host)
+  python scripts/publish-kylinocr.py --all-platforms    # publish the kylinocr
+                                                        # libs for EVERY platform
+                                                        # present in the release
+                                                        # (used by release.yml CI)
+
+Release-type contract (app-ci-workflow-creator): the flag is derived from the
+version shape — non-official iff the version ends in -rcN (KylinArtifacts
+REJECTS an -rc version under the default official type). --release-type
+overrides the derivation explicitly.
 
 Env:
   KYLIN_OPC_DIR          workspace anchor for the KylinArtifacts tooling
@@ -36,6 +45,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,8 +64,10 @@ PRODUCT_DART = "kylinocr-dart"
 
 # Release-asset os/arch keys (fetch_kylin_ocr.py naming) ->
 # KylinArtifacts platform keys (publish.py --platform).
+# `x64` is the release-asset arch token (release.yml matrix); `x86_64` is the
+# host token (platform.machine()) — both normalize to amd64.
 OS_MAP = {"macos": "darwin", "windows": "windows", "linux": "linux"}
-ARCH_MAP = {"x86_64": "amd64", "arm64": "arm64"}
+ARCH_MAP = {"x86_64": "amd64", "x64": "amd64", "arm64": "arm64"}
 
 
 def run(cmd):
@@ -133,11 +145,25 @@ def resolve_kyart(cli_dir):
              "or pass --kylinartifacts-dir")
 
 
-def publish(kyart, product, version, plat, path):
-    run([sys.executable, str(kyart), "publish",
-         "--product", product, "--version", version,
-         "--platform", plat, "--file", str(path)])
-    print(f"==> published {product} v{version} ({plat})")
+def publish(kyart, ka_root, product, version, plat, path, release_type):
+    cmd = [sys.executable, str(kyart), "publish",
+           "--kylinartifacts-dir", str(ka_root),
+           "--product", product, "--version", version,
+           "--platform", plat, "--file", str(path),
+           "--release-type", release_type]
+    run(cmd)
+    print(f"==> published {product} v{version} ({plat}, {release_type})")
+
+
+def release_type_for(version, override=None):
+    """app-ci-workflow-creator release-type contract: non-official iff -rcN."""
+    has_rc = bool(re.search(r"-rc\d+$", version))
+    derived = "non-official" if has_rc else "official"
+    rtype = override or derived
+    if has_rc and rtype != "non-official":
+        sys.exit(f"error: version '{version}' carries an -rc build suffix — "
+                 "it requires --release-type non-official")
+    return rtype
 
 
 def main():
@@ -150,6 +176,14 @@ def main():
     parser.add_argument("--asset-platform", default=None, metavar="OS-ARCH",
                         help="release-asset os-arch (e.g. windows-x86_64); "
                              "default: current host")
+    parser.add_argument("--all-platforms", action="store_true",
+                        help="publish the kylinocr libs for EVERY platform "
+                             "present in the release (platforms derived from "
+                             "the asset names, not the current host)")
+    parser.add_argument("--release-type", choices=("official", "non-official"),
+                        default=None,
+                        help="override the release type; default: derived from "
+                             "the version shape (non-official iff -rcN)")
     parser.add_argument("--kylinartifacts-dir", default=None,
                         help="explicit path to the KylinArtifacts checkout")
     args = parser.parse_args()
@@ -157,21 +191,38 @@ def main():
     version = (args.version or read_version()).strip()
     version = version if version.startswith("v") else f"v{version}"
     ver = version.lstrip("v")
+    rtype = release_type_for(ver, args.release_type)
 
     asset_os_arch = args.asset_platform or host_asset_os_arch()
-    kyart_plat = to_kyart_platform(asset_os_arch)
     kyart = resolve_kyart(args.kylinartifacts_dir)
+    ka_root = kyart.parent.parent   # checkout root holding scripts/kyart.py
 
     # GitHub Release asset lookup.
     release = json.loads(gh_rest(GITHUB_API.format(tag=version)))
     assets = {a["name"]: a["url"] for a in release.get("assets", [])}
 
-    os_key, _, raw_arch = asset_os_arch.partition("-")
-    asset_arch_key = "x64" if raw_arch == "x86_64" else raw_arch
-    libs_name = f"kylin_core-{ver}-{os_key}-{asset_arch_key}.tar.gz"
     models_name = f"kylin_models-{ver}.tar.gz"
     dart_name = f"kylin_ocr-{ver}.tar.gz"
-    wanted = ([libs_name] if args.only in (None, "libs") else []) + \
+    if args.all_platforms:
+        # Publish whatever platforms the release actually contains — derived
+        # from asset names, never a hardcoded matrix, so CI stays in sync with
+        # release.yml's build matrix.
+        prefix = f"kylin_core-{ver}-"
+        libs_assets = {}
+        for name in assets:
+            if name.startswith(prefix) and name.endswith(".tar.gz"):
+                os_arch = name[len(prefix):-len(".tar.gz")]
+                libs_assets[name] = to_kyart_platform(os_arch)
+        if not libs_assets:
+            sys.exit(f"error: release {version} contains no {prefix}*.tar.gz "
+                     f"assets; available: {sorted(assets)}")
+    else:
+        os_key, _, raw_arch = asset_os_arch.partition("-")
+        asset_arch_key = "x64" if raw_arch == "x86_64" else raw_arch
+        libs_assets = {f"kylin_core-{ver}-{os_key}-{asset_arch_key}.tar.gz":
+                       to_kyart_platform(asset_os_arch)}
+
+    wanted = (list(libs_assets) if args.only in (None, "libs") else []) + \
              ([models_name] if args.only in (None, "models") else []) + \
              ([dart_name] if args.only in (None, "dart") else [])
     missing = [n for n in wanted if n not in assets]
@@ -185,10 +236,11 @@ def main():
     octet = "application/octet-stream"
 
     if args.only in (None, "libs"):
-        libs_path = dl / libs_name
-        print(f"==> downloading {libs_name}")
-        libs_path.write_bytes(gh_rest(assets[libs_name], octet))
-        publish(kyart, PRODUCT_LIBS, ver, kyart_plat, libs_path)
+        for libs_name, kyart_plat in libs_assets.items():
+            libs_path = dl / libs_name
+            print(f"==> downloading {libs_name}")
+            libs_path.write_bytes(gh_rest(assets[libs_name], octet))
+            publish(kyart, ka_root, PRODUCT_LIBS, ver, kyart_plat, libs_path, rtype)
 
     if args.only in (None, "models"):
         models_path = dl / models_name
@@ -202,13 +254,13 @@ def main():
             h = hashlib.sha256(models_path.read_bytes()).hexdigest()
             if h != expected:
                 sys.exit(f"error: sha256 mismatch for {models_name}: {h} != {expected}")
-        publish(kyart, PRODUCT_MODELS, ver, "any", models_path)
+        publish(kyart, ka_root, PRODUCT_MODELS, ver, "any", models_path, rtype)
 
     if args.only in (None, "dart"):
         dart_path = dl / dart_name
         print(f"==> downloading {dart_name}")
         dart_path.write_bytes(gh_rest(assets[dart_name], octet))
-        publish(kyart, PRODUCT_DART, ver, "any", dart_path)
+        publish(kyart, ka_root, PRODUCT_DART, ver, "any", dart_path, rtype)
 
 
 if __name__ == "__main__":

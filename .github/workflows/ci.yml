@@ -2,18 +2,20 @@
 #
 # Implements the internal-test env for an SDK repo (project_form: sdk):
 #   - Triggered ONLY by `v*-rc*` tags (tag-only, no PR/branch-push) to save
-#     GitHub Free build minutes.
-#   - Quality gate: `dart analyze` + `dart test` on the 3-platform matrix.
-#   - Assemble the kylin_ocr package and publish it as a GitHub PRELEASE
-#     (prerelease: true) — never `latest`, never mirrors to Gitee.
-#   - Gitee mirror is intentionally ABSENT. KylinOCR distributes via GitHub
-#     Release binary assets (Option B) — see release.yml. No hosted pub
-#     registry is required; the kylin_ocr package + native libs are pulled
-#     directly from the GitHub Release by scripts/fetch_kylin_ocr.py.
+#     GitHub Free build minutes. Manual workflow_dispatch off a branch is a
+#     no-op — every job guards with `if: contains(github.ref_name, '-rc')`.
+#   - Quality gate: `flutter analyze` + `flutter test` on the 3-platform
+#     matrix, then the release-shaped package build + the e2e-core gate
+#     (skip-until-present placeholder until tests/e2e/run-core.sh exists).
+#   - publish-test-package ships the test package to **KylinArtifacts** (the
+#     central internal binary store; product `kylinocr-dart`, platform `any`,
+#     `--release-type non-official`, +SHA256). It does NOT create a GitHub
+#     prerelease, does NOT publish to the source repo, and does NOT mirror to
+#     Gitee (that is release.yml's channel) — QA pulls via `kyart pull`.
 #
-# The released `kylin_ocr` package is consumed by SanCask via a `path:` dep on
-# the fetched vendor (Option B); this prerelease is for QA to install the
-# internal-test build.
+# Downstream consumers (e.g. SanCask) pull through the KylinArtifacts channel
+# (pull-kylinocr.py); this pre-release build is the internal-test installable
+# for QA.
 
 name: KylinOCR Internal Test CI
 
@@ -24,8 +26,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write   # required to DELETE this run's artifacts (storage hygiene)
+  contents: read
 
 jobs:
   # ── lint + unit/integration gate ───────────────────────────────────────
@@ -68,6 +69,23 @@ jobs:
         with:
           channel: stable
 
+      # ── Version gate (app-ci-workflow-creator rule 8) ─────────────────────
+      # Tag v0.1.0-rc1 must map to the pubspec version 0.1.0 (strip `v`, then
+      # strip the -rcN build suffix). Fail BEFORE spending build minutes.
+      - name: Version gate (tag base version == pubspec version)
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${TAG%%-*}"
+          PKG_VER="$(grep -m1 '^version:' wrappers/dart/pubspec.yaml | sed 's/version:[[:space:]]*//')"
+          echo "tag base version = $TAG"
+          echo "pubspec version  = $PKG_VER"
+          if [ "$TAG" != "$PKG_VER" ]; then
+            echo "::error::Version mismatch: tag v$TAG(-rcN) != pubspec $PKG_VER"
+            exit 1
+          fi
+          echo "✓ version gate passed"
+
       - name: Validate package (dry-run)
         working-directory: wrappers/dart
         run: |
@@ -76,11 +94,16 @@ jobs:
 
       - name: Assemble package archive
         working-directory: wrappers/dart
+        env:
+          # v0.1.0-rc1 -> 0.1.0-rc1 (full -rc version, matches the QA channel
+          # entry and the official release's kylin_ocr-<ver>.tar.gz naming).
+          VERSION: ${{ github.ref_name }}
         run: |
+          VERSION="${VERSION#v}"
           mkdir -p ../../dist/out
           # GNU tar errors ("--exclude has no effect", exit 2) when --exclude
           # follows the non-option source argument, so keep them before `.`.
-          tar -czf ../../dist/out/kylin_ocr-test.tar.gz \
+          tar -czf "../../dist/out/kylin_ocr-${VERSION}.tar.gz" \
             --exclude=.dart_tool --exclude=build \
             .
 
@@ -88,12 +111,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kylin_ocr-test-package
-          path: dist/out/kylin_ocr-test.tar.gz
+          path: dist/out/kylin_ocr-*.tar.gz
           retention-days: 1
 
-  # ── publish the test package as a GitHub PRELEASE ───────────────────────
-  publish-test-package:
-    name: Publish kylin_ocr test prerelease
+  # ── e2e-core gate (skip-until-present) ──────────────────────────────────
+  # Downloads the SAME release-shaped package QA installs, installs it into
+  # bin/ (PATH convention), and runs tests/e2e/run-core.sh when present.
+  # Until that script exists the job is a no-op placeholder — devs are never
+  # forced to add E2E code to satisfy CI (app-ci-workflow-creator rule).
+  e2e-core:
+    name: e2e-core (skip-until-present)
     if: contains(github.ref_name, '-rc')
     needs: build-test-package
     runs-on: ubuntu-latest
@@ -106,31 +133,78 @@ jobs:
           name: kylin_ocr-test-package
           path: dist/out/
 
+      - name: Install package into bin/
+        run: |
+          mkdir -p bin
+          tar -xzf dist/out/kylin_ocr-*.tar.gz -C bin
+
+      - name: Run E2E core suite
+        run: |
+          export PATH="$PWD/bin:$PATH"
+          if [ -f tests/e2e/run-core.sh ]; then
+            bash tests/e2e/run-core.sh
+          else
+            echo "tests/e2e/run-core.sh not present — e2e-core is a skip-until-present no-op."
+          fi
+
+  # ── publish the test package to KylinArtifacts (internal QA channel) ────
+  # The ONLY destination for pre-release test packages (app-ci-workflow-creator:
+  # never a GitHub prerelease on the source repo, never Gitee). Re-pushing the
+  # same -rc tag re-publishes idempotently (the publisher updates, not errors).
+  # Needs GH_CI_PUBLIC_TOKEN (cross-repo publish to KylinLabAI/KylinArtifacts)
+  # and GITEE_RELEASE_TOKEN (manifest push to the Gitee primary).
+  publish-test-package:
+    name: Publish kylin_ocr test package (KylinArtifacts)
+    if: contains(github.ref_name, '-rc')
+    needs: build-test-package
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+    steps:
+      - name: Download test package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin_ocr-test-package
+          path: packages/
+
       - name: Write SHA256
         run: |
-          cd dist/out
-          sha256sum kylin_ocr-test.tar.gz > kylin_ocr-test.tar.gz.sha256
-
-      - name: Create GitHub prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Idempotent re-run: drop a stale prerelease with the same tag,
-          # otherwise `gh release create` fails when QA re-pushes an -rc tag.
-          gh release delete "${{ github.ref_name }}" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "${{ github.ref_name }}" \
-            dist/out/kylin_ocr-test.tar.gz \
-            dist/out/kylin_ocr-test.tar.gz.sha256 \
-            --title "KylinOCR ${{ github.ref_name }} (internal test)" \
-            --notes "Internal test build of KylinOCR. Prerelease — not for production use." \
-            --prerelease
-
-      - name: Delete this run's artifacts (release storage hygiene)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-            --jq '.artifacts[].id' | while read -r id; do
-            [ -z "$id" ] && continue
-            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          cd packages
+          for f in kylin_ocr-*.tar.gz; do
+            sha256sum "$f" > "$f.sha256"
           done
+          ls -la
+
+      # Provision KylinArtifacts tooling (pinned via vars.KYLINARTIFACTS_VERSION).
+      - name: Provision KylinArtifacts tooling
+        run: |
+          set -euo pipefail
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          REF="${{ vars.KYLINARTIFACTS_VERSION || 'master' }}"
+          git clone --depth 1 --branch "$REF" \
+            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+
+      - name: Publish to KylinArtifacts (internal QA channel, non-official)
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"   # v0.1.0-rc1 -> 0.1.0-rc1
+          MANIFEST_REPO="https://oauth2:${GITEE_RELEASE_TOKEN}@gitee.com/KylinLab/KylinArtifacts.git"
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          for f in packages/kylin_ocr-*.tar.gz; do
+            echo "::group::kylinocr-dart ${VERSION} (any)"
+            python3 "$KA_DIR/scripts/kyart.py" publish \
+              --kylinartifacts-dir "$KA_DIR" \
+              --product kylinocr-dart \
+              --version "$VERSION" \
+              --platform any \
+              --file "$f" \
+              --release-type non-official \
+              --manifest-repo "$MANIFEST_REPO" \
+              --notes "KylinOCR ${VERSION} internal test Dart package"
+            echo "::endgroup::"
+          done
+
+      - name: Notify
+        run: echo "Internal test package published to KylinArtifacts (kylinocr-dart ${{ github.ref_name }}) — QA pulls via kyart pull."
