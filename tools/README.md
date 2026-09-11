@@ -1,29 +1,36 @@
 # tools/ — 本地构建
 
 本目录包含 KylinOCR 的本地构建脚本 `build.py`，用于在开发机上执行与 CI
-逐字节一致的构建/测试/发布流程，无需推送 `test-*` tag 或依赖 GitHub runner
-即可完成质量门、组装与发布验收。
+一致的构建/测试/E2E/发布流程，无需推送 `v*-rc*` tag 或依赖 GitHub runner。
 
 > 本文件由 `app-ci-workflow-creator` 在生成 `tools/build.py` 后同步生成。修改
 > `build.py` 的 CLI/参数时必须同步更新本文件。
 
 > **命名约定：** `APP_NAME=kylin_ocr` 为无空白单一 token。
 
-## 一致性约定（重要）
+## 一致性约定（重要 — Rule 0: local-script-first）
 
-`build.py` 中的命令**必须**与以下 workflow 保持一致：
+`tools/build.py` 是构建逻辑的**唯一权威来源（single source of truth）**：
+`.github/workflows/ci.yml` / `release.yml` 的每个 job 只做编排（触发器、
+matrix、secrets、artifact 上传下载），构建/打包/发布逻辑一律委托给本脚本，
+**不在 YAML 内联**。工程师在本地运行的就是 CI 运行的同一条命令。
 
-- `.github/workflows/ci.yml`（`test` 质量门 + `build-test-package` 组装）
-- `.github/workflows/release.yml`（`package-kylin-ocr` 组装 + `publish-local-pub` 发布）
+| build.py 模式 | 对应 CI job | 做什么 |
+|---|---|---|
+| `--test-only` | `ci.yml` → `test` | `flutter analyze` + `flutter test` |
+| `--package-only` | `ci.yml` → `build-test-package`；`release.yml` → `package-kylin-ocr` | `flutter pub get` + `dart pub publish --dry-run` 校验 + tar 打包（排除 `.dart_tool`/`build`）+ `.sha256` |
+| `--e2e` | `ci.yml` → `e2e-core` | 解包安装到 `bin/` 并加入 PATH，运行 `tests/e2e/run-core.sh`（不存在则 skip-until-present 空跑） |
+| `--publish` | `ci.yml` → `publish-test-package` | 发布到 **KylinArtifacts**（product `kylinocr` + 复合平台标签 `dart-any`——语言是 asset 维度，不是独立 product；`-rcN` → `non-official`，否则 `official`），经 `kyart.py`，manifest 推送到 Gitee primary |
+| （默认） | — | 质量门 + 组装（完整本地预发布构建） |
+| `--all` / `--package-core` | `release.yml` → `build-core` | 经 `scripts/package.sh` 重建原生核心（宿主 OS，需平台工具链 + onnxruntime） |
 
 约束：
-- 质量门：`flutter analyze` + `flutter test`（与 `ci.yml` 的 `test` job 一致）
-- 组装：对 `wrappers/dart` 打 tar 包，排除 `.dart_tool` / `build`（与
-  `release.yml` 的 `package-kylin-ocr` 一致）
-- 发布：设定 `PUB_HOSTED_URL` 后 `dart pub publish --force`（与
-  `release.yml` 的 `publish-local-pub` 一致）
-- 默认输出目录 `<repo>/dist/out/`（gitignore；`dist/` 是唯一分发根，见
-  `AGENTS.md`）；`build.py` 与本文档作为开发工具提交
+- 版本来源优先级：`--version` > `KYLIN_OCR_VERSION` 环境变量 > git tag > pubspec
+- 发布渠道：二进制 SDK 走 **KylinArtifacts**（B.4b），不用 pub registry；
+  `release.yml` 的 hosted-pub 仅为可选附加渠道，不在本脚本范围
+- 版本形态决定 release-type：`-rcN` → `non-official`（QA 渠道），否则 `official`
+- 输出目录 `<repo>/dist/out/`（gitignore；`dist/` 是唯一分发根，见 `AGENTS.md`）；
+  `bin/`（`--e2e` 安装目标）与 `build.py`、本文档之外的产物均已 gitignore
 
 ## 平台说明
 
@@ -34,7 +41,7 @@ Dart 包本身与架构无关。
 | 组件 | 构建方式 | 跨平台 |
 |------|----------|--------|
 | 原生核心 `core/` | `scripts/package.sh`（需平台工具链 + onnxruntime） | 否（宿主 OS） |
-| Dart 包 `kylin_ocr` | `flutter pub publish` | 是（arch-agnostic） |
+| Dart 包 `kylin_ocr` | `flutter pub publish --dry-run` 校验 + tar | 是（arch-agnostic） |
 
 ## 用法
 
@@ -42,25 +49,33 @@ Dart 包本身与架构无关。
 # 查看本脚本做什么
 python tools/build.py --list
 
-# 质量门 + 组装（dry-run 形式，不发布）
+# 质量门 + 组装（完整本地预发布构建，不发布）
 python tools/build.py
+
+# 只跑质量门（= ci.yml test job）
+python tools/build.py --test-only
+
+# 只组装包（= ci.yml build-test-package / release.yml package-kylin-ocr）
+python tools/build.py --package-only --version 0.1.0-rc1
+
+# E2E：安装到 bin/ 并跑 tests/e2e/run-core.sh（= ci.yml e2e-core）
+python tools/build.py --e2e --version 0.1.0-rc1
+
+# 发布到 KylinArtifacts QA 渠道（= ci.yml publish-test-package）
+export GITEE_RELEASE_TOKEN=<gitee PAT>          # manifest 推送凭据
+export GH_TOKEN=<github PAT>                    # 或已 `gh auth login`
+python tools/build.py --publish --version 0.1.0-rc1 \
+  --kylinartifacts-dir /path/to/KylinArtifacts   # 或 export KYLIN_OPC_DIR=<workspace>/KylinLab.OPC
 
 # 额外重建原生核心（需平台工具链，可能需 sudo）
 python tools/build.py --all
 
 # 运行集成测试
 python tools/build.py --integration
-
-# 真实发布到私有 pub 源（需 PUB_HOSTED_URL）
-export PUB_HOSTED_URL=https://your-pub-source
-python tools/build.py --publish
-
-# 指定版本（默认优先级：--version > KYLIN_OCR_VERSION 环境变量 > git tag > pubspec）
-python tools/build.py --version v0.1.0
-
-# 自定义输出目录 / 跳过校验和
-python tools/build.py --out-dir dist
 ```
+
+每次运行只接受一个模式（`--test-only` / `--package-only` / `--e2e` /
+`--publish` 互斥）。
 
 ## 产物
 
@@ -72,12 +87,17 @@ dist/out/
   kylin_ocr-<version>.tar.gz.sha256
 ```
 
-每次组装会生成对应的 `.sha256` 校验和文件。`--publish` 会在校验后解开压缩包
-并 `dart pub publish --force` 到 `PUB_HOSTED_URL` 指向的私有 pub 源。
+`--publish` 将 tarball 发布到 KylinArtifacts 的 `kylinocr` product（复合平台
+标签 `dart-any`），QA 通过 `kyart pull kylinocr --version <version>
+--platform dart-any` 拉取。同一版本重复发布是幂等更新（覆盖同一 slot），
+不会报错。
 
 ## 环境要求
 
 - Python 3.8+（仅标准库）
-- `flutter` / `dart` 在 `$PATH`
-- （`--all` 时）平台原生工具链 + onnxruntime（见 `scripts/package.sh`）
-- （`--publish` 时）私有 pub 源地址写入 `PUB_HOSTED_URL`
+- `flutter` / `dart` 在 `$PATH`（质量门/组装）
+- `--publish`：KylinArtifacts 工具链（`--kylinartifacts-dir` 或
+  `KYLIN_OPC_DIR`）+ `GITEE_RELEASE_TOKEN`（manifest 推送）+ GitHub 凭据
+  （`GH_TOKEN`/`GITHUB_TOKEN` 或 `gh auth token`）
+- （`--all` / `--package-core` 时）平台原生工具链 + onnxruntime（见
+  `scripts/package.sh`）

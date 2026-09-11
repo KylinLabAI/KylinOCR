@@ -21,6 +21,8 @@ dist/out/
 # Pulled KylinMask SDK (scripts/pull-kylinmask.py, KYLINMASK_ROOT layout)
 dist/kylinmask/
 build/
+# E2E install target (tools/build.py --e2e, mirrors ci.yml e2e-core)
+/bin/
 
 # CMake / native build cache & artifacts
 .cxx/
