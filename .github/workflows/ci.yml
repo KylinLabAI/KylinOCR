@@ -30,10 +30,42 @@ permissions:
   contents: read
 
 jobs:
-  # ── lint + unit/integration gate ───────────────────────────────────────
+  # ── version gate (app-ci-workflow-creator rule 8) ──────────────────────
+  # Fail BEFORE spending runner minutes: the tag's base version (strip `v`
+  # and the -rcN suffix) must match wrappers/dart/pubspec.yaml and
+  # kylin_ocr.version. Rule 0: the gate lives in tools/build.py, not inline.
+  verify-version:
+    name: verify-version
+    if: contains(github.ref_name, '-rc')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag base version must match the version files
+        shell: bash
+        run: python3 tools/build.py --check-version --version "${GITHUB_REF_NAME}"
+
+  # ── lint (static checks) ───────────────────────────────────────────────
+  lint:
+    name: lint (flutter analyze)
+    if: contains(github.ref_name, '-rc')
+    runs-on: ubuntu-latest
+    needs: verify-version
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Static checks
+        shell: bash
+        run: python3 tools/build.py --lint-only
+
+  # ── unit/integration gate ──────────────────────────────────────────────
   test:
     name: test (${{ matrix.os }})
     if: contains(github.ref_name, '-rc')
+    needs: lint
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -86,19 +118,26 @@ jobs:
           fi
           echo "✓ version gate passed"
 
+      # Rule 0 (app-ci-workflow-creator): the YAML never inlines build logic —
+      # it passes the tag and delegates to tools/build.py, the single source of
+      # truth engineers run verbatim on their laptops.
       - name: Validate + assemble package (tools/build.py --package-only)
         shell: bash
         env:
-          # v0.1.0-rc1 -> 0.1.0-rc1 (full -rc version, matches the QA channel
-          # entry and the official release's kylin_ocr-<ver>.tar.gz naming).
+          # Pass the tag VERBATIM (v0.1.0-rc1) — SSoT (unified-build-engine.md
+          # Contract v1.0): <version> in the asset name is the v-prefixed tag,
+          # byte-identical for CI and local builds (§4.3). build.py normalizes
+          # either form, so do NOT strip the `v` here.
           VERSION: ${{ github.ref_name }}
-        run: python3 tools/build.py --package-only --version "${VERSION#v}"
+        run: python3 tools/build.py --package-only --version "$VERSION"
 
       - name: Upload test package
         uses: actions/upload-artifact@v4
         with:
-          name: kylin_ocr-test-package
-          path: dist/out/kylin_ocr-*.tar.gz
+          name: kylinocr-test-package
+          # Canonical SDK language-binding asset name (SSoT / Rule 1.4 / B.4b):
+          #   kylinocr-v0.1.0-rc1-dart-any.tar.gz (+ .sha256)
+          path: dist/out/kylinocr-*.tar.gz*
           retention-days: 1
 
   # ── e2e-core gate (skip-until-present) ──────────────────────────────────
@@ -117,14 +156,14 @@ jobs:
       - name: Download test package
         uses: actions/download-artifact@v4
         with:
-          name: kylin_ocr-test-package
+          name: kylinocr-test-package
           path: dist/out/
 
       - name: Install package into bin/ + run E2E core suite
         shell: bash
         env:
           VERSION: ${{ github.ref_name }}
-        run: python3 tools/build.py --e2e --version "${VERSION#v}"
+        run: python3 tools/build.py --e2e --version "$VERSION"
 
   # ── publish the test package to KylinArtifacts (internal QA channel) ────
   # The ONLY destination for pre-release test packages (app-ci-workflow-creator:
@@ -145,7 +184,7 @@ jobs:
       - name: Download test package
         uses: actions/download-artifact@v4
         with:
-          name: kylin_ocr-test-package
+          name: kylinocr-test-package
           path: dist/out/
 
       # Provision KylinArtifacts tooling (pinned via vars.KYLINARTIFACTS_VERSION).
@@ -168,8 +207,13 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
         run: python3 tools/build.py --publish \
-            --version "${VERSION#v}" \
+            --version "$VERSION" \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
 
       - name: Notify
-        run: echo "Internal test package published to KylinArtifacts (kylinocr ${{ github.ref_name }} dart-any) — QA pulls via kyart pull."
+        run: |
+          echo "Internal test package published to KylinArtifacts:"
+          echo "  product  kylinocr"
+          echo "  version  ${{ github.ref_name }}"
+          echo "  platform dart-any  (non-official)"
+          echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"

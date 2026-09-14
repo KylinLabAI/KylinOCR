@@ -7,7 +7,7 @@ Per kylinartifacts-adoption-plan.md §P3, publishes three products:
   kylinocr-models  ONNX models (~9 MB, platform-independent, published as
                    platform `any`) — from kylin_models-<ver>.tar.gz
   kylinocr-dart    kylin_ocr Dart/Flutter wrapper package (platform `any`) —
-                   from kylin_ocr-<ver>.tar.gz
+                   from kylinocr-<ver>-dart-any.tar.gz
 
 The engine binaries are NOT rebuilt locally: release.yml already builds and
 ships them on the KylinLabAI/KylinOCR GitHub Releases — the same assets the
@@ -202,7 +202,9 @@ def main():
     assets = {a["name"]: a["url"] for a in release.get("assets", [])}
 
     models_name = f"kylin_models-{ver}.tar.gz"
-    dart_name = f"kylin_ocr-{ver}.tar.gz"
+    # SSoT Contract v1.0 SDK language-binding asset name:
+    # <product>-<version>-<language>-<platform>.<ext> (v-prefixed tag verbatim).
+    dart_name = f"kylinocr-{version}-dart-any.tar.gz"
     if args.all_platforms:
         # Publish whatever platforms the release actually contains — derived
         # from asset names, never a hardcoded matrix, so CI stays in sync with

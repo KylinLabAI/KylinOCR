@@ -15,6 +15,8 @@ so every CI job is runnable verbatim on a laptop.
 
 Usage (one mode per run — default is gate + package):
     python tools/build.py --list                 # show what this does
+    python tools/build.py --check-version        # ci.yml verify-version: version gate
+    python tools/build.py --lint-only            # ci.yml lint: flutter analyze
     python tools/build.py                        # quality gate + assemble package
     python tools/build.py --test-only            # ci.yml `test` job: gate only
     python tools/build.py --package-only         # ci.yml build job: assemble only
@@ -22,7 +24,7 @@ Usage (one mode per run — default is gate + package):
     python tools/build.py --publish              # ci.yml publish job: KylinArtifacts (non-official iff -rcN)
     python tools/build.py --all                  # also rebuild native core via scripts/package.sh
     python tools/build.py --integration          # run integration tests too
-    python tools/build.py --version 0.1.0-rc1    # explicit version
+    python tools/build.py --version v0.1.0-rc1   # explicit version (v-prefixed tag)
     python tools/build.py --out-dir dist/out     # custom output dir
 
 Requirements: Python 3.8+ (stdlib only). flutter/dart on PATH for gate/package.
@@ -46,7 +48,7 @@ from pathlib import Path
 # =====================================================================
 # CONFIG (per app-ci-workflow-creator Step 4)
 # =====================================================================
-APP_NAME = "kylin_ocr"            # artifact prefix, whitespace-free
+APP_NAME = "kylinocr"             # KylinArtifacts product — lowercase kebab slug
 APP_NAME_TITLE = "KylinOCR"       # display name
 TOOLCHAIN = "flutter"             # Flutter/Dart SDK
 # Canonical asset arch token for the native core tarball. The on-disk staging
@@ -66,7 +68,16 @@ DART_PKG_DIR = "wrappers/dart"    # the Dart package root
 # ts-any), never a separate product. Release type derives from the version
 # shape — non-official iff -rcN.
 KYART_PRODUCT = "kylinocr"
-KYART_PLATFORM = "dart-any"
+# SSoT (unified-build-engine.md, Contract v1.0) asset naming for an SDK
+# language binding: <product>-<version>-<language>-<platform>.<ext>
+#   <version>  = the v-prefixed tag VERBATIM (`v0.1.0-rc1`)
+#   <language> = dart (an ASSET dimension, never a separate product)
+#   <platform> = `any` or <os>-<arch> (arch token x64/arm64, never amd64)
+# The build filename and the KylinArtifacts store asset name are therefore
+# byte-identical (SSoT §4.3), and `kyart pull` renames nothing.
+KYART_LANGUAGE = "dart"
+KYART_ARCH = "any"                # the Dart package is arch-agnostic source
+KYART_PLATFORM = f"{KYART_LANGUAGE}-{KYART_ARCH}"   # composite label: dart-any
 KYART_MANIFEST_REPO = "https://gitee.com/KylinLab/KylinArtifacts.git"
 
 SCRIPT_DIR = Path(__file__).resolve().parent   # <repo>/tools
@@ -77,32 +88,98 @@ PKG_ROOT = REPO_ROOT / DART_PKG_DIR
 # =====================================================================
 # Version resolution
 # =====================================================================
+def normalize_version(raw: str) -> str:
+    """SSoT: <version> is the v-prefixed tag verbatim (`v0.1.0-rc1`).
+
+    Accepts both `0.1.0-rc1` and `v0.1.0-rc1` so CI (`--version ${{ github.ref_name }}`)
+    and a human typing either form converge on the same string — the asset
+    filename must not depend on who supplied the version.
+    """
+    v = raw.strip()
+    return v if v.startswith("v") else f"v{v}"
+
+
+def asset_name(version: str) -> str:
+    """Canonical asset filename — identical for CI and local builds (SSoT §4.3).
+
+    SDK language binding form: <product>-<version>-<language>-<platform>.<ext>
+    e.g. kylinocr-v0.1.0-rc1-dart-any.tar.gz
+    """
+    return (f"{APP_NAME}-{normalize_version(version)}"
+            f"-{KYART_LANGUAGE}-{KYART_ARCH}.tar.gz")
+
+
 def resolve_version(args: argparse.Namespace) -> str:
     if args.version:
-        return args.version.lstrip("v")
+        return normalize_version(args.version)
     prefix = "KYLIN_OCR_VERSION"
     if os.environ.get(prefix):
-        return os.environ[prefix].lstrip("v")
+        return normalize_version(os.environ[prefix])
     try:
         tag = subprocess.run(
             ["git", "describe", "--tags", "--abbrev=0"],
             cwd=REPO_ROOT, capture_output=True, text=True, check=True,
         ).stdout.strip()
         if tag:
-            return tag.lstrip("v")
+            return normalize_version(tag)
     except (subprocess.CalledProcessError, FileNotFoundError):
         pass
     # fall back to pubspec version
     pv = read_pubspec_version()
-    return pv or "0.0.0-dev"
+    return normalize_version(pv) if pv else "v0.0.0-dev"
 
 
 def read_pubspec_version() -> str | None:
     p = PKG_ROOT / "pubspec.yaml"
-    if not p.exists():
+    if not p.is_file():
         return None
     m = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+)", p.read_text(), re.M)
     return m.group(1) if m else None
+
+
+def read_consumer_pin() -> str | None:
+    """kylin_ocr.version — the consumer-facing release pin (scripts/
+    fetch_kylin_ocr.py reads it to pick the Release tag). Kept in the gate so a
+    tag can never ship while the pin points at a different version."""
+    p = REPO_ROOT / "kylin_ocr.version"
+    if not p.is_file():
+        return None
+    v = p.read_text(encoding="utf-8").strip()
+    return v or None
+
+
+def base_version(version: str) -> str:
+    """Tag base version: strip the `v` prefix and the -rcN build suffix.
+
+    A pre-release tag (`v0.1.0-rc1`) gates against the BASE version — the -rcN
+    suffix is a tag-level marker only (ci.yml reacts to `v*-rc*`, release.yml
+    excludes it)."""
+    return re.split(r"[-+]", normalize_version(version).lstrip("v"), maxsplit=1)[0]
+
+
+def check_version(version: str) -> None:
+    """app-ci-workflow-creator rule 8 — the mandatory version gate.
+
+    Runs BEFORE any build job so a mismatched tag never spends runner minutes.
+    Lives here (not inline in ci.yml) per Rule 0: the YAML is a thin caller,
+    the script owns every build/test/version decision.
+    """
+    base = base_version(version)
+    pubspec = read_pubspec_version()
+    pin = read_consumer_pin()
+    print(f"==> tag:              {normalize_version(version)}")
+    print(f"==> tag base version: {base}")
+    print(f"==> pubspec.yaml:     {pubspec}")
+    print(f"==> kylin_ocr.version:{pin}")
+    problems = []
+    if pubspec is not None and pubspec != base:
+        problems.append(f"wrappers/dart/pubspec.yaml version {pubspec!r} != tag base {base!r}")
+    if pin is not None and pin != f"v{base}":
+        problems.append(f"kylin_ocr.version {pin!r} != v{base!r}")
+    if problems:
+        sys.exit("error: version gate failed — " + "; ".join(problems)
+                 + ". Bump the version files (or cut the correct tag) and retry.")
+    print("==> version gate passed")
 
 
 # =====================================================================
@@ -152,8 +229,12 @@ def build_native_core() -> None:
     run(["bash", str(script)], cwd=REPO_ROOT)
 
 
-def quality_gate(integration: bool) -> None:
+def lint() -> None:
+    """ci.yml `lint` job — the toolchain's static check (flutter analyze)."""
     run(["flutter", "analyze"], cwd=PKG_ROOT)
+
+
+def quality_gate(integration: bool) -> None:
     if integration:
         run(["flutter", "test", "--tags", "integration"], cwd=PKG_ROOT)
     else:
@@ -166,7 +247,7 @@ def assemble_package(version: str, out_dir: Path) -> Path:
     # Mirror ci.yml build-test-package / release.yml package-kylin-ocr:
     # validate the package BEFORE spending time on the archive.
     run(["dart", "pub", "publish", "--dry-run"], cwd=PKG_ROOT)
-    archive = out_dir / f"kylin_ocr-{version}.tar.gz"
+    archive = out_dir / asset_name(version)
     # Mirror release.yml: tar the package, exclude build caches.
     # GNU tar treats --exclude placed AFTER the non-option source argument as
     # an error ("--exclude has no effect", exit 2), so the excludes MUST come
@@ -235,14 +316,14 @@ def publish(archive: Path, version: str, ka_dir: str | None) -> None:
     # Push auth comes from the env-scoped credential helper (GITEE_RELEASE_TOKEN);
     # without a token, plain git credentials on this machine are used.
     run(cmd, env=gitee_credential_env() or dict(os.environ))
-    print(f"==> published {KYART_PRODUCT} v{version} ({KYART_PLATFORM}, {rtype})")
+    print(f"==> published {KYART_PRODUCT} {version} ({KYART_PLATFORM}, {rtype})")
 
 
 def run_e2e(version: str, out_dir: Path) -> None:
     """Mirror ci.yml's e2e-core job: install the release-shaped package into
     bin/ (the E2E convention), put it on PATH, and run tests/e2e/run-core.sh
     when present. Skip-until-present: devs are never forced to add E2E code."""
-    archive = out_dir / f"kylin_ocr-{version}.tar.gz"
+    archive = out_dir / asset_name(version)
     if not archive.is_file():
         sys.exit(f"error: package archive not found: {archive} — "
                  "run --package-only first")
@@ -289,6 +370,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--integration", action="store_true",
                    help="run integration tests too")
     # ── modes (one per run; mirrors the ci.yml jobs one-to-one) ──────────
+    p.add_argument("--check-version", action="store_true",
+                   help="version gate only (rule 8): tag base version must "
+                        "match pubspec.yaml + kylin_ocr.version — ci.yml "
+                        "verify-version job")
+    p.add_argument("--lint-only", action="store_true",
+                   help="static checks only (flutter analyze) — ci.yml `lint` job")
     p.add_argument("--test-only", action="store_true",
                    help="quality gate only — ci.yml `test` job")
     p.add_argument("--package-only", action="store_true",
@@ -318,10 +405,14 @@ def print_info() -> None:
     print(f"App:        {APP_NAME_TITLE} ({APP_NAME})")
     print(f"Toolchain:  {TOOLCHAIN} (cross-compilable: {CROSS_COMPILABLE})")
     print("Modes (one per run; mirror the ci.yml jobs one-to-one):")
+    print("  --check-version  version gate: tag base == pubspec + kylin_ocr.version")
+    print("                   (ci.yml verify-version)")
+    print("  --lint-only      flutter analyze (ci.yml lint)")
     print("  (default)        quality gate + assemble package (dry-run validated)")
-    print("  --test-only      flutter analyze + test (ci.yml test)")
-    print("  --package-only   tar the kylin_ocr package (ci.yml build-test-package,")
-    print("                   release.yml package-kylin-ocr)")
+    print("  --test-only      flutter test (ci.yml test)")
+    print("  --package-only   tar the Dart package (ci.yml build-test-package,")
+    print("                   release.yml package-kylin-ocr) ->")
+    print(f"                   {asset_name('v0.0.0').replace('v0.0.0', 'v<version>')}")
     print("  --e2e            install into bin/ + tests/e2e/run-core.sh (ci.yml e2e-core)")
     print("  --publish        KylinArtifacts kylinocr/dart-any (ci.yml publish-test-package)")
     print("  --all            also rebuild native core via scripts/package.sh")
@@ -335,11 +426,12 @@ def main() -> None:
 
     # Modes are mutually exclusive — one per run (mirrors the ci.yml jobs
     # one-to-one). Checked BEFORE dispatch so no flag is silently ignored.
-    modes = [args.test_only, args.package_only, args.e2e, args.publish,
-             args.package_core]
+    modes = [args.check_version, args.lint_only, args.test_only,
+             args.package_only, args.e2e, args.publish, args.package_core]
     if sum(bool(m) for m in modes) > 1:
-        sys.exit("error: --test-only / --package-only / --e2e / --publish / "
-                 "--package-core are mutually exclusive — one mode per run")
+        sys.exit("error: --check-version / --lint-only / --test-only / "
+                 "--package-only / --e2e / --publish / --package-core are "
+                 "mutually exclusive — one mode per run")
 
     if args.package_core:
         version = resolve_version(args)
@@ -350,6 +442,15 @@ def main() -> None:
     version = resolve_version(args)
     out_dir = (REPO_ROOT / args.out_dir) if args.out_dir else (REPO_ROOT / "dist" / "out")
     print(f"==> {APP_NAME_TITLE} local build (version: {version})")
+
+    if args.check_version:
+        check_version(version)
+        return
+
+    if args.lint_only:
+        check_toolchain()
+        lint()
+        return
 
     if args.test_only:
         check_toolchain()
@@ -367,7 +468,7 @@ def main() -> None:
         return
 
     if args.publish:
-        archive = out_dir / f"kylin_ocr-{version}.tar.gz"
+        archive = out_dir / asset_name(version)
         publish(archive, version, args.kylinartifacts_dir)
         return
 

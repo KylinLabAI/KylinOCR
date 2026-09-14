@@ -200,10 +200,10 @@ jobs:
           path: assets/
           merge-multiple: true
 
-      - name: Download kylin_ocr package
+      - name: Download kylinocr Dart package
         uses: actions/download-artifact@v4
         with:
-          name: kylin_ocr-package
+          name: kylinocr-package
           path: assets/
 
       - name: Download kylin_models package
@@ -322,13 +322,15 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ env.RELEASE_VERSION }}
-        run: python3 tools/build.py --package-only --version "${VERSION#v}"
+        # Pass the tag VERBATIM (vX.Y.Z) — SSoT Contract v1.0: the asset name
+        # carries the v-prefixed tag, byte-identical to ci.yml / local builds.
+        run: python3 tools/build.py --package-only --version "$VERSION"
 
       - name: Upload assembled package
         uses: actions/upload-artifact@v4
         with:
-          name: kylin_ocr-package
-          path: dist/out/kylin_ocr-*.tar.gz*
+          name: kylinocr-package
+          path: dist/out/kylinocr-*.tar.gz*
           retention-days: 1
 
   # ── 3b. package-models: ship the ONNX models alongside the package ─────
@@ -393,7 +395,7 @@ jobs:
       - name: Download assembled package
         uses: actions/download-artifact@v4
         with:
-          name: kylin_ocr-package
+          name: kylinocr-package
           path: dist/out/
 
       # ── Version gate (release automation rule 8) ──────────────────────────
@@ -427,10 +429,12 @@ jobs:
             exit 1
           fi
           # Publish the assembled package artifact (real package→publish
-          # handoff), not the raw checkout. ${RELEASE_VERSION#v} matches the
-          # archive name produced by the package-kylin-ocr job.
+          # handoff), not the raw checkout. Resolved by glob (not by
+          # string-building the version) so a version-format change can never
+          # desync this step from tools/build.py's asset naming.
           pkg_dir="$(mktemp -d)"
-          tar -xzf "dist/out/kylin_ocr-${RELEASE_VERSION#v}.tar.gz" -C "$pkg_dir"
+          pkg_tar="$(ls dist/out/kylinocr-*.tar.gz | head -n1)"
+          tar -xzf "$pkg_tar" -C "$pkg_dir"
           dart pub publish --force --directory "$pkg_dir"
 
   # ── 5. e2e-distribution: smoke-test the Option-B fetch chain ──────────

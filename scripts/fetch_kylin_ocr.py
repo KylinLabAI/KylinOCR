@@ -8,7 +8,7 @@ the KylinOCR GitHub Release — NO pub registry required.
 
 What it does:
   1. Reads the pinned version from `kylin_ocr.version` (e.g. `v0.1.0`).
-  2. Downloads `kylin_ocr-<ver>.tar.gz` (+ `.sha256`) and the platform-native
+  2. Downloads `kylinocr-<ver>-dart-any.tar.gz` (+ `.sha256`) and the platform-native
      library asset from the GitHub Release.
   3. Verifies sha256 of every download.
   4. Extracts into `<out>/kylin_ocr/` (default: `vendor/kylin_ocr` in CWD),
@@ -168,7 +168,10 @@ def fetch_release_assets(repo: str, tag: str, version: str,
     assets = {}
     for a in release.get("assets", []):
         assets[a["name"]] = a["url"] if token else a["browser_download_url"]
-    pkg_name = f"kylin_ocr-{version}.tar.gz"
+    # SSoT (unified-build-engine.md Contract v1.0) SDK language-binding asset:
+    # <product>-<version>-<language>-<platform>.<ext> — <version> is the
+    # v-prefixed tag verbatim, so build from `tag`, not from `version`.
+    pkg_name = f"kylinocr-{tag}-dart-any.tar.gz"
     pkg_sha = f"{pkg_name}.sha256"
     native_name = native_asset_name(os_key, arch_key, version)
     models_name = f"kylin_models-{version}.tar.gz"

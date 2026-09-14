@@ -6,7 +6,9 @@
 > 本文件由 `app-ci-workflow-creator` 在生成 `tools/build.py` 后同步生成。修改
 > `build.py` 的 CLI/参数时必须同步更新本文件。
 
-> **命名约定：** `APP_NAME=kylin_ocr` 为无空白单一 token。
+> **命名约定：** `APP_NAME=kylinocr` 为无空白单一 token（小写 kebab slug，
+> 与 KylinArtifacts product 一致）。Dart 的 **pub 包名**仍是 `kylin_ocr`
+> ——它与资产文件名是两回事。
 
 ## 一致性约定（重要 — Rule 0: local-script-first）
 
@@ -26,6 +28,9 @@ matrix、secrets、artifact 上传下载），构建/打包/发布逻辑一律�
 
 约束：
 - 版本来源优先级：`--version` > `KYLIN_OCR_VERSION` 环境变量 > git tag > pubspec
+- **版本一律归一化为带 `v` 前缀的完整 tag 原文**（`0.1.0-rc1` 与 `v0.1.0-rc1`
+  都收敛到 `v0.1.0-rc1`）——SSoT（unified-build-engine.md Contract v1.0）要求
+  资产名里的 `<version>` 与 tag 逐字节一致
 - 发布渠道：二进制 SDK 走 **KylinArtifacts**（B.4b），不用 pub registry；
   `release.yml` 的 hosted-pub 仅为可选附加渠道，不在本脚本范围
 - 版本形态决定 release-type：`-rcN` → `non-official`（QA 渠道），否则 `official`
@@ -56,15 +61,15 @@ python tools/build.py
 python tools/build.py --test-only
 
 # 只组装包（= ci.yml build-test-package / release.yml package-kylin-ocr）
-python tools/build.py --package-only --version 0.1.0-rc1
+python tools/build.py --package-only --version v0.1.0-rc1
 
 # E2E：安装到 bin/ 并跑 tests/e2e/run-core.sh（= ci.yml e2e-core）
-python tools/build.py --e2e --version 0.1.0-rc1
+python tools/build.py --e2e --version v0.1.0-rc1
 
 # 发布到 KylinArtifacts QA 渠道（= ci.yml publish-test-package）
 export GITEE_RELEASE_TOKEN=<gitee PAT>          # manifest 推送凭据
 export GH_TOKEN=<github PAT>                    # 或已 `gh auth login`
-python tools/build.py --publish --version 0.1.0-rc1 \
+python tools/build.py --publish --version v0.1.0-rc1 \
   --kylinartifacts-dir /path/to/KylinArtifacts   # 或 export KYLIN_OPC_DIR=<workspace>/KylinLab.OPC
 
 # 额外重建原生核心（需平台工具链，可能需 sudo）
@@ -83,14 +88,36 @@ python tools/build.py --integration
 
 ```
 dist/out/
-  kylin_ocr-<version>.tar.gz
-  kylin_ocr-<version>.tar.gz.sha256
+  kylinocr-<version>-dart-any.tar.gz
+  kylinocr-<version>-dart-any.tar.gz.sha256
 ```
 
+其中 `<version>` 是带 `v` 前缀的完整 tag（如 `v0.1.0-rc1`）。
+
+**资产命名契约**（SSoT `unified-build-engine.md` Contract v1.0 /
+`app-ci-workflow-creator` Rule 1.4 + B.4b）：SDK 语言绑定资产为
+`<product>-<version>-<language>-<platform>.<ext>`，例：
+
+```
+kylinocr-v0.1.0-rc1-dart-any.tar.gz
+│        │         │      │
+│        │         │      └─ <platform>  any 或 <os>-<arch>（arch 只 x64/arm64）
+│        │         └──────── <language>  dart（asset 维度，不是独立 product）
+│        └────────────────── <version>   带 v 前缀的完整 tag 原文
+└─────────────────────────── <product>   小写 kebab slug
+```
+
+构建文件名与 KylinArtifacts 存储资产名**逐字节相同**（SSoT §4.3），故发布时
+不发生重命名，本地构建与 CI 构建可互换。
+
 `--publish` 将 tarball 发布到 KylinArtifacts 的 `kylinocr` product（复合平台
-标签 `dart-any`），QA 通过 `kyart pull kylinocr --version <version>
---platform dart-any` 拉取。同一版本重复发布是幂等更新（覆盖同一 slot），
-不会报错。
+标签 `dart-any`），QA 拉取：
+
+```bash
+kyart pull --product kylinocr --version v0.1.0-rc1 --platform dart-any
+```
+
+同一版本重复发布是幂等更新（覆盖同一 slot），不会报错。
 
 ## 环境要求
 
