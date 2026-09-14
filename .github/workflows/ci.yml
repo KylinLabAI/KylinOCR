@@ -101,23 +101,6 @@ jobs:
         with:
           channel: stable
 
-      # ── Version gate (app-ci-workflow-creator rule 8) ─────────────────────
-      # Tag v0.1.0-rc1 must map to the pubspec version 0.1.0 (strip `v`, then
-      # strip the -rcN build suffix). Fail BEFORE spending build minutes.
-      - name: Version gate (tag base version == pubspec version)
-        shell: bash
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          TAG="${TAG%%-*}"
-          PKG_VER="$(grep -m1 '^version:' wrappers/dart/pubspec.yaml | sed 's/version:[[:space:]]*//')"
-          echo "tag base version = $TAG"
-          echo "pubspec version  = $PKG_VER"
-          if [ "$TAG" != "$PKG_VER" ]; then
-            echo "::error::Version mismatch: tag v$TAG(-rcN) != pubspec $PKG_VER"
-            exit 1
-          fi
-          echo "✓ version gate passed"
-
       # Rule 0 (app-ci-workflow-creator): the YAML never inlines build logic —
       # it passes the tag and delegates to tools/build.py, the single source of
       # truth engineers run verbatim on their laptops.

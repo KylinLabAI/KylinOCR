@@ -19,7 +19,9 @@ matrix、secrets、artifact 上传下载），构建/打包/发布逻辑一律�
 
 | build.py 模式 | 对应 CI job | 做什么 |
 |---|---|---|
-| `--test-only` | `ci.yml` → `test` | `flutter analyze` + `flutter test` |
+| `--check-version` | `ci.yml` → `verify-version` | 版本门禁（rule 8）：tag 基础版本必须等于 `wrappers/dart/pubspec.yaml` 与 `kylin_ocr.version` |
+| `--lint-only` | `ci.yml` → `lint` | `flutter analyze`（静态检查） |
+| `--test-only` | `ci.yml` → `test` | `flutter test`（三平台 matrix） |
 | `--package-only` | `ci.yml` → `build-test-package`；`release.yml` → `package-kylin-ocr` | `flutter pub get` + `dart pub publish --dry-run` 校验 + tar 打包（排除 `.dart_tool`/`build`）+ `.sha256` |
 | `--e2e` | `ci.yml` → `e2e-core` | 解包安装到 `bin/` 并加入 PATH，运行 `tests/e2e/run-core.sh`（不存在则 skip-until-present 空跑） |
 | `--publish` | `ci.yml` → `publish-test-package` | 发布到 **KylinArtifacts**（product `kylinocr` + 复合平台标签 `dart-any`——语言是 asset 维度，不是独立 product；`-rcN` → `non-official`，否则 `official`），经 `kyart.py`，manifest 推送到 Gitee primary |
@@ -57,6 +59,12 @@ python tools/build.py --list
 # 质量门 + 组装（完整本地预发布构建，不发布）
 python tools/build.py
 
+# 版本门禁（= ci.yml verify-version job）
+python tools/build.py --check-version --version v0.1.0-rc1
+
+# 只跑静态检查（= ci.yml lint job）
+python tools/build.py --lint-only
+
 # 只跑质量门（= ci.yml test job）
 python tools/build.py --test-only
 
@@ -79,8 +87,8 @@ python tools/build.py --all
 python tools/build.py --integration
 ```
 
-每次运行只接受一个模式（`--test-only` / `--package-only` / `--e2e` /
-`--publish` 互斥）。
+每次运行只接受一个模式（`--check-version` / `--lint-only` / `--test-only` /
+`--package-only` / `--e2e` / `--publish` 互斥）。
 
 ## 产物
 
