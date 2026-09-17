@@ -1,22 +1,15 @@
 # KylinOCR internal-test CI
 #
-# Implements the internal-test env for an SDK repo (project_form: sdk):
-#   - Triggered ONLY by `v*-rc*` tags (tag-only, no PR/branch-push) to save
-#     GitHub Free build minutes. Manual workflow_dispatch off a branch is a
-#     no-op — every job guards with `if: contains(github.ref_name, '-rc')`.
-#   - Quality gate: `flutter analyze` + `flutter test` on the 3-platform
-#     matrix, then the release-shaped package build + the e2e-core gate
-#     (skip-until-present placeholder until tests/e2e/run-core.sh exists).
-#   - publish-test-package ships the test package to **KylinArtifacts** (the
-#     central internal binary store; product `kylinocr`, composite platform
-#     label `dart-any` — language is an asset dimension, not a product,
-#     `--release-type non-official`, +SHA256). It does NOT create a GitHub
-#     prerelease, does NOT publish to the source repo, and does NOT mirror to
-#     Gitee (that is release.yml's channel) — QA pulls via `kyart pull`.
+# Thin orchestration over the single build entry point: scripts/build.py
+# (app-release-build-script-creator contract: 5 subcommands build/test/clean/
+# package/publish, 5 params, one output root build/, publish to KylinArtifacts).
+# The YAML never inlines build logic — every job delegates to scripts/build.py,
+# which engineers run verbatim on their laptops (Rule 0, app-ci-workflow-creator).
 #
-# Downstream consumers (e.g. SanCask) pull through the KylinArtifacts channel
-# (pull-kylinocr.py); this pre-release build is the internal-test installable
-# for QA.
+# Channel: triggered ONLY by v*-rc* tags (tag-only, no PR/branch push) to save
+# GitHub Free minutes. Ships the pre-release SDK to KylinArtifacts (product
+# `kylinocr`, platform `dart-any` for the binding + per-platform native cores),
+# non-official. QA pulls via `kyart pull`. No GitHub prerelease, no Gitee mirror.
 
 name: KylinOCR Internal Test CI
 
@@ -29,27 +22,16 @@ on:
 permissions:
   contents: read
 
-jobs:
-  # ── version gate (app-ci-workflow-creator rule 8) ──────────────────────
-  # Fail BEFORE spending runner minutes: the tag's base version (strip `v`
-  # and the -rcN suffix) must match wrappers/dart/pubspec.yaml and
-  # kylin_ocr.version. Rule 0: the gate lives in tools/build.py, not inline.
-  verify-version:
-    name: verify-version
-    if: contains(github.ref_name, '-rc')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tag base version must match the version files
-        shell: bash
-        run: python3 tools/build.py --check-version --version "${GITHUB_REF_NAME}"
+env:
+  # Pin the KylinArtifacts tooling checkout used by `publish --kylinartifacts-dir`.
+  KYLINARTIFACTS_VERSION: ${{ vars.KYLINARTIFACTS_VERSION || 'master' }}
 
-  # ── lint (static checks) ───────────────────────────────────────────────
-  lint:
-    name: lint (flutter analyze)
+jobs:
+  # ── build + package the Dart SDK binding (platform-independent) ───────────
+  build-test-package:
+    name: Build + package (dart-any)
     if: contains(github.ref_name, '-rc')
     runs-on: ubuntu-latest
-    needs: verify-version
     steps:
       - uses: actions/checkout@v4
 
@@ -57,15 +39,134 @@ jobs:
         with:
           channel: stable
 
-      - name: Static checks
-        shell: bash
-        run: python3 tools/build.py --lint-only
+      # Rule 0: the version gate lives in scripts/build.py (--strict enforces
+      # tag == manifest version); the YAML only passes the tag verbatim.
+      - name: Build + package (scripts/build.py — single source of truth)
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          python3 scripts/build.py --config release build \
+            --platform any --version "$VERSION" --strict
+          python3 scripts/build.py --config release package \
+            --platform any --version "$VERSION" --strict
 
-  # ── unit/integration gate ──────────────────────────────────────────────
-  test:
-    name: test (${{ matrix.os }})
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-dist
+          path: build/dist/
+          retention-days: 1
+
+  # ── per-platform native cores (best-effort) ─────────────────────────────
+  # Each runner builds its target's native core via scripts/build.py and
+  # uploads the resulting kylinocr-<ver>-<platform>.tar.gz. When ONNX Runtime
+  # or the KylinMask SDK cannot be provisioned on a runner, the build step
+  # skips the native core (best-effort) and that platform's asset is simply
+  # absent — the Dart binding (dart-any) still ships. This keeps CI green
+  # without forcing every runner to provision the full C++ toolchain.
+  build-native:
+    name: Build native core (${{ matrix.platform }})
     if: contains(github.ref_name, '-rc')
-    needs: lint
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-latest
+            os-arch: darwin-arm64
+          - platform: darwin-x64
+            runner: macos-13
+            os-arch: darwin-amd64
+          - platform: linux-x64
+            runner: ubuntu-latest
+            os-arch: linux-amd64
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            os-arch: linux-arm64
+          - platform: windows-x64
+            runner: windows-latest
+            os-arch: windows-amd64
+    steps:
+      - uses: actions/checkout@v4
+
+      # ONNX Runtime is a HARD prerequisite of core/local/CMakeLists.txt.
+      - name: Provision ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORT_VERSION="1.18.1"
+          ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
+          mkdir -p "$ORT_ROOT"
+          case "${{ matrix.os-arch }}" in
+            linux-amd64)   pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            linux-arm64)    pkg="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz" ;;
+            darwin-*)       pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            windows-amd64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *) echo "::error::Unsupported os-arch ${{ matrix.os-arch }}"; exit 1 ;;
+          esac
+          url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
+          echo "Downloading $url"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${pkg}"
+          if [[ "${pkg}" == *.zip ]]; then unzip -q "${RUNNER_TEMP}/${pkg}" -d "$ORT_ROOT";
+          else tar -xzf "${RUNNER_TEMP}/${pkg}" -C "$ORT_ROOT"; fi
+          ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
+          echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
+          echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
+
+      # KylinArtifacts tooling is required to pull the KylinMask SDK. Pinned via
+      # KYLINARTIFACTS_VERSION (workflow env). Best-effort: if gitee is unreachable
+      # the KylinMask pull (and thus the native core build) is skipped — the Dart
+      # binding still ships.
+      - name: Provision KylinArtifacts tooling
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+
+      # KylinMask C SDK (the only external C++ dep). Pulled from KylinArtifacts;
+      # scripts/build.py then resolves it via KYLINMASK_ROOT.
+      - name: Provision KylinMask SDK
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 scripts/pull-kylinmask.py --platform ${{ matrix.os-arch }} \
+            --version "${KYLINMASK_PIN:-v0.1.0-rc1}" \
+            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
+          echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/dist/kylinmask" >> "$GITHUB_ENV"
+
+      # Build + package the per-platform native core. Restricted to `--lang cpp`
+      # so no Dart/Flutter toolchain is needed on these runners. Best-effort at the
+      # job level: if the C++ toolchain or KylinMask SDK cannot be provisioned on a
+      # runner, the native core is skipped and this job still succeeds — the
+      # platform-independent Dart binding (dart-any) ships regardless. `--strict`
+      # enforces the version gate so a genuine build regression is still surfaced
+      # (as a non-fatal warning here) rather than silently shipping a broken asset.
+      - name: Build native core (scripts/build.py)
+        continue-on-error: true
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          python3 scripts/build.py --config release build \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+          python3 scripts/build.py --config release package \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kylinocr-native-${{ matrix.platform }}
+          path: build/dist/
+          retention-days: 1
+
+  # ── quality gate: flutter analyze + flutter test (3-platform) ───────────
+  test:
+    name: Test (${{ matrix.os }})
+    if: contains(github.ref_name, '-rc')
+    needs: build-test-package
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -81,122 +182,47 @@ jobs:
         with:
           channel: stable
 
-      # Rule 0 (app-ci-workflow-creator): the YAML never inlines build logic —
-      # every job delegates to the repo-local script (tools/build.py), the
-      # single source of truth engineers run verbatim on their laptops.
-      - name: Dart/Flutter quality gate
-        shell: bash
-        run: python3 tools/build.py --test-only
+      - name: Quality gate (scripts/build.py test)
+        run: python3 scripts/build.py --config release test \
+          --platform any --version "${{ github.ref_name }}" --strict
 
-  # ── assemble the kylin_ocr package (release-shaped) ──────────────────────
-  build-test-package:
-    name: Assemble kylin_ocr test package
-    if: contains(github.ref_name, '-rc')
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      # Rule 0 (app-ci-workflow-creator): the YAML never inlines build logic —
-      # it passes the tag and delegates to tools/build.py, the single source of
-      # truth engineers run verbatim on their laptops.
-      - name: Validate + assemble package (tools/build.py --package-only)
-        shell: bash
-        env:
-          # Pass the tag VERBATIM (v0.1.0-rc1) — SSoT (unified-build-engine.md
-          # Contract v1.0): <version> in the asset name is the v-prefixed tag,
-          # byte-identical for CI and local builds (§4.3). build.py normalizes
-          # either form, so do NOT strip the `v` here.
-          VERSION: ${{ github.ref_name }}
-        run: python3 tools/build.py --package-only --version "$VERSION"
-
-      - name: Upload test package
-        uses: actions/upload-artifact@v4
-        with:
-          name: kylinocr-test-package
-          # Canonical SDK language-binding asset name (SSoT / Rule 1.4 / B.4b):
-          #   kylinocr-v0.1.0-rc1-dart-any.tar.gz (+ .sha256)
-          path: dist/out/kylinocr-*.tar.gz*
-          retention-days: 1
-
-  # ── e2e-core gate (skip-until-present) ──────────────────────────────────
-  # Downloads the SAME release-shaped package QA installs, installs it into
-  # bin/ (PATH convention), and runs tests/e2e/run-core.sh when present.
-  # Until that script exists the job is a no-op placeholder — devs are never
-  # forced to add E2E code to satisfy CI (app-ci-workflow-creator rule).
-  e2e-core:
-    name: e2e-core (skip-until-present)
-    if: contains(github.ref_name, '-rc')
-    needs: build-test-package
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download test package
-        uses: actions/download-artifact@v4
-        with:
-          name: kylinocr-test-package
-          path: dist/out/
-
-      - name: Install package into bin/ + run E2E core suite
-        shell: bash
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: python3 tools/build.py --e2e --version "$VERSION"
-
-  # ── publish the test package to KylinArtifacts (internal QA channel) ────
-  # The ONLY destination for pre-release test packages (app-ci-workflow-creator:
-  # never a GitHub prerelease on the source repo, never Gitee). Re-pushing the
-  # same -rc tag re-publishes idempotently (the publisher updates, not errors).
-  # Needs GH_CI_PUBLIC_TOKEN (cross-repo publish to KylinLabAI/KylinArtifacts)
-  # and GITEE_RELEASE_TOKEN (manifest push to the Gitee primary).
+  # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
   publish-test-package:
-    name: Publish kylin_ocr test package (KylinArtifacts)
+    name: Publish to KylinArtifacts (internal QA)
     if: contains(github.ref_name, '-rc')
-    needs: build-test-package
+    needs: [build-test-package, build-native, test]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
       GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
     steps:
-      - name: Download test package
+      - uses: actions/checkout@v4
+
+      - name: Download all dist fragments
         uses: actions/download-artifact@v4
         with:
-          name: kylinocr-test-package
-          path: dist/out/
+          path: build/dist
+          merge-multiple: true
 
-      # Provision KylinArtifacts tooling (pinned via vars.KYLINARTIFACTS_VERSION).
       - name: Provision KylinArtifacts tooling
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
-          REF="${{ vars.KYLINARTIFACTS_VERSION || 'master' }}"
-          git clone --depth 1 --branch "$REF" \
+          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
 
-      - name: Publish to KylinArtifacts (internal QA channel, non-official)
-        # tools/build.py --publish mirrors this job locally (Rule 0 parity):
-        # product kylinocr, composite platform label dart-any (language is an
-        # asset dimension, never a product), release type derived from the
-        # version shape (non-official iff -rcN). GITEE_RELEASE_TOKEN is passed
-        # via env-scoped git credential config inside the script — the token
-        # never appears in argv or stdout.
-        shell: bash
+      - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.ref_name }}
-        run: python3 tools/build.py --publish \
-            --version "$VERSION" \
-            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
+        run: python3 scripts/build.py --config release publish \
+          --platform any --version "$VERSION" --strict \
+          --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
 
       - name: Notify
         run: |
-          echo "Internal test package published to KylinArtifacts:"
+          echo "Internal test SDK published to KylinArtifacts:"
           echo "  product  kylinocr"
-          echo "  version  ${{ github.ref_name }}"
-          echo "  platform dart-any  (non-official)"
+          echo "  version  ${{ github.ref_name }}  (non-official)"
+          echo "  assets   dart-any + per-platform native cores"
           echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"

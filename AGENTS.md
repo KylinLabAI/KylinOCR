@@ -84,7 +84,7 @@ Which docs to read by task type:
 
 - **core/ MUST stay standalone** — it must NOT import or depend on any wrapper framework (C ABI / prebuilt library only). This is a hard lint + AGENTS constraint.
 - **wrappers/ are thin bindings only** — channel registration + delegation to core/. Do NOT reimplement OCR logic in a wrapper.
-- **dist/ is the single distribution root** — all module build outputs redirect here (`dist/packages/`, `dist/build/`, `dist/out/`). Do not scatter build output in source dirs.
+- **build/ is the single output root** (app-release-build-script-creator contract, Engine §4): all module build outputs redirect here as `build/<platform>/<config>/{lib,include,pkg}`; the publishable artifacts are staged at `build/dist/`. `scripts/build.py` is the single build entry point (5 subcommands: `build`/`test`/`clean`/`package`/`publish`). `dist/` is only used by the standalone `scripts/package.sh` (native core build) and is gitignored. Do not scatter build output in source dirs.
 - **test/ is centralized** (core + wrappers layered) — not scattered per wrapper.
 - **docs/ is a pointer only** — do NOT add standalone `.md` files under `docs/` except `docs/references.md`. Author docs in the draft; they surface here via the `docs/engineering` / `docs/production` junctions.
 - Do **NOT** reorganize/rename/flatten this generated tree.

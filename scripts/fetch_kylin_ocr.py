@@ -68,14 +68,16 @@ def detect_platform() -> tuple[str, str]:
     return os_key, arch_key
 
 
-# canonical asset arch token; the on-disk staging dir keeps `x86_64` (Dart FFI)
-ASSET_ARCH = {"x86_64": "x64"}
+# Platform slug MUST match the Engine §3 matrix and the asset names produced by
+# scripts/build.py: darwin-arm64 / darwin-x64 / linux-x64 / linux-arm64 / windows-x64.
+OS_TO_SLUG = {"macos": "darwin", "linux": "linux", "windows": "windows"}
+ARCH_TO_SLUG = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}
 
 def native_asset_name(os_key: str, arch_key: str, version: str) -> str:
-    # Canonical: kylin_core-<version>-<os>-<arch>.tar.gz (version after product;
-    # arch token `x64`/`arm64`). Extraction still uses `arch_key` (e.g. x86_64)
-    # so the Dart FFI binding's resolveLibDir() keeps working.
-    return f"kylin_core-{version}-{os_key}-{ASSET_ARCH.get(arch_key, arch_key)}.tar.gz"
+    # Canonical: kylinocr-<version>-<platform>.tar.gz (product `kylinocr`, matching
+    # scripts/build.py; the <platform> token is the Engine slug, e.g. darwin-arm64).
+    plat = f"{OS_TO_SLUG.get(os_key, os_key)}-{ARCH_TO_SLUG.get(arch_key, arch_key)}"
+    return f"kylinocr-{version}-{plat}.tar.gz"
 
 
 # --------------------------------------------------------------------------
