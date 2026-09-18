@@ -55,6 +55,10 @@ int kylin_det_detect(KylinDet* handle,
 /// @param handle Engine handle (may be NULL — safe no-op).
 void kylin_det_destroy(KylinDet* handle);
 
+/// Returns the last error message for this module (thread-local).
+/// @return UTF-8, NUL-terminated message, or "" if no error since last reset.
+const char* kylin_det_last_error_message(void);
+
 #ifdef __cplusplus
 }
 #endif

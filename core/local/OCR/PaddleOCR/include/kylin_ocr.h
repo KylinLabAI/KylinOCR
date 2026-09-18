@@ -28,9 +28,18 @@ extern "C" {
 /// The box is 4 corner points (8 floats), ordered clockwise from top-left:
 ///   (x0,y0) = top-left, (x1,y1) = top-right,
 ///   (x2,y2) = bottom-right, (x3,y3) = bottom-left
+//
+// ABI contract (kylin-sdk-architecture.md §2.2): strings are UTF-8 + length.
+// `text` is a fixed 1024-byte field holding UTF-8 bytes; `text_len` is the
+// AUTHORITATIVE byte length (excluding any NUL). Consumers MUST read exactly
+// `text_len` bytes and MUST NOT rely on NUL termination, which is provided only
+// as a convenience. `text_len` is capped at 1023; longer single-line blocks are
+// truncated at the buffer boundary (a documented limit, not silent loss of
+// box/confidence).
 typedef struct {
     float box[8];       // 4 points: x0,y0,x1,y1,x2,y2,x3,y3
-    char  text[1024];   // recognized text (UTF-8, null-terminated)
+    int   text_len;     // UTF-8 byte length of `text` (authoritative; <= 1023)
+    char  text[1024];   // recognized text (UTF-8; NUL is a convenience, not authoritative)
     float confidence;    // recognition confidence (0.0–1.0)
 } KylinOcrResult;
 
@@ -64,6 +73,21 @@ int kylin_ocr_recognize(KylinOcr* handle,
 /// Destroy a combined OCR engine and free resources.
 /// @param handle Engine handle (may be NULL — safe no-op).
 void kylin_ocr_destroy(KylinOcr* handle);
+
+/// Rotate an RGB HWC image 180° (used when cls reports upside-down).
+///
+/// This is core compute (kylin-sdk-architecture.md: "all computation lives in
+/// core") — wrappers MUST delegate rotation here rather than reimplementing it.
+/// @param src_rgb Source RGB HWC uint8 (width * height * 3 bytes).
+/// @param width  Image width in pixels.
+/// @param height Image height in pixels.
+/// @param out_rgb Caller-allocated buffer of width * height * 3 bytes.
+void kylin_image_rotate180(const uint8_t* src_rgb, int width, int height,
+                           uint8_t* out_rgb);
+
+/// Returns the last error message for this module (thread-local).
+/// @return UTF-8, NUL-terminated message, or "" if no error since last reset.
+const char* kylin_ocr_last_error_message(void);
 
 #ifdef __cplusplus
 }

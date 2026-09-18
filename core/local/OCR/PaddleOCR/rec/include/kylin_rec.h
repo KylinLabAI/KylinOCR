@@ -45,6 +45,10 @@ int kylin_rec_recognize(KylinRec* handle,
 /// @param handle Engine handle (may be NULL — safe no-op).
 void kylin_rec_destroy(KylinRec* handle);
 
+/// Returns the last error message for this module (thread-local).
+/// @return UTF-8, NUL-terminated message, or "" if no error since last reset.
+const char* kylin_rec_last_error_message(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,6 +1,15 @@
 # core/cloud — Cloud OCR Service
 
-**Status:** Placeholder — not yet implemented.
+**Status:** Scoped decision (kylin-sdk-architecture refactor, 2026-09) — **option A**:
+cloud is a **Dart-only provider** (`wrappers/dart/.../cloud_ocr_provider.dart`).
+This `core/cloud/` directory remains a *contract placeholder* documenting the
+unified HTTP request/response shape; no C/C++ implementation is planned.
+
+Rationale: per the architecture, cloud OCR is network-I/O bound with negligible
+CPU cost, so the HTTP client can live directly in each language wrapper
+(Dart `http`, Java `OkHttp`, Swift `URLSession`) with no shared native core. The
+Dart provider is the reference implementation; other languages may add their own
+HTTP binding later (provider-agnostic against the contract below).
 
 ## Purpose
 

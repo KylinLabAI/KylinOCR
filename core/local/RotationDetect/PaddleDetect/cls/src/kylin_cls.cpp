@@ -16,7 +16,9 @@
 #include "kylin_ort_path.h"
 #include <vector>
 #include <array>
+#include <string>
 #include <memory>
+#include <new>
 
 struct KylinCls {
     Ort::Env env;
@@ -34,11 +36,24 @@ static constexpr float STD[3]  = {0.5f, 0.5f, 0.5f};
 
 extern "C" {
 
+// Thread-local last-error buffer (kylin-sdk-architecture.md §2.2).
+static thread_local std::string g_cls_error;
+
+const char* kylin_cls_last_error_message(void) {
+    return g_cls_error.c_str();
+}
+
 KylinCls* kylin_cls_create(const char* model_path) {
-    if (!model_path) return nullptr;
+    if (!model_path) {
+        g_cls_error = "kylin_cls_create: null model_path";
+        return nullptr;
+    }
 
     auto* engine = new (std::nothrow) KylinCls(ORT_LOGGING_LEVEL_WARNING);
-    if (!engine) return nullptr;
+    if (!engine) {
+        g_cls_error = "kylin_cls_create: out of memory";
+        return nullptr;
+    }
 
     Ort::SessionOptions opts;
     opts.SetIntraOpNumThreads(1);
@@ -49,6 +64,7 @@ KylinCls* kylin_cls_create(const char* model_path) {
         const auto ort_path = kylin::kylin_to_ort_path(model_path);
         engine->session = Ort::Session(engine->env, ort_path.c_str(), opts);
     } catch (...) {
+        g_cls_error = "kylin_cls_create: failed to load ONNX session";
         delete engine;
         return nullptr;
     }
@@ -58,7 +74,10 @@ KylinCls* kylin_cls_create(const char* model_path) {
 int kylin_cls_classify(KylinCls* handle,
                          const uint8_t* rgb_data,
                          int width, int height) {
-    if (!handle || !rgb_data || width <= 0 || height <= 0) return -1;
+    if (!handle || !rgb_data || width <= 0 || height <= 0) {
+        g_cls_error = "kylin_cls_classify: invalid arguments";
+        return -1;
+    }
 
     // --- Preprocess: resize → normalize → CHW tensor ---
     kylin::Image img;
@@ -93,11 +112,15 @@ int kylin_cls_classify(KylinCls* handle,
             input_names, &input, 1,
             output_names, 1);
     } catch (...) {
+        g_cls_error = "kylin_cls_classify: session run failed";
         return -1;
     }
 
     // --- Postprocess: argmax over [1, 2] output ---
-    if (outputs.empty()) return -1;
+    if (outputs.empty()) {
+        g_cls_error = "kylin_cls_classify: empty output";
+        return -1;
+    }
 
     auto& out_tensor = outputs[0];
     auto type_shape = out_tensor.GetTensorTypeAndShapeInfo();
@@ -107,7 +130,10 @@ int kylin_cls_classify(KylinCls* handle,
     float* out_data = out_tensor.GetTensorMutableData<float>();
     int num_classes = static_cast<int>(out_shape.back());
 
-    if (num_classes < 2) return -1;
+    if (num_classes < 2) {
+        g_cls_error = "kylin_cls_classify: unexpected output shape";
+        return -1;
+    }
 
     // argmax: 0 = 0° (upright), 1 = 180° (upside-down)
     return (out_data[0] >= out_data[1]) ? 0 : 1;

@@ -26,9 +26,12 @@
 #include <onnxruntime_cxx_api.h>
 #include <vector>
 #include <queue>
+#include <array>
 #include <cmath>
 #include <algorithm>
 #include <memory>
+#include <string>
+#include <new>
 
 struct KylinDet {
     Ort::Env env;
@@ -51,11 +54,24 @@ static constexpr float STD[3]  = {0.229f, 0.224f, 0.225f};
 
 extern "C" {
 
+// Thread-local last-error buffer (kylin-sdk-architecture.md §2.2).
+static thread_local std::string g_det_error;
+
+const char* kylin_det_last_error_message(void) {
+    return g_det_error.c_str();
+}
+
 KylinDet* kylin_det_create(const char* model_path) {
-    if (!model_path) return nullptr;
+    if (!model_path) {
+        g_det_error = "kylin_det_create: null model_path";
+        return nullptr;
+    }
 
     auto* engine = new (std::nothrow) KylinDet(ORT_LOGGING_LEVEL_WARNING);
-    if (!engine) return nullptr;
+    if (!engine) {
+        g_det_error = "kylin_det_create: out of memory";
+        return nullptr;
+    }
 
     Ort::SessionOptions opts;
     opts.SetIntraOpNumThreads(1);
@@ -66,6 +82,7 @@ KylinDet* kylin_det_create(const char* model_path) {
         const auto ort_path = kylin::kylin_to_ort_path(model_path);
         engine->session = Ort::Session(engine->env, ort_path.c_str(), opts);
     } catch (...) {
+        g_det_error = "kylin_det_create: failed to load ONNX session";
         delete engine;
         return nullptr;
     }
@@ -136,6 +153,7 @@ int kylin_det_detect(KylinDet* handle,
                        KylinTextBox* out_boxes, int max_boxes,
                        int* out_count) {
     if (!handle || !rgb_data || !out_boxes || !out_count || width <= 0 || height <= 0) {
+        g_det_error = "kylin_det_detect: invalid arguments";
         if (out_count) *out_count = 0;
         return -1;
     }
@@ -183,9 +201,13 @@ int kylin_det_detect(KylinDet* handle,
             input_names, &input, 1,
             output_names, 1);
     } catch (...) {
+        g_det_error = "kylin_det_detect: session run failed";
         return -1;
     }
-    if (outputs.empty()) return -1;
+    if (outputs.empty()) {
+        g_det_error = "kylin_det_detect: empty output";
+        return -1;
+    }
 
     // --- Get output shape [1, 1, H_out, W_out] ---
     auto& out_tensor = outputs[0];
@@ -201,9 +223,13 @@ int kylin_det_detect(KylinDet* handle,
         out_h = static_cast<int>(out_shape[1]);
         out_w = static_cast<int>(out_shape[2]);
     } else {
+        g_det_error = "kylin_det_detect: unexpected output shape";
         return -1;
     }
-    if (out_h <= 0 || out_w <= 0) return -1;
+    if (out_h <= 0 || out_w <= 0) {
+        g_det_error = "kylin_det_detect: non-positive output size";
+        return -1;
+    }
 
     const float* seg_data = out_tensor.GetTensorData<float>();
 

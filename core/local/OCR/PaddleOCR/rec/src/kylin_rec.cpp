@@ -21,9 +21,12 @@
 #include <vector>
 #include <string>
 #include <fstream>
+#include <array>
+#include <cstring>
 #include <cmath>
 #include <algorithm>
 #include <memory>
+#include <new>
 
 struct KylinRec {
     Ort::Env env;
@@ -89,14 +92,28 @@ static void softmax_argmax(const float* row, int num_classes,
 
 extern "C" {
 
+// Thread-local last-error buffer (kylin-sdk-architecture.md §2.2).
+static thread_local std::string g_rec_error;
+
+const char* kylin_rec_last_error_message(void) {
+    return g_rec_error.c_str();
+}
+
 KylinRec* kylin_rec_create(const char* model_path, const char* dict_path) {
-    if (!model_path || !dict_path) return nullptr;
+    if (!model_path || !dict_path) {
+        g_rec_error = "kylin_rec_create: null model_path or dict_path";
+        return nullptr;
+    }
 
     auto* engine = new (std::nothrow) KylinRec(ORT_LOGGING_LEVEL_WARNING);
-    if (!engine) return nullptr;
+    if (!engine) {
+        g_rec_error = "kylin_rec_create: out of memory";
+        return nullptr;
+    }
 
     // Load dictionary
     if (!load_dict(dict_path, engine->dict)) {
+        g_rec_error = "kylin_rec_create: failed to load dictionary";
         delete engine;
         return nullptr;
     }
@@ -110,6 +127,7 @@ KylinRec* kylin_rec_create(const char* model_path, const char* dict_path) {
         const auto ort_path = kylin::kylin_to_ort_path(model_path);
         engine->session = Ort::Session(engine->env, ort_path.c_str(), opts);
     } catch (...) {
+        g_rec_error = "kylin_rec_create: failed to load ONNX session or dict";
         delete engine;
         return nullptr;
     }
@@ -121,8 +139,14 @@ int kylin_rec_recognize(KylinRec* handle,
                           int width, int height,
                           char* out_text, int out_text_size,
                           float* out_confidence) {
-    if (!handle || !rgb_data || !out_text || out_text_size <= 0) return -1;
-    if (width <= 0 || height <= 0) return -1;
+    if (!handle || !rgb_data || !out_text || out_text_size <= 0) {
+        g_rec_error = "kylin_rec_recognize: invalid arguments";
+        return -1;
+    }
+    if (width <= 0 || height <= 0) {
+        g_rec_error = "kylin_rec_recognize: invalid image dimensions";
+        return -1;
+    }
 
     out_text[0] = '\0';
 
@@ -163,10 +187,14 @@ int kylin_rec_recognize(KylinRec* handle,
             input_names, &input, 1,
             output_names, 1);
     } catch (...) {
+        g_rec_error = "kylin_rec_recognize: session run failed";
         return -1;
     }
 
-    if (outputs.empty()) return -1;
+    if (outputs.empty()) {
+        g_rec_error = "kylin_rec_recognize: empty output";
+        return -1;
+    }
 
     // --- Get output shape [1, seq_len, num_classes] ---
     auto& out_tensor = outputs[0];
@@ -183,10 +211,14 @@ int kylin_rec_recognize(KylinRec* handle,
         seq_len = static_cast<int>(out_shape[0]);
         num_classes = static_cast<int>(out_shape[1]);
     } else {
+        g_rec_error = "kylin_rec_recognize: unexpected output shape";
         return -1;
     }
 
-    if (seq_len <= 0 || num_classes <= 0) return -1;
+    if (seq_len <= 0 || num_classes <= 0) {
+        g_rec_error = "kylin_rec_recognize: non-positive seq_len/num_classes";
+        return -1;
+    }
 
     float* out_data = out_tensor.GetTensorMutableData<float>();
 

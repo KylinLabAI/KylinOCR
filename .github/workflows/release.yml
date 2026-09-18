@@ -38,7 +38,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/build.py --config release build \
-            --platform any --version "$VERSION" --strict
+            --lang cpp dart --platform any --version "$VERSION" --strict
           python3 scripts/build.py --config release package \
             --platform any --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
@@ -145,8 +145,8 @@ jobs:
         with:
           channel: stable
       - name: Quality gate (scripts/build.py test)
-        run: python3 scripts/build.py --config release test \
-          --platform any --version "${{ github.ref_name }}" --strict
+        run:           python3 scripts/build.py --config release test \
+          --lang cpp dart --platform any --version "${{ github.ref_name }}" --strict
 
   publish-release:
     name: Publish to KylinArtifacts (official)

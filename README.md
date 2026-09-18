@@ -17,8 +17,9 @@ integrate the binary/core artifact.
   `kylin_ocr` det+rec pipeline.
 - **Offline by default** — ONNX Runtime inference with no network dependency;
   models are ~9 MB total and downloaded separately.
-- **Thin wrappers only** — Dart/Java/Swift/ObjC wrappers just register a
-  channel and delegate to the core; no OCR logic is reimplemented.
+- **Thin wrappers only** — Dart/Java/Swift Wrappers just register a channel
+  and delegate to the core; no OCR logic is reimplemented. (ObjC was removed in
+  favor of Swift; see `wrappers/README.md`.)
 - **Centrally distributed** — package artifacts land in `dist/packages/`
   (lib + include), build outputs in `dist/build/`.
 

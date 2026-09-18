@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -7,30 +8,35 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
 /// Memory layout of the C `KylinOcrResult` struct (from `core/local/.../kylin_ocr.h`):
-///
-/// ```c
-/// typedef struct {
-///   float box[8];       // 4 corner points, clockwise from top-left
-///   char  text[1024];   // recognized UTF-8 text (null-terminated)
-///   float confidence;   // 0.0 – 1.0
-/// } KylinOcrResult;
-/// ```
-///
-/// `float` is 4-byte aligned, `char` is 1-byte, so the struct has **no
-/// internal padding**. We read fields by fixed byte offsets rather than
-/// relying on a generated `@Packed()` struct to avoid padding surprises.
+//
+// ```c
+// typedef struct {
+//   float box[8];       // 4 corner points, clockwise from top-left
+//   int   text_len;     // UTF-8 byte length of `text` (authoritative)
+//   char  text[1024];   // recognized UTF-8 text
+//   float confidence;   // 0.0 – 1.0
+// } KylinOcrResult;
+// ```
+//
+// `float`/`int` are 4-byte aligned; the struct has **no internal padding**.
+// We read fields by fixed byte offsets rather than relying on a generated
+// `@Packed()` struct to avoid padding surprises. `text` is read via the
+// authoritative `text_len` (UTF-8 bytes), not NUL termination.
 class KylinOcrResult {
   /// box: 8 floats × 4 bytes = 32 bytes, starting at offset 0.
   static const int boxOffset = 0;
   static const int boxBytes = 32;
 
-  /// text: 1024 bytes, starting at offset 32.
-  static const int textOffset = 32;
+  /// text_len: 1 int = 4 bytes, starting at offset 32.
+  static const int textLenOffset = 32;
+
+  /// text: 1024 bytes, starting at offset 36.
+  static const int textOffset = 36;
   static const int textBytes = 1024;
 
-  /// confidence: 1 float = 4 bytes, starting at offset 1056.
-  static const int confidenceOffset = 1056;
-  static const int structBytes = 1060;
+  /// confidence: 1 float = 4 bytes, starting at offset 1060.
+  static const int confidenceOffset = 1060;
+  static const int structBytes = 1064;
 
   final Float32List box;
   final String text;
@@ -38,16 +44,20 @@ class KylinOcrResult {
 
   KylinOcrResult(this.box, this.text, this.confidence);
 
-  /// Marshals one `KylinOcrResult` out of a raw native buffer.
+  /// Marshals one `KylinOcrResult` out of a raw native buffer. The text is
+  /// decoded from exactly `text_len` UTF-8 bytes (authoritative), so embedded
+  /// NULs or absence of NUL are handled correctly.
   factory KylinOcrResult.fromPointer(Pointer<Uint8> ptr) {
-    final box = (ptr + boxOffset)
-        .cast<Float>()
-        .asTypedList(8);
-    final textPtr = (ptr + textOffset).cast<Utf8>();
-    final text = textPtr.toDartString();
-    final confidence = (ptr + confidenceOffset)
-        .cast<Float>()
-        .value;
+    final box = (ptr + boxOffset).cast<Float>().asTypedList(8);
+    final textLen = (ptr + textLenOffset).cast<Int32>().value;
+    // Defensive clamp: trust the contract (text_len <= 1023) but never read
+    // past the 1024-byte text buffer into the neighbouring struct.
+    final len = textLen > 0 ? (textLen < textBytes ? textLen : textBytes) : 0;
+    final textData = len > 0
+        ? (ptr + textOffset).cast<Uint8>().asTypedList(len)
+        : const <int>[];
+    final text = textData.isEmpty ? '' : utf8.decode(textData);
+    final confidence = (ptr + confidenceOffset).cast<Float>().value;
     return KylinOcrResult(
       Float32List.fromList(box),
       text,
@@ -89,6 +99,22 @@ typedef _KylinOcrRecognize = int Function(
 
 typedef _KylinOcrDestroyNative = Void Function(Pointer<Void> handle);
 typedef _KylinOcrDestroy = void Function(Pointer<Void> handle);
+
+typedef _KylinImageRotate180Native = Void Function(
+  Pointer<Uint8> src,
+  Int32 width,
+  Int32 height,
+  Pointer<Uint8> out,
+);
+typedef _KylinImageRotate180 = void Function(
+  Pointer<Uint8> src,
+  int width,
+  int height,
+  Pointer<Uint8> out,
+);
+
+typedef _KylinOcrLastErrorNative = Pointer<Utf8> Function();
+typedef _KylinOcrLastError = Pointer<Utf8> Function();
 
 typedef _KylinClsCreateNative = Pointer<Void> Function(Pointer<Utf8> modelPath);
 typedef _KylinClsCreate = Pointer<Void> Function(Pointer<Utf8> modelPath);
@@ -155,6 +181,8 @@ class KylinOcrBindings {
   late final _KylinOcrCreate _create;
   late final _KylinOcrRecognize _recognize;
   late final _KylinOcrDestroy _destroy;
+  late final _KylinImageRotate180 _rotate180;
+  late final _KylinOcrLastError _ocrLastError;
 
   _KylinClsCreate? _clsCreate;
   _KylinClsClassify? _clsClassify;
@@ -178,6 +206,10 @@ class KylinOcrBindings {
     _destroy = _ocrLib.lookupFunction<_KylinOcrDestroyNative, _KylinOcrDestroy>(
       'kylin_ocr_destroy',
     );
+    _rotate180 = _ocrLib.lookupFunction<_KylinImageRotate180Native,
+        _KylinImageRotate180>('kylin_image_rotate180');
+    _ocrLastError = _ocrLib.lookupFunction<_KylinOcrLastErrorNative,
+        _KylinOcrLastError>('kylin_ocr_last_error_message');
 
     if (enableCls) {
       try {
@@ -314,6 +346,25 @@ class KylinOcrBindings {
   }
 
   void destroyOcr(Pointer<Void> handle) => _destroy(handle);
+
+  /// Rotates an RGB HWC image 180° using the **native core** (keeps all
+  /// pixel computation in core per kylin-sdk-architecture.md). Returns a new
+  /// buffer of [rgb.length] bytes.
+  Uint8List rotate180(Uint8List rgb, int width, int height) {
+    final src = calloc<Uint8>(rgb.length);
+    src.asTypedList(rgb.length).setAll(0, rgb);
+    final out = calloc<Uint8>(rgb.length);
+    try {
+      _rotate180(src, width, height, out);
+      return Uint8List.fromList(out.asTypedList(rgb.length));
+    } finally {
+      calloc.free(src);
+      calloc.free(out);
+    }
+  }
+
+  /// Last error message from the native ocr module (thread-local).
+  String lastError() => _ocrLastError().toDartString();
 
   /// Creates the cls (rotation) engine, or `null` if cls is unavailable.
   Pointer<Void>? createCls(String clsModel) {

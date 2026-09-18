@@ -152,7 +152,9 @@ class LocalAiOcrProvider implements OcrProvider {
     }
     final b = _bindings!;
 
-    // Optional rotation: cls before pipeline (matches native bridges).
+    // Optional rotation: cls before pipeline (matches native bridges). The
+    // 180° pixel rotation is performed by the **native core**
+    // (kylin_image_rotate180) — wrappers must not reimplement compute.
     Uint8List working = rgb;
     Pointer<Void>? clsHandle;
     if (b.clsAvailable && File(_clsModel).existsSync()) {
@@ -161,7 +163,7 @@ class LocalAiOcrProvider implements OcrProvider {
         try {
           final dir = b.classify(clsHandle, working, width, height);
           if (dir == 1) {
-            working = _rotate180(working, width, height);
+            working = b.rotate180(working, width, height);
           }
           // dir == 0 (upright) or -1 (error) → no rotation.
         } finally {
@@ -213,22 +215,6 @@ class LocalAiOcrProvider implements OcrProvider {
     } finally {
       b.destroyOcr(handle);
     }
-  }
-
-  /// Rotates an RGB HWC buffer 180° (used when cls reports upside-down).
-  Uint8List _rotate180(Uint8List src, int w, int h) {
-    final dst = Uint8List(src.length);
-    const c = 3;
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final si = (y * w + x) * c;
-        final di = ((h - 1 - y) * w + (w - 1 - x)) * c;
-        dst[di] = src[si];
-        dst[di + 1] = src[si + 1];
-        dst[di + 2] = src[si + 2];
-      }
-    }
-    return dst;
   }
 
   /// Convert a native [KylinOcrResult] to the universal [OcrTextBlock].

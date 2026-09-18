@@ -16,9 +16,11 @@
 
 #include <memory>
 #include <vector>
+#include <string>
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <new>
 
 struct KylinOcr {
     KylinDet* det = nullptr;
@@ -26,6 +28,14 @@ struct KylinOcr {
 };
 
 extern "C" {
+
+// Thread-local last-error buffer (kylin-sdk-architecture.md §2.2: detailed
+// error info is retrieved via a separate last_error_message() interface).
+static thread_local std::string g_ocr_error;
+
+const char* kylin_ocr_last_error_message(void) {
+    return g_ocr_error.c_str();
+}
 
 KylinOcr* kylin_ocr_create(const char* det_model_path,
                                 const char* rec_model_path,
@@ -36,10 +46,16 @@ KylinOcr* kylin_ocr_create(const char* det_model_path,
         {"det_model_path", det_model_path ? det_model_path : ""},
         {"rec_model_path", rec_model_path ? rec_model_path : ""},
     });
-    if (!det_model_path || !rec_model_path || !dict_path) return nullptr;
+    if (!det_model_path || !rec_model_path || !dict_path) {
+        g_ocr_error = "kylin_ocr_create: null model/ dict path";
+        return nullptr;
+    }
 
     auto* engine = new (std::nothrow) KylinOcr();
-    if (!engine) return nullptr;
+    if (!engine) {
+        g_ocr_error = "kylin_ocr_create: out of memory";
+        return nullptr;
+    }
 
     engine->det = kylin_det_create(det_model_path);
     if (!engine->det) {
@@ -64,6 +80,7 @@ int kylin_ocr_recognize(KylinOcr* handle,
                           int* out_count) {
     if (!handle || !rgb_data || !out_results || !out_count ||
         width <= 0 || height <= 0 || max_results <= 0) {
+        g_ocr_error = "kylin_ocr_recognize: invalid arguments";
         if (out_count) *out_count = 0;
         return -1;
     }
@@ -77,6 +94,7 @@ int kylin_ocr_recognize(KylinOcr* handle,
 
     if (kylin_det_detect(handle->det, rgb_data, width, height,
                            boxes.data(), max_boxes, &box_count) != 0) {
+        g_ocr_error = "kylin_ocr_recognize: det failed";
         return -1;
     }
 
@@ -126,9 +144,12 @@ int kylin_ocr_recognize(KylinOcr* handle,
         result.box[4] = box.x[2]; result.box[5] = box.y[2];
         result.box[6] = box.x[3]; result.box[7] = box.y[3];
 
-        // Copy text
-        std::strncpy(result.text, text_buf, sizeof(result.text) - 1);
-        result.text[sizeof(result.text) - 1] = '\0';
+        // Copy text (UTF-8 + length; length is authoritative, NUL is a courtesy)
+        const int n = std::min(static_cast<int>(std::strlen(text_buf)),
+                               static_cast<int>(sizeof(result.text)) - 1);
+        std::memcpy(result.text, text_buf, static_cast<size_t>(n));
+        result.text[n] = '\0';
+        result.text_len = n;
 
         result.confidence = rec_confidence;
 
@@ -144,6 +165,20 @@ void kylin_ocr_destroy(KylinOcr* handle) {
     if (handle->det) kylin_det_destroy(handle->det);
     if (handle->rec) kylin_rec_destroy(handle->rec);
     delete handle;
+}
+
+void kylin_image_rotate180(const uint8_t* src_rgb, int width, int height,
+                           uint8_t* out_rgb) {
+    if (!src_rgb || !out_rgb || width <= 0 || height <= 0) return;
+    kylin::Image img;
+    img.width = width;
+    img.height = height;
+    img.channels = 3;
+    img.data.assign(src_rgb, src_rgb + static_cast<size_t>(width) * height * 3);
+    kylin::Image dst = kylin::rotate_180(img);
+    if (dst.data.size() == static_cast<size_t>(width) * height * 3) {
+        std::memcpy(out_rgb, dst.data.data(), dst.data.size());
+    }
 }
 
 }  // extern "C"

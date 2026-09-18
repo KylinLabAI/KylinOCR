@@ -1,4 +1,42 @@
 # wrappers/
 
-Thin per-language packages. Each wrapper only registers a channel and
-delegates to core/ (no OCR logic reimplementation).
+Thin per-language packages. Each wrapper only marshals native types and bridges
+lifecycle — it contains **no OCR logic** (kylin-sdk-architecture.md "zero business
+logic" iron rule). All computation lives in `core/local` (C ABI).
+
+## Bindings
+
+| Language | Path | Status | Notes |
+|----------|------|--------|-------|
+| Dart | `dart/` | ✅ real | FFI over `libkylin_ocr`/`libkylin_cls`. Also hosts the `OcrEngine` facade (see below). |
+| Swift | `swift/` | ✅ real | SwiftPM package; `dlopen` FFI over the staged native lib. |
+| Java | `java/` | ✅ real | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. |
+| objc | `objc/` | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. |
+
+The remaining SSoT languages (rust, python, go, node, js-lite, kotlin) are not
+yet authored; `kotlin` is covered by the Java (JVM) binding. When added, register
+them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` + `EXTRA_VERSION_MANIFESTS`
+and add a `run_step` branch — never inline build commands into CI YAML.
+
+## The `OcrEngine` facade (Dart) is intentional
+
+The Dart wrapper adds a higher-level `OcrEngine` with a `System` / `LocalAi` /
+`Cloud` provider chain. This is a **deliberate** engine-SDK layer *above* the thin
+bindings and is permitted by the architecture (it does not reimplement OCR math):
+- `LocalAiOcrProvider` is a pure thin FFI binding (delegates all compute to core).
+- `SystemOcrProvider` delegates to OS engines (Vision / ML Kit / WinRT / Core
+  Vision) via platform channels.
+- `CloudOcrProvider` performs network I/O only (HTTPS), no CPU-bound OCR.
+
+The one piece of image processing that *used* to live in the wrapper —
+180° rotation after cls — has been **moved into the core** (`kylin_image_rotate180`
+in `core/local/OCR/PaddleOCR/.../kylin_ocr.h`). Wrappers must call it instead of
+reimplementing rotation.
+
+## Native cores are built per-consumer
+
+iOS / Android / OHOS native cores are compiled by each consumer's own toolchain
+(Xcode/SPM, Gradle, ohpm/hvigor) from the shared `core/local` source. They are
+**not** produced centrally by `scripts/build.py` (see `core/local/README.md`,
+P0-3). Only desktop/mobile-host cores (darwin/linux/windows) are published as
+central artifacts.

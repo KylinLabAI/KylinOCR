@@ -230,3 +230,26 @@ The folder structure is designed to accommodate additional AI models:
 - Self-trained models for specific medical document types → drop into the
   appropriate framework subdirectory and expose via a C API following the
   same pattern.
+
+## SDK architecture compliance (kylin-sdk-architecture refactor, 2026-09)
+
+These changes align the C ABI with `kylin-sdk-architecture.md`:
+
+- **C ABI string contract (§2.2).** `KylinOcrResult` gained `int text_len`
+  (authoritative UTF-8 byte length). Consumers MUST read exactly `text_len`
+  bytes and MUST NOT rely on NUL termination. This is a **breaking** change
+  (struct layout shifted) → product version bumped to **v1.0.0**. The fixed
+  1024-byte `text` field caps single-line block length at 1023 bytes (documented
+  limit, not silent data loss of box/confidence).
+- **Error detail (§2.2).** Every module now exposes `kylin_*_last_error_message()`
+  (thread-local) so wrappers can surface detailed error text beyond the `int`
+  return code.
+- **All compute in core.** `kylin_image_rotate180()` was added so wrappers
+  delegate 180° rotation to the native core instead of reimplementing it. The
+  Dart wrapper's `_rotate180` was removed in favor of this call.
+- **Platform publish scope (§3 / P0-3).** iOS / Android / OHOS native cores are
+  built **per-consumer** by their own toolchains (SPM / Gradle / ohpm) from this
+  shared source. `scripts/build.py` deliberately skips central native builds for
+  `ios-*`, `android-*`, `ohos-*` slugs so it never publishes a mislabeled host
+  library. This is a scoped, documented exception to the "publish only artifacts"
+  rule; only darwin/linux/windows cores are published centrally.

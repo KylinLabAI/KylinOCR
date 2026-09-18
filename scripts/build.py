@@ -39,8 +39,11 @@ DIST_ROOT = BUILD_ROOT / "dist"
 KYLINARTIFACTS_REPO = "https://gitee.com/KylinLab/KylinArtifacts.git"
 KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").strip() or "master"
 
-# ScriptContract §3.1: full set of --lang values
-LANGS = ("cpp", "dart", )
+# ScriptContract §3.1: full set of --lang values. cpp is the core (provider);
+# dart/swift/java are the thin language bindings. java covers the SSoT matrix's
+# "kotlin/java" slot (Kotlin consumes the same JVM module). objc is intentionally
+# NOT listed — the SSoT 9-language set uses Swift for Apple platforms, not ObjC.
+LANGS = ("cpp", "dart", "swift", "java", )
 
 # ScriptContract §3.1: multi-language build order. When one language's output feeds
 # another (a Rust core consumed by a Node binding, a C++ core wrapped for ArkTS, ...),
@@ -116,7 +119,10 @@ MANIFEST_VERSION_FILES = (
 # and version resolution dies with "must be resolvable from the repo package
 # manifest" even though the repo DOES own a manifest (ScriptContract §3.3), which
 # forces every caller to pass --version by hand and drifts local from CI.
-EXTRA_VERSION_MANIFESTS = ("wrappers/dart/pubspec.yaml",)
+EXTRA_VERSION_MANIFESTS = (
+    "wrappers/dart/pubspec.yaml",
+    "wrappers/java/pom.xml",
+)
 
 # Per-manifest extraction patterns, tried in order (the first match wins).
 # The 4th pattern is REQUIRED: `pubspec.yaml` (Dart/Flutter) writes `version:` as
@@ -170,6 +176,7 @@ LANG_TOOL_PROBES = {
     "python": ("python3", "python"),
     "go": ("go",),
     "swift": ("swift",),
+    "java": ("java", "mvn", "gradle", "gradlew"),
     "dart": ("dart", "flutter"),
     "node": ("node", "npm"),
     "js-lite": ("node", "npm"),
@@ -638,6 +645,17 @@ def run_step(lang, phase, root, platform_slug, config, version=""):
             return
         if phase != "build":
             return
+        # P0-3 (kylin-sdk-architecture refactor): iOS / Android / OHOS native
+        # cores are built PER-CONSUMER by their own toolchains (Xcode/SPM for
+        # iOS, Gradle for Android, ohpm/hvigor for OHOS) from the shared core
+        # source — they are NOT produced centrally here. This is a scoped,
+        # documented exception to the "publish only artifacts" rule. Skip the
+        # central native build for these slugs so we never publish a mislabeled
+        # host library under an ios/android/ohos name.
+        if platform_slug.startswith(("ios-", "android-", "ohos-")):
+            log("  cpp: %s native core is built per-consumer (SPM/Gradle/ohpm); "
+                "skipping central build" % platform_slug)
+            return
         # Best-effort native core: build it only when the external C++ deps
         # (KylinMask SDK + ONNX Runtime) are present. When they are not (e.g. a CI
         # runner that only needs to publish the source Dart package, or a fresh
@@ -710,6 +728,23 @@ def run_step(lang, phase, root, platform_slug, config, version=""):
             run(["flutter", "analyze"], cwd=pkg)
             run(["flutter", "test"], cwd=pkg)
             return
+        return
+    if lang == "swift":
+        # Thin SwiftPM package (dlopen FFI over the staged native lib). Built
+        # best-effort: only when the `swift` toolchain is present (select_langs
+        # already filtered it out otherwise).
+        if phase != "build":
+            return
+        pkg = REPO_ROOT / "wrappers" / "swift"
+        run(["swift", "build", "--configuration", config], cwd=pkg)
+        return
+    if lang == "java":
+        # Thin JVM binding (Panama FFI). Built best-effort via Maven when the
+        # JDK/`mvn` toolchain is present.
+        if phase != "build":
+            return
+        pkg = REPO_ROOT / "wrappers" / "java"
+        run(["mvn", "-q", "package", "-DskipTests"], cwd=pkg)
         return
     fail("run_step(): unsupported lang/phase: %r/%r" % (lang, phase))
 
