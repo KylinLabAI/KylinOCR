@@ -24,6 +24,10 @@ build/
 # E2E install target (tools/build.py --e2e, mirrors ci.yml e2e-core)
 /bin/
 
+# Java wrapper (Maven/Gradle build output, not source)
+wrappers/java/target/
+wrappers/java/build/
+
 # CMake / native build cache & artifacts
 .cxx/
 CMakeFiles/
