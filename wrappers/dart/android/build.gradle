@@ -20,7 +20,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:7.3.0'
+        classpath 'com.android.tools.build:gradle:8.9.1'
     }
 }
 
@@ -37,7 +37,9 @@ apply plugin: 'com.android.library'
 
 android {
     namespace 'tech.kylinlab.kylin.ocr'
-    compileSdk 34
+    compileSdk 35
+    // Unified NDK baseline across all KylinLab Android projects.
+    ndkVersion "28.2.13676358"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
