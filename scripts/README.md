@@ -9,11 +9,11 @@ Recommended path: `scripts/build.py`.
 
 | Call | Purpose | Network |
 |------|---------|:---:|
-| `build build --platform <p> --version <v> [--lang …] [--strict]` | build; artifacts land in `build/<p>/<c>/` | No |
-| `build test [--lang …] [--strict]` | per-language smoke + cross-language conformance | No |
-| `build clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
-| `build package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
-| `build publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
+| `python3 scripts/build.py build --platform <p> --version <v> [--lang …] [--strict]` | build; artifacts land in `build/<p>/<c>/` | No |
+| `python3 scripts/build.py test [--lang …] [--strict]` | per-language smoke + cross-language conformance | No |
+| `python3 scripts/build.py clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
+| `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
+| `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
 
 ## Parameters (ScriptContract §3)
 
@@ -92,10 +92,9 @@ KylinArtifacts CLI is resolved from env `KYLINARTIFACTS_DIR`, else `$KYLIN_OPC_D
 
 ```
 build/
-├─ .cache/<tool>/                      # dependency cache: the only directory that should be cached by default
-├─ 3rd/<platform>/<config>/            # third-party dependency materialization prefix
-├─ host/<config>/{obj,bin}             # build-machine tools (used during cross-compilation)
-├─ <platform>/<config>/{gen,obj,lib,bin,stage,test,pkg}
+├─ .cache/                             # dependency + KylinArtifacts tooling cache: the ONLY directory CI caches (§6.3)
+├─ <platform>/<config>/                # per-target working tree
+│   └─ {gen,obj,lib,bin,stage,test,pkg}
 └─ dist/                               # delivery staging root: output of package, input of publish
 ```
 
@@ -119,14 +118,40 @@ The workflow YAML only does thin orchestration: triggers, matrix→script-parame
 Every build/test step is a single line `build <cmd>` and **must carry `--strict`**; the full YAML text
 should yield **0 hits** when searching for `g++` / `npm run` / `cargo build` / `gradle` / `swift build`.
 
-## To fill in
+## KylinOCR implementation notes (this repo)
 
-`build.py`'s `run_step()` is a placeholder: fill in the per-language standard tool calls (thin wrapper, zero business
-logic), and ensure output is redirected to the three-way subdirectory structure under `build/<p>/<c>/`.
-Its signature is `run_step(lang, phase, root, platform_slug, config, version)` — the `version`
-argument is the SAME v-prefixed version `package` / `publish` use, so a version-stamped artifact is
-named identically by all three subcommands (Engine §4.3).
+`run_step()` is **implemented** — `build.py` is the finished, contract-conformant script (it is not a
+bare scaffold). The KylinOCR-specific behaviour:
 
-`build` / `test` / `clean` / `package` / `publish` themselves are fully implemented by the scaffold —
-`package` keeps compound extensions intact (`.tar.gz` never collapses to `.gz`) and `publish` already
-drives the KylinArtifacts CLI.
+- **`cpp` (native core).** Built via CMake + **Ninja** from `core/local/CMakeLists.txt`. Requires two
+  external deps that are **not** in this repo — **ONNX Runtime** (via `ONNXRUNTIME_INCLUDE_DIR` /
+  `ONNXRUNTIME_LIBDIR`) and the **KylinMask SDK** (via `KYLINMASK_ROOT`, or a sibling
+  `../KylinMask/KylinMask/dist/packages` checkout). The step is **best-effort**: when either is absent
+  it logs a skip and the Dart package is still assembled (source-only, native libs fetched separately by
+  consumers). On a provisioned machine it produces `kylinocr-<version>-<platform>.tar.gz` (lib + include)
+  into `pkg/`. iOS / Android / OHOS native cores are **not** built centrally (per-consumer SPM / Gradle /
+  ohpm) — the `cpp` step skips those slugs so it never publishes a mislabeled host library.
+- **`dart`.** Assembles a self-contained `kylin_ocr` package
+  (`build/<p>/<c>/pkg/kylinocr-<version>-dart-any.tar.gz`) from `wrappers/dart/` + the ONNX models under
+  `core/local/models/`, validated with `flutter pub get` + `dart pub publish --dry-run`.
+- **`swift` / `java`.** Built best-effort via `swift build` / `mvn package` when their toolchains are present.
+
+**Version source of truth.** The repo-root [`VERSION`](../VERSION) file (`0.1.0` → `v0.1.0`). The wrapper
+manifests (`wrappers/dart/pubspec.yaml` is `1.0.0`, `wrappers/java/pom.xml`) carry their **own**
+independent versions and are intentionally **excluded** from the probe set, so the `--strict`
+`tag == manifest` gate only compares against `VERSION` (ScriptContract §3.3).
+
+**Distribution (Engine §11 / B.4b — SDK binary path).** Every asset is published to **KylinArtifacts**
+(`product: kylinocr`) by `publish`; the official release is also mirrored to the external **`KylinOCR-SDK`**
+Gitee repo. Per-platform native tarballs + the consolidated `-any` language packages.
+
+## CI wiring (this repo)
+
+- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml`. `ci.yml` reacts to `v*-rc*` (internal
+  QA channel → KylinArtifacts); `release.yml` reacts to `v*` excluding `!v*-rc*` (official → KylinArtifacts
+  + `KylinOCR-SDK` Gitee mirror, Docker job omitted — no Dockerfile); `cleanup.yml` is scheduled.
+- **Woodpecker** — `.woodpecker/{ci,release}.yaml` on the KylinLab self-hosted fleet
+  (`labels: { platform: <os>/<arch> }`; the macOS agent is `darwin/amd64`, **not** `darwin/arm64`).
+  Cross-agent artifacts hand off over the LAN Samba bridge.
+
+Both backends call **only** `scripts/build.py` — no inlined build commands.

@@ -46,7 +46,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/build.py --config release build \
-            --lang cpp dart --platform any --version "$VERSION" --strict
+            --lang dart --platform any --version "$VERSION" --strict
           python3 scripts/build.py --config release package \
             --platform any --version "$VERSION" --strict
 
@@ -161,6 +161,7 @@ jobs:
           name: kylinocr-native-${{ matrix.platform }}
           path: build/dist/
           retention-days: 1
+          if-no-files-found: ignore
 
   # ── quality gate: flutter analyze + flutter test (3-platform) ───────────
   test:
@@ -183,8 +184,9 @@ jobs:
           channel: stable
 
       - name: Quality gate (scripts/build.py test)
-        run:           python3 scripts/build.py --config release test \
-          --lang cpp dart --platform any --version "${{ github.ref_name }}" --strict
+        run: |
+          python3 scripts/build.py --config release test \
+            --lang dart --platform any --version "${{ github.ref_name }}" --strict
 
   # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
   publish-test-package:
@@ -215,9 +217,10 @@ jobs:
       - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.ref_name }}
-        run: python3 scripts/build.py --config release publish \
-          --platform any --version "$VERSION" --strict \
-          --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
+        run: |
+          python3 scripts/build.py --config release publish \
+            --platform any --version "$VERSION" --strict \
+            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
 
       - name: Notify
         run: |

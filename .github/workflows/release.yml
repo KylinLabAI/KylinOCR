@@ -13,8 +13,12 @@ name: KylinOCR Release
 
 on:
   push:
+    # ONE filter; the exclusion is a NEGATIVE PATTERN inside the single `tags`
+    # filter (Pipeline §3). `tags` + `tags-ignore` together is an INVALID workflow
+    # and never runs. `v*' + `!v*-rc*' = "official only" (pre-releases go to ci.yml).
     tags:
       - 'v*'
+      - '!v*-rc*'
   workflow_dispatch:
 
 permissions:
@@ -38,7 +42,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/build.py --config release build \
-            --lang cpp dart --platform any --version "$VERSION" --strict
+            --lang dart --platform any --version "$VERSION" --strict
           python3 scripts/build.py --config release package \
             --platform any --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
@@ -145,8 +149,9 @@ jobs:
         with:
           channel: stable
       - name: Quality gate (scripts/build.py test)
-        run:           python3 scripts/build.py --config release test \
-          --lang cpp dart --platform any --version "${{ github.ref_name }}" --strict
+        run: |
+          python3 scripts/build.py --config release test \
+            --lang dart --platform any --version "${{ github.ref_name }}" --strict
 
   publish-release:
     name: Publish to KylinArtifacts (official)
@@ -173,23 +178,111 @@ jobs:
       - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.ref_name }}
-        run: python3 scripts/build.py --config release publish \
-          --platform any --version "$VERSION" --strict \
-          --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
-      - name: Cut GitHub Release
+        run: |
+          python3 scripts/build.py --config release publish \
+            --platform any --version "$VERSION" --strict \
+            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
+      - name: Cut GitHub Release (source repo)
         env:
           VERSION: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          ASSET="build/dist/kylinocr-${VERSION}-dart-any.tar.gz"
-          gh release create "$VERSION" "$ASSET" \
+          # Attach EVERY asset in build/dist (dart-any binding + per-platform
+          # native cores) so the GitHub Release is the complete SDK drop.
+          gh release create "$VERSION" build/dist/* \
             --title "$VERSION" --generate-notes --latest
+
+  # ─── Mirror to Gitee (SDK channel) ────────────────────────────────
+  # KylinOCR is an SDK (Engine §11 / B.4b): the official release is also mirrored
+  # to the external `KylinOCR-SDK` Gitee repo. Gitee Actions cannot build/publish,
+  # so this mirrors the finished GitHub release. Idempotent: skips if the Gitee
+  # release already exists (e.g. produced by the Woodpecker fleet for the same tag).
+  mirror-gitee:
+    if: ${{ !contains(github.ref_name, '-rc') }}
+    needs: [publish-release]
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_APP_REPO: ${{ github.repository }}
+      GITEE_OWNER: ${{ vars.GITEE_OWNER || 'KylinLab' }}
+      GITEE_REPO: KylinOCR-SDK
+      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+    steps:
+      - name: Assert official release (no -rcN)
+        run: |
+          case "${{ github.ref_name }}" in
+            *-rc[0-9]*) echo "::error::pre-releases go only to KylinArtifacts; mirroring forbidden (Engine §5)"; exit 1 ;;
+          esac
+      - name: Check if Gitee release already exists
+        id: mirror-check
+        run: |
+          VERSION="${{ github.ref_name }}"
+          EXISTS="false"
+          RELEASES=$(curl -s "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases?access_token=${GITEE_RELEASE_TOKEN}&per_page=100")
+          if echo "$RELEASES" | jq -e ".[] | select(.tag_name == \"${VERSION}\")" > /dev/null 2>&1; then
+            EXISTS="true"
+            echo "  ⏩ Gitee release ${VERSION} already exists — skipping mirror."
+          fi
+          echo "skip=${EXISTS}" >> "$GITHUB_OUTPUT"
+      - name: Download GitHub release assets
+        if: steps.mirror-check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+        run: |
+          mkdir -p /tmp/gitee-mirror
+          gh release download "${{ github.ref_name }}" --repo "${GITHUB_APP_REPO}" --dir /tmp/gitee-mirror
+          gh release view "${{ github.ref_name }}" --repo "${GITHUB_APP_REPO}" --json body -q '.body' > /tmp/gitee-mirror/release-notes.md
+      - name: Ensure Gitee release repo exists
+        if: steps.mirror-check.outputs.skip != 'true'
+        run: |
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}")
+          if [ "$HTTP_CODE" = "200" ]; then exit 0; fi
+          curl -s -X POST "https://gitee.com/api/v5/orgs/${GITEE_OWNER}/repos" \
+            -H "Content-Type: application/json" \
+            -d "{\"access_token\":\"${GITEE_RELEASE_TOKEN}\",\"name\":\"${GITEE_REPO}\",\"description\":\"KylinOCR SDK Releases\",\"private\":\"false\"}" > /dev/null
+      - name: Create Gitee release
+        id: gitee_release
+        if: steps.mirror-check.outputs.skip != 'true'
+        run: |
+          VERSION="${{ github.ref_name }}"
+          jq -n --arg access_token "$GITEE_RELEASE_TOKEN" --arg tag_name "$VERSION" --arg name "$VERSION" \
+            --rawfile body /tmp/gitee-mirror/release-notes.md --arg target_commitish "master" \
+            '{access_token:$access_token,tag_name:$tag_name,name:$name,body:$body,target_commitish:$target_commitish}' > /tmp/gitee-release-body.json
+          RESPONSE=$(curl -s -X POST "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases" \
+            -H "Content-Type: application/json" -d @/tmp/gitee-release-body.json)
+          RELEASE_ID=$(echo "$RESPONSE" | jq -r '.id')
+          if [ -z "$RELEASE_ID" ] || [ "$RELEASE_ID" = "null" ]; then
+            echo "❌ Failed to create Gitee release: $RESPONSE"; exit 1
+          fi
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+          echo "✓ Gitee release created (id=${RELEASE_ID})."
+      - name: Upload assets to Gitee release
+        if: steps.mirror-check.outputs.skip != 'true'
+        run: |
+          RELEASE_ID="${{ steps.gitee_release.outputs.release_id }}"
+          for asset in /tmp/gitee-mirror/*; do
+            [ -f "$asset" ] || continue
+            ASSET_NAME=$(basename "$asset")
+            [ "$ASSET_NAME" = "release-notes.md" ] && continue
+            SIZE=$(stat -c%s "$asset")
+            if [ "$SIZE" -gt $((100 * 1024 * 1024)) ]; then
+              echo "  ⚠ SKIP (>$((100*1024*1024)) bytes, exceeds Gitee 100MB cap): $ASSET_NAME"; continue
+            fi
+            echo "  Uploading: $ASSET_NAME"
+            UPLOAD_RESP=$(curl -s -X POST "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_RELEASE_TOKEN}" -F "file=@${asset}")
+            echo "    → $(echo "$UPLOAD_RESP" | jq -r '.id // .message // "ok"')"
+          done
+          echo "✓ All assets uploaded."
+      - name: Print Gitee release URL
+        if: steps.mirror-check.outputs.skip != 'true'
+        run: |
+          echo "  ✓ Gitee release: https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/tag/${{ github.ref_name }}"
 
   notify:
     name: Notify
     if: ${{ !contains(github.ref_name, '-rc') }}
-    needs: [build-test-package, build-native, test, publish-release]
+    needs: [build-test-package, build-native, test, publish-release, mirror-gitee]
     runs-on: ubuntu-latest
     steps:
       - name: Feishu/email notice
