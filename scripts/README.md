@@ -20,10 +20,10 @@ Recommended path: `scripts/build.py`.
 | Parameter | Rule | Anchor |
 |-----------|------|--------|
 | `--lang` | language subset; full value set: ScriptContract §3.1; the value → asset-token mapping in this section is the sole authority (copy: `app-release-build-script-creator/references/lang-token-map.md`) | §3.1 |
-| `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade | §3.2 |
+| `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade. The whole validator (slug set → host capability matrix → this repo's producible set) runs on `build` / `test` / `package` / `clean`, and on the `publish` fallback path; only the already-populated-`build/dist/` publish path skips it, because there every asset is addressed by its own filename | §3.2 |
 | `--version` | CI passes an exact v-prefixed version, strictly consistent with the source tag; when omitted, read the repo package manifest (a `dev` fallback is an anti-pattern) | §3.3 |
 | `--strict` | **required for CI**: missing toolchain = fatal; also makes the tag == manifest gate fatal; local best-effort (prints `skip [lang]`) | §3.4 |
-| `--allow-cross` | opens a non-host-native target within the Engine §3 matrix — it applies wherever `--platform` is resolved, i.e. `build`, `test` and `package` (all three call the same validator). **Never required for `--platform any`** (host-independent, nothing to cross-compile). It has no effect on `publish`, which derives each asset's platform from its own filename and never re-validates it against the host matrix | §3.2 |
+| `--allow-cross` | opens a non-host-native target inside the Engine §3 capability matrix, **and** only where this repo has actually implemented that target (`PRODUCIBLE_MATRIX`) — a matrix target with no matching toolchain in `run_step()` fails at argument time instead of producing a mislabeled asset. It applies wherever `--platform` is resolved: `build`, `test`, `package` and `clean` (all four call the same validator; `clean` passes `allow_cross=True` unconditionally). **Never required for `--platform any`** (host-independent, nothing to cross-compile). On `publish` it is accepted but unnecessary **when `build/dist/` is already populated**: that path addresses each staged asset by its own filename and never re-validates the platform against the host matrix. On the fallback path (`build/dist/` empty → `publish` calls `build` + `package`) the validator does run, so the flag behaves exactly as it does for those subcommands | §3.2 |
 
 #### `--version` manifest resolution (ScriptContract §3.3)
 
@@ -110,6 +110,13 @@ report green.
 
 > Red line: the default `clean` **must not** delete `build/.cache`, otherwise every clean triggers a full re-download of dependencies.
 
+> `clean` resolves its target through the same platform validator as `build` / `package`, with
+> `--allow-cross` forced on. It therefore also honours the repo's producible set: on a macOS host
+> `clean --platform darwin-arm64` is fine, while a capability-only slug this repo does not build
+> (e.g. `linux-arm64`) fails at argument time rather than acting on a directory that can never exist.
+> `clean:cache` and `clean:all` return before that resolution, so they need (and accept) no
+> `--platform`.
+
 ## Output layout (OutputFolder §0 / §2)
 
 ```
@@ -120,13 +127,20 @@ build/
 └─ dist/                               # delivery staging root: output of package, input of publish
 ```
 
-## host → target matrix (Engine §3 · sole authority)
+## host → target matrix (Engine §3 · capability authority)
 
-| Build host | Buildable / publishable targets |
+| Build host | Capability envelope |
 |---|---|
-| macOS | `darwin-arm64` `darwin-x64` `ios-arm64` `ios-sim-*` `android-*` `linux-*` `ohos-arm64` `wasm32` |
-| Windows | `windows-x64` `android-*` `ohos-arm64` |
-| Linux | `linux-x64` `linux-arm64` `android-*` `ohos-arm64` `wasm32` |
+| macOS | `darwin-arm64` `darwin-x64` `ios-arm64` `ios-sim-*` `android-arm64` `linux-x64` `linux-arm64` `ohos-arm64` `wasm32` |
+| Windows | `windows-x64` `windows-arm64` `android-arm64` `linux-x64` `linux-arm64` `ohos-arm64` `wasm32` |
+| Linux | `linux-x64` `linux-arm64` `android-arm64` `ohos-arm64` `wasm32` |
+
+The table above is the capability envelope, not a promise that this repository has implemented
+all of those toolchains. `scripts/build.py` intersects it with KylinOCR's current producible set:
+macOS → `darwin-x64` / `darwin-arm64`, Windows → `windows-x64`, Linux → `linux-x64`.
+`any` remains host-independent for the Dart package. iOS / Android / OHOS native cores are
+built per consumer, and no Linux/Windows cross toolchain is wired into `run_step()` yet;
+requesting one of those targets therefore fails immediately instead of producing a mislabeled asset.
 
 `wasm32` / `ios-sim-*` are **build-time** slugs only, and **never enter asset names** (Engine §3 "build-time vs publish-time").
 
@@ -243,10 +257,13 @@ Gitee repo. Per-platform native tarballs + the consolidated `-any` language pack
     `depends_on: [ci-macos]`);
   - official (`vX.Y.Z`): `release-verify.yaml` (`linux/amd64`, the tag ↔ `VERSION` gate) →
     `release-macos.yaml` (`darwin/amd64`) → `release-hub.yaml` (`linux/amd64`).
-  There is **no** `*-windows.yaml`: the Windows agent cannot build any deliverable of this repo (no
-  `cl`/`g++` on PATH, no ONNX Runtime anywhere on the box, no Maven, and no `PUB_HOSTED_URL` mirror),
-  and a toolchain missing on the host a step is routed to is a HARD failure under `--strict`, not a
-  skip. Re-add a builder file once that host really carries the toolchains. Cross-agent artifacts hand
+  There is **no** `*-windows.yaml`: the Windows agent (`kylin-win`, `windows/amd64`) carries CMake and
+  the MSVC Build Tools, but **no ONNX Runtime SDK is provisioned on that box**, and headers + import
+  library are a hard prerequisite of this repo's native core (no Maven launcher, and no
+  `PUB_HOSTED_URL` mirror for the Dart binding). A toolchain missing on the host a step is routed to
+  is a HARD failure under `--strict`, not a skip, so routing a builder there today would fail the
+  whole pre-release. Re-add a builder file once that host is verified to carry the SDK — see the
+  evidence block at the top of `.woodpecker/ci-macos.yaml`. Cross-agent artifacts hand
   off over the zero-credential LAN Samba bridge under the repo-scoped run key
   `<owner>-<repo>/<pipeline-number>/macos/dist` plus a `_meta/macos.txt` provenance stamp the hub
   verifies before it copies.

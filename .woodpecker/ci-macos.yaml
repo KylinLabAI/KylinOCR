@@ -17,20 +17,17 @@
 # deliverable. This repo's deliverable needs a C++/CMake core built against the ONNX Runtime
 # **SDK** (headers + import lib) plus the KylinMask `windows-x64` package, and the Windows
 # agent does not qualify:
-#   * `cpp`: documented on the host (user-config/woodpecker-info.md §4): MSVC Build Tools +
-#     cmake exist, but no vcvars environment is exported, so `cl` is not on a step's PATH.
-#     An earlier probe of that host also found no ONNX Runtime SDK anywhere on the box —
-#     that probe could NOT be repeated on 2026-09-24 (the host was unreachable: `ssh`/`ping`
-#     to 192.168.3.170 timed out), so it is recorded-but-stale evidence: re-verify with
-#     `where <tool>` over SSH before re-adding this file, and provision what is missing
-#     (common.md §1 / ~/dev-tools) rather than trusting another repo's matrix.
-#   * `dart`: flutter/dart exist but the host exports NO PUB_HOSTED_URL mirror
-#     (woodpecker-info §4), so the package resolution this repo's Dart binding needs is not
-#     dependable there.
-#   * `java`: no `mvn` and no Gradle launcher — and this repo no longer declares the JVM
+#   * `cpp`: the canonical fleet inventory records MSVC Build Tools + CMake, and a live
+#     read-only probe of the configured host `kylin@192.168.3.8` on 2026-09-25 confirmed
+#     CMake, Flutter/Dart, Git, robocopy and WSL2. It also confirmed that no ONNX Runtime
+#     SDK is provisioned under `C:\Users\kylin\dev-tools` (the centralized tool root).
+#     ONNX Runtime headers + import library are a hard prerequisite of this repo's native
+#     core, so the host still cannot produce `windows-x64` under `--strict`. Re-verify and
+#     provision that SDK under `~/dev-tools` before adding a Windows builder.
+#   * `java`: no Maven/Gradle launcher is present, and this repo does not declare the JVM
 #     binding as a deliverable (`LANGS` in scripts/build.py; see the recorded gap).
-# Until that host is reachable and verified, routing a step to it would fail the whole
-# pre-release; the Windows builder is deliberately NOT emitted.
+# Until those prerequisites are provisioned and verified, routing a step to Windows would
+# fail the whole pre-release; the Windows builder is deliberately NOT emitted.
 #
 # ── Distribution policy ────────────────────────────────────────────────────────
 # Pre-release = KylinArtifacts ONLY (internal QA channel, product `kylinocr`), published

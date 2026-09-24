@@ -63,37 +63,48 @@ LANGS = ("cpp", "dart", )
 # Leave empty when the languages are independent -- then LANGS declaration order is used.
 BUILD_ORDER = ["cpp"]
 
-# OutputFolder §3.1: full set of platform slugs
+# OutputFolder §3.1: full set of platform slugs. `windows-arm64` is a valid
+# capability slug even though org policy does not select it for release; `android-x64`
+# is not registered anywhere in the Engine contract and must never be accepted.
 PLATFORM_SLUGS = (
     "any",
     "darwin-x64", "darwin-arm64",
-    "windows-x64",
+    "windows-x64", "windows-arm64",
     "linux-x64", "linux-arm64",
     "ios-arm64", "ios-sim-x64", "ios-sim-arm64",
-    "android-x64", "android-arm64",
+    "android-arm64",
     "ohos-arm64", "wasm32",
 )
 
 # Engine §3 "build-time vs publish-time": these slugs are used only for directories and the matrix, never in asset names
 BUILD_STAGE_ONLY = ("wasm32", "ios-sim-x64", "ios-sim-arm64")
 
-# Engine §3: host → target matrix (the SOLE authoritative matrix — "if any document
-# disagrees with the set of buildable targets given here, this table wins"). Keep the
-# three rows byte-faithful to the table:
-#   macOS   darwin-arm64 / darwin-x64 / ios-arm64 / ios-sim-* / android-* / linux-* / ohos-arm64 / wasm32
-#   Windows windows-x64 / android-* / ohos-arm64
-#   Linux   linux-x64 / linux-arm64 / android-* / ohos-arm64 / wasm32
+# Engine §3: host → target capability envelope (the SOLE authoritative matrix).
+# Keep these rows byte-faithful to that table; environment policy and this repo's
+# actually implemented targets are narrower and are represented separately below.
 HOST_MATRIX = {
     "darwin": (
         "darwin-arm64", "darwin-x64", "ios-arm64", "ios-sim-arm64", "ios-sim-x64",
-        "android-arm64", "android-x64", "linux-arm64", "linux-x64", "ohos-arm64",
-        "wasm32",
+        "android-arm64", "linux-arm64", "linux-x64", "ohos-arm64", "wasm32",
     ),
-    "windows": ("windows-x64", "android-arm64", "android-x64", "ohos-arm64"),
+    "windows": (
+        "windows-x64", "windows-arm64", "android-arm64", "linux-arm64",
+        "linux-x64", "ohos-arm64", "wasm32",
+    ),
     "linux": (
-        "linux-x64", "linux-arm64", "android-arm64", "android-x64", "ohos-arm64",
-        "wasm32",
+        "linux-x64", "linux-arm64", "android-arm64", "ohos-arm64", "wasm32",
     ),
+}
+
+# BuildScriptCreator requirement: intersect the capability envelope with what this
+# repository can really produce, and reject unsupported targets at argument time.
+# The current implementation configures only native desktop CMake builds (plus a
+# same-host dual-arch macOS build); iOS/Android/OHOS remain per-consumer builds and
+# no Linux/Windows cross toolchain is wired into run_step().
+PRODUCIBLE_MATRIX = {
+    "darwin": ("darwin-arm64", "darwin-x64"),
+    "windows": ("windows-x64",),
+    "linux": ("linux-x64",),
 }
 
 # OutputFolder §3.3: config names
@@ -331,7 +342,13 @@ def resolve_platform(platform_arg, allow_cross):
     if platform_arg not in allowed:
         fail("host '%s' cannot build '%s' (matrix: Engine §3; --allow-cross also does not open targets outside the set)"
              % (host, platform_arg))
-    if platform_arg != host_native() and platform_arg not in BUILD_STAGE_ONLY:
+    producible = PRODUCIBLE_MATRIX[host]
+    if platform_arg not in producible:
+        fail("KylinOCR does not implement '%s' from host '%s'; the capability matrix "
+             "allows it in principle, but run_step() has no matching target toolchain "
+             "(BuildScriptCreator: intersect capability with the repo's producible set)"
+             % (platform_arg, host))
+    if platform_arg != host_native():
         if not allow_cross:
             fail("'%s' is not a host-native target; must explicitly add --allow-cross (ScriptContract §3.2)" % platform_arg)
     return platform_arg
@@ -841,6 +858,15 @@ def cmd_build(args):
     # `build`, `package` and `publish` (Engine §4.3).
     version = resolve_version(args.version, args.strict)
     root = ensure_layout(platform_slug, args.config)
+    # A build invocation owns this target's delivery outputs. Clear stale files
+    # before running any selected language so a previous version/product cannot
+    # leak into `package` and then `publish`; keep obj/gen and build/.cache for
+    # incremental work. All selected languages are built after this one cleanup.
+    for sub in ("bin", "lib", "pkg", "stage"):
+        stale = root / sub
+        if stale.is_dir():
+            rmtree(stale)
+        stale.mkdir(parents=True, exist_ok=True)
     log("build %s %s %s (%s)" % (PRODUCT, version, platform_slug, args.config))
     for lang in langs:
         run_step(lang, "build", root, platform_slug, args.config, version,
