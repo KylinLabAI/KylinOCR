@@ -1,0 +1,144 @@
+# .woodpecker/ci-macos.yaml
+#
+# KylinOCR SDK — PRE-RELEASE (vX.Y.Z-rcN): the macOS BUILDER workflow.
+# Generated per skill app-ci-workflow-creator (references/woodpecker-ci.yaml).
+#
+# The pre-release pipeline is TWO files, because ONE `.woodpecker/<name>.yaml` file is
+# exactly ONE workflow (named after the file) and `labels:` is a workflow-level key — so
+# per-OS fan-out means one file per OS:
+#   ci-macos.yaml   (this file)  darwin/amd64   darwin-x64 native core + the dart-any binding
+#   ci-hub.yaml                  linux/amd64    gathers the bridge + publishes
+# Their order is enforced by the WORKFLOW-level `depends_on:` in ci-hub.yaml (file names).
+# Official releases (non-rc `v*`) live in release-verify/-macos/-hub.yaml.
+#
+# ── WHY THERE IS NO ci-windows.yaml (evidence, not an omission) ─────────────────
+# The matrix is derived from each host's REAL toolchain (a toolchain missing on the host a
+# step is routed to is a HARD failure under `--strict`, not a skip), and the Windows agent
+# cannot build ANY deliverable of this repo:
+#   * `cpp`: the probe is g++/clang++/cl — the host has neither on PATH (MSVC Build Tools
+#     are installed but no vcvars environment is exported), and there is NO ONNX Runtime
+#     anywhere on the box, so even a WSL2 `linux-x64` build would take the documented
+#     "native core not possible here" skip and leave `package --strict` with nothing to
+#     collect (a hard failure by design).
+#   * `dart`: the host has flutter/dart but exports no PUB_HOSTED_URL mirror, so the
+#     package resolution this repo's Dart binding needs is not dependable there.
+#   * `java`: no `mvn` (and no Gradle launcher) — the JVM binding cannot be built there.
+# Routing a step to that host would therefore fail the whole pre-release; the Windows
+# builder is deliberately NOT emitted. Re-add a `ci-windows.yaml` once the host really
+# carries the toolchains (verify with `where <tool>` over SSH, not from another repo).
+#
+# ── Distribution policy ────────────────────────────────────────────────────────
+# Pre-release = KylinArtifacts ONLY (internal QA channel, product `kylinocr`), published
+# by the hub as a non-official release. Never a GitHub/Gitee release on this track.
+# `publish` attaches --release-type itself (non-official for -rcN); the caller never
+# passes it (Engine §4.4). QA pulls with `kyart pull --product kylinocr --version <tag>`.
+#
+# ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
+# * image: the local backend EXECUTES `image` — it IS the step's shell. Use `bash`
+#   (mac/linux) / `cmd` (windows); a container tag such as `alpine` fails with
+#   "exec: alpine: executable file not found".
+# * OS routing: the WORKFLOW-level `labels: { platform: <os>/<arch> }` map ONLY, holding the
+#   EXACT values the agents advertise (verified via GET /api/agents): darwin/amd64 (the
+#   macOS agent is an amd64 binary on an Intel Mac), windows/amd64, linux/amd64. A step has
+#   no `labels:`, and a step-level `platform:` is not part of the schema — it is dropped,
+#   which would leave the workflow with no selector at all.
+# * Build-host topology (Engine §3.1 woodpecker-ci policy, derived from the fleet):
+#     - macOS agent (darwin/amd64): darwin-x64 native core + the dart-any binding. The
+#       host was verified to carry cmake + clang, ONNX Runtime (/usr/local), flutter/dart
+#       (PUB_HOSTED_URL + FLUTTER_STORAGE_BASE_URL exported by the agent), swift, JDK 21 —
+#       and NO ninja, so `build.py` uses CMake's platform default generator (Unix
+#       Makefiles) instead of forcing Ninja.
+#       darwin-arm64 is deliberately NOT built here: the agent is an Intel Mac, and both
+#       external deps (ONNX Runtime via Homebrew, the pulled KylinMask package) are x64
+#       slices — the link would fail. The arch is taken from the REQUESTED slug, so a
+#       mislabeled artifact cannot be produced.
+#     - linux agent (linux/amd64): HUB ONLY — never compiles and holds NO compiler /
+#       build toolchain (verified: no cargo/node/npm on that host); it pulls dist from the
+#       zero-credential Samba bridge and publishes.
+# * MANUAL-TRIGGER SAFE (Rule 22 — no forge webhook): `when.event: [tag, manual]`;
+#   version from RELEASE_TAG (manual) / CI_COMMIT_TAG (tag). The -rc/official split is
+#   enforced TWICE: by the scheduling `when.evaluate` gate above (plain expr-lang over the
+#   pipeline variable NAMES — see the note there) and by the in-script guard at the top of
+#   this step, so the track stays correct even if the gate is ever bypassed.
+# * Rule 0: every build/test/package/publish step is ONE call to scripts/build.py.
+# * This workflow needs NO secret: it only builds and pushes to the guest Samba share.
+labels: { platform: darwin/amd64 }
+when:
+  event: [ tag, manual ]
+  # when-level gate: a pre-release run (manual with RELEASE_TAG=vX.Y.Z-rcN, or that tag)
+  # schedules ONLY the ci-* files — the release-* track is not even listed. Plain expr-lang
+  # over the pipeline variables. A raw dollar-brace sequence INSIDE `evaluate:` breaks the
+  # config — there is no safe form (a plain name is substituted or emptied, and the doubled
+  # escape collapses to a literal token expr-lang rejects) — never write one there. Elsewhere
+  # only a MALFORMED sequence (a payload that is not a variable name) is fatal, anywhere in
+  # the file including comments, while a well-formed one is silently substituted — so the
+  # doubled form belongs in prose and the plain form only in the commands that deliberately
+  # resolve at parse time.
+  evaluate: '(RELEASE_TAG + CI_COMMIT_TAG) contains "-rc"'
+steps:
+  # ─── macOS agent: test + darwin-x64 core + the dart-any binding ─────────────
+  - name: build-macos
+    image: bash
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+    commands:
+      - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
+      # Pre-release guard: the ci-* track is for -rc PRE-RELEASES only; an official vX.Y.Z
+      # belongs to the release-* track. `$${...}` is escaped so the parse-time variable
+      # substitution cannot blank it out (Rule 22).
+      - |
+        case "$${RELEASE_TAG}$${CI_COMMIT_TAG}" in
+          *-rc*) :;;
+          *) echo "official tag $${RELEASE_TAG}$${CI_COMMIT_TAG}: ci-macos skipped (use the release-* track)."; exit 0;;
+        esac
+      # Materialize the declared KylinMask binary dependency (Rule 18.1 / consume-kylin-sdk:
+      # the canonical consumer path is scripts/pull-kylinmask.py -> `kyart install`, never a
+      # git clone of a source package and never a hand-copied binary). It is best-effort ON
+      # PURPOSE: without it `build.py` skips the native core (logged, documented) while the
+      # platform-independent Dart binding still ships — never a source fallback.
+      # `--kylinartifacts-dir` is not passed: the agent exports KYLIN_OPC_DIR, so the shared
+      # checked-out tooling is reused; the script falls back to cloning if it is absent.
+      - "python3 scripts/pull-kylinmask.py || echo 'notice KylinMask not materialized - native core build is skipped (the source-only Dart package still ships)'"
+      # smoke + conformance for EVERY binding this repo declares (`scripts/build.py` LANGS).
+      # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
+      # into a hard failure on any host that cannot build every registered language. This
+      # row is the union: `cpp` (smoke = the native build below), `dart` (`flutter analyze`
+      # + `flutter test`). `wrappers/swift` / `wrappers/java` are source-consumed bindings
+      # that are deliberately NOT declared as deliverable `--lang` values — see the recorded
+      # gap in `scripts/README.md`.
+      - python3 "$SCRIPT" test --lang cpp,dart --version "$TAG" --strict
+      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` binding.
+      # The binding is platform-INDEPENDENT by design (thin glue over the C ABI that loads
+      # the core at run time), so ONE builder host produces each `-any` exactly once and no
+      # two hosts collide in build/dist/ (Rule 15).
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
+      - ls -l build/dist/
+      # push delivery staging to the zero-credential Samba bridge (guest mount).
+      # /tmp survives between workflows on the local backend, so drop a stale mount point
+      # first — otherwise mount_smbfs fails with "already mounted" on a re-run after a
+      # previous run died before its umount.
+      - umount /tmp/km-art 2>/dev/null || true
+      - mkdir -p /tmp/km-art && mount_smbfs //guest@192.168.3.158/artifacts /tmp/km-art
+      # repo-scoped run key: CI_PIPELINE_NUMBER is a PER-REPO counter, so a number-only key
+      # is shared by every repo on the fleet and another repo's run would overwrite this one
+      - SHARE_KEY="$CI_REPO_OWNER-$CI_REPO_NAME/$CI_PIPELINE_NUMBER"
+      - DEST="/tmp/km-art/$SHARE_KEY/macos"
+      # wipe FIRST: this push replaces this run's macos/ level, it never merges with an
+      # earlier run that happened to use the same number
+      - rm -rf "$DEST"
+      # the destination's multi-level parents must exist first: macOS ships rsync 2.6.9
+      # (no --mkpath), which does NOT create them — create them on the mounted share.
+      # The hub reads macos/dist, so it MUST land there (not macos/build/dist).
+      - mkdir -p "$DEST/dist" "/tmp/km-art/$SHARE_KEY/_meta"
+      - rsync -a --prune-empty-dirs build/dist/ "$DEST/dist/"
+      # provenance stamp the hub verifies before it copies anything: this is what turns
+      # "another repo's files under our number" into a loud failure instead of a wrong publish
+      - |
+        { echo "repo=$CI_REPO";            echo "owner=$CI_REPO_OWNER"
+          echo "name=$CI_REPO_NAME";       echo "number=$CI_PIPELINE_NUMBER"
+          echo "sha=$CI_COMMIT_SHA";       echo "tag=$TAG"
+          echo "event=$CI_PIPELINE_EVENT"; echo "os=macos"
+        } > "/tmp/km-art/$SHARE_KEY/_meta/macos.txt"
+      - umount /tmp/km-art || true

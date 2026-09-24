@@ -84,7 +84,7 @@ Which docs to read by task type:
 
 - **core/ MUST stay standalone** — it must NOT import or depend on any wrapper framework (C ABI / prebuilt library only). This is a hard lint + AGENTS constraint.
 - **wrappers/ are thin bindings only** — channel registration + delegation to core/. Do NOT reimplement OCR logic in a wrapper.
-- **build/ is the single output root** (app-release-build-script-creator contract, Engine §4): all module build outputs redirect here as `build/<platform>/<config>/{lib,include,pkg}`; the publishable artifacts are staged at `build/dist/`. `scripts/build.py` is the single build entry point (5 subcommands: `build`/`test`/`clean`/`package`/`publish`). `dist/` is only used by the standalone `scripts/package.sh` (native core build) and is gitignored. Do not scatter build output in source dirs.
+- **build/ is the single output root** (app-release-build-script-creator contract, Engine §4): all module build outputs redirect here as `build/<platform>/<config>/{gen,obj,lib,bin,stage,test,pkg}`; the delivery-ready artifacts are collected into `build/dist/`. `scripts/build.py` is the ONLY build entry point (5 subcommands: `build`/`test`/`clean`/`package`/`publish`); there is no `scripts/package.sh`, no `tools/` variant and no second top-level `dist/`, `out/`, `target/` or `bin/` root — the artifact-root rules in `.gitignore` are anchored `/build/` (plus `/vendor/` for the pulled binary dependency), with toolchain-entity dirs of the wrapper packages (Flutter/Maven output) ignored separately. Do not scatter build output in source dirs.
 - **test/ is centralized** (core + wrappers layered) — not scattered per wrapper.
 - **docs/ is a pointer only** — do NOT add standalone `.md` files under `docs/` except `docs/references.md`. Author docs in the draft; they surface here via the `docs/engineering` / `docs/production` junctions.
 - Do **NOT** reorganize/rename/flatten this generated tree.
@@ -94,15 +94,23 @@ Which docs to read by task type:
 - Run the relevant tests after changes (see README "Building & packaging" and `test/`).
 - Do not modify generated files directly (skeleton, package scaffolding).
 - Preserve existing code style.
-- Core languages: `cpp` (core), `dart`/`java`/`swift`/`objc` (thin wrappers).
+- Core languages: `cpp` (core) plus the thin wrappers `dart`/`swift`/`java`
+  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp` and `dart` are
+  **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
+  `swift` and `java` are source-consumed bindings — see the recorded gap in
+  `scripts/README.md`.
 - **Sanctioned external dependency exception**: the C++ unified logger
   (`core/local/common/src/kylin_log.cpp`) links the **KylinMask C++ SDK** for
   sink-level redaction (migration plan M13, user-approved 2026-09-02). The
   deny-list is single-sourced from KylinMask's logger-v1 profile — do NOT
-  reintroduce local redaction key copies. Build/link via `KYLINMASK_ROOT`
-  (see `core/local/README.md`); other platform packaging (Android JNI per-ABI
-  `.so`, iOS/macOS) must ship the KylinMask native library and is tracked as
-  a follow-up.
+  reintroduce local redaction key copies. The dependency is DECLARED in
+  `kylinartifacts.json` (product `kylinmask`, version pinned there) and
+  materialized by `scripts/pull-kylinmask.py` (`kyart install` → the gitignored
+  `vendor/kylinmask/`, sha256-verified by kyart); `kylinartifacts.lock` is
+  committed. Build/link via `KYLINMASK_ROOT` (see `core/local/README.md`) —
+  never by cloning the KylinArtifacts git repo or vendoring KylinMask source.
+  Other platform packaging (Android JNI per-ABI `.so`, iOS/macOS) must ship the
+  KylinMask native library and is tracked as a follow-up.
 
 ## Quality Bar
 

@@ -11,7 +11,8 @@
 // The engine classifies text direction (0 = upright, 1 = upside-down / 180°).
 //
 // Prerequisites (see README.md):
-//   1. ../../scripts/package.sh  -> builds & stages dist/packages/lib/libkylin_cls*
+//   1. python3 scripts/build.py build --platform <slug> --lang cpp
+//      -> stages build/<slug>/release/stage/lib/libkylin_cls*
 //   2. a cls ONNX model, e.g. core/local/models/cls/ch_ppocr_mobile_v2.0_cls.onnx
 //
 // Usage:
@@ -40,8 +41,8 @@ const int _exitOk = 0;
 const int _exitError = 1;
 const int _exitUsage = 2;
 
-/// Shared-library filename for the current platform (as produced by
-/// scripts/package.sh into dist/packages/lib).
+/// Shared-library filename for the current platform (as staged by
+/// scripts/build.py into `build/<slug>/release/stage/lib`).
 String? _libFileName(String os) => switch (os) {
       'macos' => 'libkylin_cls.dylib',
       'linux' => 'libkylin_cls.so',
@@ -49,20 +50,30 @@ String? _libFileName(String os) => switch (os) {
       _ => null,
     };
 
-/// Resolve `<repo>/dist/packages/lib/libkylin_cls.*`, or null if missing.
+/// Platform slugs to probe, in order (Engine §3 matrix naming).
+List<String> _hostSlugs(String os) => switch (os) {
+      'macos' => const ['darwin-arm64', 'darwin-x64'],
+      'linux' => const ['linux-x64', 'linux-arm64'],
+      'windows' => const ['windows-x64'],
+      _ => const [],
+    };
+
+/// Resolve `<repo>/build/<slug>/release/stage/lib/libkylin_cls.*`, or null if missing.
 String? _findCoreLibrary(String repoRoot) {
   final name = _libFileName(Platform.operatingSystem);
-  if (name == null) {
+  final slugs = _hostSlugs(Platform.operatingSystem);
+  if (name == null || slugs.isEmpty) {
     stderr.writeln('error: no libkylin_cls variant for ${Platform.operatingSystem}');
     return null;
   }
-  final candidate = File('$repoRoot/dist/packages/lib/$name');
-  if (!candidate.existsSync()) {
-    stderr.writeln(
-        'error: $name not found. Run ./scripts/package.sh first (see README.md).');
-    return null;
+  for (final slug in slugs) {
+    final candidate = File('$repoRoot/build/$slug/release/stage/lib/$name');
+    if (candidate.existsSync()) return candidate.path;
   }
-  return candidate.path;
+  stderr.writeln('error: $name not found. Run '
+      '`python3 scripts/build.py build --platform <slug> --lang cpp` first '
+      '(see README.md).');
+  return null;
 }
 
 /// Minimal raw RGB (HWC) holder, mirroring core_only_cpp/main.cpp's RawImage.

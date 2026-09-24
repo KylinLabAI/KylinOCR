@@ -4,10 +4,11 @@
 // kylin_cls_create / kylin_cls_classify / kylin_cls_destroy. The engine is
 // direction classification (0° upright vs 180° upside-down).
 //
-// Build against dist/packages (see README.md):
+// Build against the staged install prefix (see README.md):
+//   python3 scripts/build.py build --platform <slug> --lang cpp
 //   g++ main.cpp -o cls_demo \
-//     -I../../dist/packages/include \
-//     -L../../dist/packages/lib -lkylin_ocr -lkylin_cls
+//     -I../../build/<slug>/release/stage/include \
+//     -L../../build/<slug>/release/stage/lib -lkylin_ocr -lkylin_cls
 //
 // Usage:
 //   ./cls_demo <path-to-image> [<cls-model.onnx>]

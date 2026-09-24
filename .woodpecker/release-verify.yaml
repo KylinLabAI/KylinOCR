@@ -1,0 +1,83 @@
+# .woodpecker/release-verify.yaml
+#
+# KylinOCR SDK — OFFICIAL RELEASE (vX.Y.Z, no -rcN): the version-gate workflow.
+# Generated per skill app-ci-workflow-creator (references/woodpecker-release.yaml).
+#
+# The release pipeline is THREE files, because ONE `.woodpecker/<name>.yaml` file is exactly
+# ONE workflow (named after the file) and `labels:` is a workflow-level key — so per-OS
+# fan-out means one file per OS:
+#   release-verify.yaml   (this file)  linux/amd64    tag ↔ VERSION gate
+#   release-macos.yaml                 darwin/amd64   darwin-x64 core + the dart-any binding
+#   release-hub.yaml                   linux/amd64    gather the bridge + publish
+# Their order is enforced by the WORKFLOW-level `depends_on:` (file names): the hub waits
+# for the builder, and the builder waits for this gate. There is no release-windows.yaml —
+# see the evidence block at the top of ci-macos.yaml.
+#
+# Official path (scripts/README.md — distribution = KylinArtifacts, product `kylinocr`):
+# the hub publishes with release-type `official`, derived by the script from the tag shape.
+# The user-facing GitHub `KylinOCR-SDK` release + Gitee mirror of the same tag are produced
+# by `.github/workflows/release.yml` (the GitHub-side backend), so this track deliberately
+# ends at the central store and does not duplicate that release.
+#
+# ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
+# * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).
+# * OS routing: the WORKFLOW-level `labels: { platform: <os>/<arch> }` map ONLY, holding the
+#   EXACT values the agents advertise: darwin/amd64, windows/amd64, linux/amd64.
+# * MANUAL-TRIGGER SAFE (Rule 22 — no forge webhook): `when.event: [tag, manual]`;
+#   version from RELEASE_TAG (manual) / CI_COMMIT_TAG (tag). The -rc/official split is
+#   enforced TWICE: by the scheduling `when.evaluate` gate below (plain expr-lang over the
+#   pipeline variable NAMES — see the note there) and by the in-script guard at the top of
+#   this step, so the track stays correct even if the gate is ever bypassed.
+# * This workflow needs NO secret: it only reads the repo's own version files.
+labels: { platform: linux/amd64 }
+when:
+  event: [ tag, manual ]
+  # when-level gate (inverse of the ci-* gate): an OFFICIAL vX.Y.Z run schedules ONLY the
+  # release-* files, so a pre-release never lists them at all. Plain expr-lang over the
+  # pipeline variables. A raw dollar-brace sequence INSIDE `evaluate:` breaks the config —
+  # there is no safe form (a plain name is substituted or emptied, and the doubled escape
+  # collapses to a literal token expr-lang rejects) — never write one there. Elsewhere only
+  # a MALFORMED sequence (a payload that is not a variable name) is fatal, anywhere in the
+  # file including comments, while a well-formed one is silently substituted — so the
+  # doubled form belongs in prose and the plain form only in the commands that deliberately
+  # resolve at parse time.
+  evaluate: 'not ((RELEASE_TAG + CI_COMMIT_TAG) contains "-rc")'
+steps:
+  # ─── Version gate (tag without -rcN must match the canonical manifest) ────────
+  - name: verify-version
+    image: bash
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+    commands:
+      - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
+      # Pre-release guard: the release-* track is for OFFICIAL vX.Y.Z only. For an -rc
+      # pre-release the ci-* track produces the KylinArtifacts deliverable, so this whole
+      # workflow is a no-op (exit 0).
+      - |
+        case "$${RELEASE_TAG}$${CI_COMMIT_TAG}" in
+          *-rc*) echo "pre-release $${RELEASE_TAG}: release-verify skipped (use the ci-* track)."; exit 0;;
+        esac
+      # Fail fast (CPU-light, on the hub box) before the builder is dispatched.
+      # The canonical declaration is the repo-root `VERSION` file (scripts/README.md:
+      # "Version source of truth: the repo-root VERSION file"). The AUTHORITATIVE gate
+      # compares the tag against EVERY probed manifest and runs inside the script
+      # (`resolve_version` → `_gate_version_against_manifests`, fatal under the `--strict`
+      # every builder step carries); this step is the cheap pre-dispatch check of the
+      # canonical declaration only.
+      - |
+        set -eu
+        TAG_VERSION="$${TAG#v}"            # v1.2.0 -> 1.2.0
+        TAG_VERSION="$${TAG_VERSION%%-*}"  # (defensive) 1.2.0-rc1 -> 1.2.0
+        REPO_VERSION=$(python3 -c "
+        import re
+        text = open('VERSION', encoding='utf-8').read().strip()
+        print(re.sub(r'^v', '', text))
+        ")
+        echo "tag:    $TAG_VERSION"
+        echo "VERSION: $REPO_VERSION"
+        if [ "$TAG_VERSION" != "$REPO_VERSION" ]; then
+          echo "ERROR: tag v$TAG_VERSION does not match VERSION $REPO_VERSION"
+          exit 1
+        fi
+        echo "OK version gate passed"

@@ -1,104 +1,151 @@
 #!/usr/bin/env python3
-"""Pull the KylinMask C/C++ SDK from KylinArtifacts into dist/kylinmask/.
+"""Consume the published KylinMask binary package for KylinOCR (one-way dep).
 
-Replaces the sibling-KylinMask-checkout flow (kylinartifacts-adoption-plan.md
-§P4): the pulled tarball provides the exact KYLINMASK_ROOT layout the CMake
-files expect — include/kylinmask.h + include/kylinmask.hpp + lib/ with the
-kylinmask library — so afterwards:
+KylinOCR -> KylinMask is a one-way BINARY dependency: the C++ unified logger
+(`core/local/common/src/kylin_log.cpp`) links the published KylinMask cdylib for
+sink-level redaction. This wrapper is the only place the product name is
+hard-coded; it resolves `kyart` (artifact-cli) and runs `kyart install`, which
+reads the committed `kylinartifacts.json`, pulls + sha256-verifies the package
+from KylinArtifacts and links it at `vendor/kylinmask/` — never a git clone of
+the KylinArtifacts repo, never a hand-copied binary, never source.
 
-  cmake .. -DKYLINMASK_ROOT=<repo>/dist/kylinmask ...
+Run from the repo root:
+    python scripts/pull-kylinmask.py            # dev: pull + link + write the lock
+    python scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock-pinned
 
-The version is pinned here (PINNED_VERSION) so builds are reproducible;
-upgrade by bumping the constant and re-running this script. The tarball is
-sha256-verified against the Gitee manifest by the kyart.py tooling.
+After a successful run the package is linked at `vendor/kylinmask/` and the
+build reads it through the `KYLINMASK_ROOT` env contract (see
+`core/local/README.md`); `scripts/build.py` exports/consumes the same root.
+Absent package ⇒ the native core build is skipped (documented, fail-closed).
 
-Usage (from repo root):
-  python scripts/pull-kylinmask.py [--version 1.2.0]
-
-Env:
-  KYLIN_OPC_DIR   workspace anchor pointing at the KylinLab.OPC checkout
+Copied from the consume-kylin-sdk skill helper; product/version pinned below.
 """
-
-from __future__ import annotations
-
 import argparse
+import json
 import os
-import platform as _platform
 import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-OUT = REPO_ROOT / "dist" / "kylinmask"
+# The central store's Gitee checkout is the fleet primary; a caller that wants
+# another mirror passes --kylinartifacts-dir or sets KYLINARTIFACTS_DIR.
+KYLINARTIFACTS_REPO = "https://gitee.com/KylinLab/KylinArtifacts.git"
+MANIFEST_SCHEMA_VERSION = "1.0.0"
 
-# Pinned kylinmask artifact version (keep in sync with the release tag the
-# Rust consumers pin; see kylinartifacts-adoption-plan.md §P4).
-PINNED_VERSION = "1.2.0"
+PRODUCT = "kylinmask"
+VERSION = "v0.1.0-rc1"
+LINK_DIR = Path("vendor") / "kylinmask"
 
 
-def resolve_kyart(cli_dir):
-    if cli_dir:
-        return Path(cli_dir) / "scripts" / "kyart.py"
-    opc = os.environ.get("KYLIN_OPC_DIR")
+def log(msg):
+    print("[pull-kylinmask] " + str(msg), file=sys.stderr)
+
+
+def resolve_kyart(explicit_dir, repo_root):
+    candidates = []
+    if explicit_dir:
+        candidates.append(Path(explicit_dir))
+    env = os.environ.get("KYLINARTIFACTS_DIR", "").strip()
+    if env:
+        candidates.append(Path(env))
+    opc = os.environ.get("KYLIN_OPC_DIR", "").strip()
     if opc:
-        candidate = Path(opc).expanduser() / "KylinArtifacts" / "scripts" / "kyart.py"
-        if candidate.is_file():
-            return candidate
-    sys.exit("error: cannot locate KylinArtifacts tooling — set KYLIN_OPC_DIR "
-             "or pass --kylinartifacts-dir")
+        candidates.append(Path(opc) / "KylinArtifacts")
+    for base in candidates:
+        cli = base / "scripts" / "kyart.py"
+        if cli.is_file():
+            return cli
+    dest = repo_root / "build" / ".cache" / "kylinartifacts"
+    cli = dest / "scripts" / "kyart.py"
+    if cli.is_file():
+        return cli
+    if not shutil.which("git"):
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    log("provisioning KylinArtifacts tooling -> %s" % dest)
+    r = subprocess.run(
+        ["git", "clone", "--depth", "1", KYLINARTIFACTS_REPO, str(dest)],
+        capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        log("git clone failed: " + (r.stderr or "").strip())
+        return None
+    return cli if cli.is_file() else None
 
 
-def host_platform() -> str:
-    machine = _platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "amd64"
-    if sys.platform.startswith("win"):
-        return f"windows-{arch}"
-    if sys.platform == "darwin":
-        return f"darwin-{arch}"
-    return f"linux-{arch}"
+def ensure_manifest(repo_root, product, version):
+    path = repo_root / "kylinartifacts.json"
+    data = {"schema_version": MANIFEST_SCHEMA_VERSION, "dependencies": []}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            log("WARNING: %s is not valid JSON; leaving it untouched" % path)
+            return
+        if not isinstance(data.get("dependencies"), list):
+            data["dependencies"] = []
+        if "schema_version" not in data:
+            data["schema_version"] = MANIFEST_SCHEMA_VERSION
+    for d in data["dependencies"]:
+        if isinstance(d, dict) and d.get("product") == product:
+            d["version"] = version
+            break
+    else:
+        data["dependencies"].append({"product": product, "version": version})
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+    log("declared %s@%s in %s" % (product, version, path))
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Pull the KylinMask SDK from KylinArtifacts into dist/kylinmask/.")
-    parser.add_argument("--version", default=PINNED_VERSION,
-                        help=f"artifact version (default: {PINNED_VERSION})")
-    parser.add_argument("--platform", default=None, metavar="OS-ARCH",
-                        help="KylinArtifacts platform (e.g. windows-amd64); "
-                             "default: current host")
-    parser.add_argument("--kylinartifacts-dir", default=None,
-                        help="explicit path to the KylinArtifacts checkout")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="Consume KylinMask via kyart.")
+    ap.add_argument("--kylinartifacts-dir")
+    ap.add_argument("--frozen", action="store_true",
+                    help="CI: run `kyart install --frozen` (strict, lock-pinned)")
+    args = ap.parse_args()
 
-    kyart = resolve_kyart(args.kylinartifacts_dir)
-    plat = args.platform or host_platform()
+    # The repo root is derived from THIS file, never from the current directory:
+    # `kyart` resolves the manifest / lock / vendor link relative to its CWD, so a
+    # caller running the wrapper from a subdirectory would otherwise write a stray
+    # `kylinartifacts.json` there and link the package in the wrong place.
+    repo_root = Path(__file__).resolve().parents[1]
+    os.chdir(repo_root)
 
-    out = Path(tempfile.mkdtemp(prefix="kylinocr-kylinmask-"))
-    cmd = [sys.executable, str(kyart), "pull", "--product", "kylinmask",
-           "--platform", plat, "--version", args.version, "--out", str(out)]
-    print(f"==> {' '.join(cmd)}")
-    if subprocess.run(cmd).returncode != 0:
-        sys.exit(f"error: pull failed for kylinmask {args.version} ({plat})")
-    tarballs = sorted(out.glob("*.tar.gz"))
-    if len(tarballs) != 1:
-        sys.exit(f"error: expected exactly one tarball, got {tarballs}")
+    kyart = resolve_kyart(args.kylinartifacts_dir, repo_root)
+    if kyart is None:
+        log("ERROR: KylinArtifacts CLI (kyart) not found. Set --kylinartifacts-dir, "
+            "KYLINARTIFACTS_DIR, or KYLIN_OPC_DIR; git is required to auto-provision.")
+        return 2
 
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
-    with tarfile.open(tarballs[0]) as tf:
-        tf.extractall(OUT, filter="data")
+    ensure_manifest(repo_root, PRODUCT, VERSION)
 
-    # KYLINMASK_ROOT sanity: CMake locates include/kylinmask.hpp + lib/kylinmask.
-    for rel in ("include/kylinmask.h", "include/kylinmask.hpp", "lib"):
-        if not (OUT / rel).exists():
-            sys.exit(f"error: pulled artifact missing {rel}")
-    print(f"==> vendored kylinmask {args.version} ({plat}) at {OUT}")
-    print(f"==> next: cmake -DKYLINMASK_ROOT={OUT} ...")
+    # `install` reads the committed kylinartifacts.json, resolves the runtime
+    # dependency CLOSURE (each package declares its own requirements in its
+    # in-package `<product>.json`), pulls + links it into vendor/, and writes the
+    # lock. NON-frozen on purpose: a single committed lock records one host
+    # platform, so `--frozen` would link THAT platform's binary on every runner
+    # (a silently wrong arch rather than an error). Non-frozen resolves each
+    # host's own arch and still verifies sha256 (fail-closed, built into kyart).
+    if args.frozen:
+        cmd = [sys.executable, str(kyart), "install", "--frozen"]
+    else:
+        cmd = [sys.executable, str(kyart), "install"]
+    log("running: " + " ".join(cmd))
+    r = subprocess.run(cmd, check=False)
+    if r.returncode != 0:
+        log("ERROR: kyart failed (exit %d)" % r.returncode)
+        return r.returncode
+
+    link = Path(LINK_DIR)
+    # The env contract the consumer reads is KYLINMASK_DIR (the package root); this
+    # repo's C++ build additionally accepts KYLINMASK_ROOT as the CMake hint, and
+    # scripts/build.py honours both. Print both so either loader finds the package.
+    log("binary ready at %s — build against it via: export KYLINMASK_ROOT=%s"
+        % (link, link))
+    print("export KYLINMASK_DIR=%s" % link.resolve())
+    print("export KYLINMASK_ROOT=%s" % link.resolve())
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

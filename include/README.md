@@ -14,8 +14,10 @@ convention:
 | `core/local/OCR/PaddleOCR/rec/include/kylin_rec.h` | text recognition (CTC decode) |
 | `core/local/OCR/PaddleOCR/include/kylin_ocr.h` | combined det+rec pipeline + `kylin_image_rotate180` |
 
-The same headers are staged into the published artifact at
-`dist/packages/include/kylin/{cls,ocr,det,rec}/...` by `scripts/build.py`.
+The same headers are staged (via `cmake --install`) under the per-target install
+prefix `build/<platform>/<config>/stage/include/kylin/{cls,ocr,det,rec}/...` by
+`scripts/build.py`, and `package` collects that prefix's `lib/` + `include/` into
+the delivery staging root `build/dist/`.
 
 Per `kylin-sdk-architecture.md` §2.2 the ABI is **stable / additive-only**:
 - passes only opaque handles, POD structs, `int` error codes, and

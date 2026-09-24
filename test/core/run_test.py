@@ -48,6 +48,25 @@ IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"]
 
 # --- Temp directory (per AGENTS.md §9: {system-user-temp}/<app-name>/) ---
 TEMP_DIR = Path(tempfile.gettempdir()) / "Kylin"
+
+
+def staged_lib_dir():
+    """`<repo>/build/<slug>/release/stage/lib` for the host, else the expected path.
+
+    `scripts/build.py build --platform <slug> --lang cpp` is the single producer of
+    the native libs; there is no second `dist/packages/` root any more.
+    """
+    slugs = {
+        "darwin": ("darwin-arm64", "darwin-x64"),
+        "linux": ("linux-x64", "linux-arm64"),
+        "win32": ("windows-x64",),
+    }.get(sys.platform, ())
+    for slug in slugs:
+        candidate = SDK_ROOT / "build" / slug / "release" / "stage" / "lib"
+        if candidate.is_dir():
+            return candidate
+    fallback = {"darwin": "darwin-x64", "linux": "linux-x64"}.get(sys.platform, "windows-x64")
+    return SDK_ROOT / "build" / fallback / "release" / "stage" / "lib"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -102,15 +121,16 @@ def compile_runner():
         runner_bin = TEMP_DIR / "kylin_test_runner_macos"
 
         # KylinOcrCore calls the kylin_cls C ABI (direction classifier) from
-        # the C++ shared core. Link the packaged libkylin_cls (staged by
-        # scripts/package.sh into dist/packages/lib) and add rpaths so the
+        # the C++ shared core. Link the staged libkylin_cls (scripts/build.py
+        # installs it into build/<slug>/release/stage/lib) and add rpaths so the
         # runner can find it and its onnxruntime dependency at runtime.
-        dist_lib = SDK_ROOT / "dist" / "packages" / "lib"
+        dist_lib = staged_lib_dir()
         cls_lib = dist_lib / "libkylin_cls.dylib"
         if not cls_lib.is_file():
             print(
-                f"Error: {cls_lib} not found. Run `./scripts/package.sh` first "
-                "to build and stage the core libraries.",
+                f"Error: {cls_lib} not found. Run "
+                "`python3 scripts/build.py build --platform darwin-x64 --lang cpp` "
+                "first to build and stage the core libraries.",
                 file=sys.stderr,
             )
             sys.exit(2)

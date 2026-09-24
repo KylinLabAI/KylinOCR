@@ -25,7 +25,7 @@ access to github.com. No pub tooling needed.
 Usage:
     python fetch_kylin_ocr.py                 # use ./kylin_ocr.version, ./vendor
     python fetch_kylin_ocr.py --version v0.0.1 --out ../SanCask/vendor
-    python fetch_kylin_ocr.py --repo KylinLabAI/KylinOCR
+    python fetch_kylin_ocr.py --repo KylinLabAI/KylinOCR-SDK
 """
 
 from __future__ import annotations
@@ -42,11 +42,13 @@ import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-# The GitHub org/owner that hosts the source repo and its Releases.
-# NOTE: `KylinLab.OPC` is the local KylinAgents repo, NOT a GitHub owner —
-# using it here made every fetch 404. The GitHub mirror is KylinLabAI/<repo>
-# (Gitee origin is KylinLab/<repo>).
-DEFAULT_REPO = "KylinLabAI/KylinOCR"
+# The GitHub repo that hosts the SDK's Releases (Engine §11 / B.4b: the SOURCE
+# repo never carries binary assets, so the release lives on the external
+# `<AppName>-SDK` repo — `.github/workflows/release.yml` creates it on the first
+# official tag). The Gitee mirror of that repo is `KylinLab/KylinOCR-SDK`.
+# NOTE: `KylinLab.OPC` is the local KylinAgents repo, NOT a GitHub owner — using it
+# here made every fetch 404.
+DEFAULT_REPO = "KylinLabAI/KylinOCR-SDK"
 VERSION_FILENAME = "kylin_ocr.version"
 GITHUB_API = "https://api.github.com/repos/{repo}/releases/tags/{tag}"
 

@@ -14,15 +14,20 @@
 docs/engineering
 docs/production
 
-# SDK (centralized dist/build)
-dist/packages/
-dist/build/
-dist/out/
-# Pulled KylinMask SDK (scripts/pull-kylinmask.py, KYLINMASK_ROOT layout)
-dist/kylinmask/
-build/
-# E2E install target (tools/build.py --e2e, mirrors ci.yml e2e-core)
-/bin/
+# ── SDK artifact root (OutputFolder §0) ───────────────────────────────────────
+# `build/` is the SINGLE root for every build output: toolchain intermediates
+# (`build/<platform>/<config>/{gen,obj,lib,bin,stage,test,pkg}`), the delivery
+# staging root (`build/dist/`) and the dependency cache (`build/.cache/`) all live
+# INSIDE it. There is deliberately NO second top-level `dist/`, `out/`, `target/`
+# or `bin/` rule: those roots were removed, and an ignored-but-live second root is
+# exactly the multi-root defect the contract forbids.
+/build/
+
+# ── Vendored binary dependencies (pulled from KylinArtifacts) ────────────────
+# `kyart install` links the declared packages here (node_modules analogy); the
+# DECLARATION (`kylinartifacts.json`) and the LOCK (`kylinartifacts.lock`) are
+# committed — only the dependency ENTITY is ignored.
+/vendor/
 
 # Java wrapper (Maven/Gradle build output, not source)
 wrappers/java/target/
@@ -46,11 +51,17 @@ ninja_*
 .flutter-plugins-dependencies
 .gradle/
 .gradle.v2/
+# Flutter's OWN per-package output dirs (`flutter test`/`flutter build` inside a
+# wrapper or example create these). They are toolchain entities of those
+# packages, NOT an artifact root — the SDK's single artifact root is `/build/`
+# above, which is anchored to the repo root precisely so it cannot swallow these.
+wrappers/dart/build/
+wrappers/dart/android/build/
+examples/*/build/
 
-# Python (release.yml / cleanup.yml skill audit, rule 16)
+# Python (the in-repo build script + helpers)
 __pycache__/
 *.pyc
-scripts/__pycache__/
 
 # iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never

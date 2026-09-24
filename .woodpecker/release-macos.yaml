@@ -1,0 +1,98 @@
+# .woodpecker/release-macos.yaml
+#
+# KylinOCR SDK — OFFICIAL RELEASE (vX.Y.Z, no -rcN): the macOS BUILDER workflow.
+# Generated per skill app-ci-workflow-creator (references/woodpecker-release.yaml).
+# Sibling files (one workflow per file — see the notes at the top of release-verify.yaml):
+#   release-verify.yaml   linux/amd64    version gate (runs first)
+#   release-macos.yaml    (this file)    darwin/amd64   darwin-x64 core + the dart-any binding
+#   release-hub.yaml      linux/amd64    depends_on: [ release-macos ]
+#
+# There is no release-windows.yaml: the Windows agent cannot build any deliverable of this
+# repo (evidence block at the top of ci-macos.yaml) and routing a step there would fail the
+# whole release under `--strict`.
+#
+# ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
+# * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).
+# * OS routing: the WORKFLOW-level `labels: { platform: darwin/amd64 }` map ONLY (the macOS
+#   agent is an amd64 binary on an Intel Mac — a `darwin/arm64` label hangs `pending`).
+# * MANUAL-TRIGGER SAFE (Rule 22 — no forge webhook): `when.event: [tag, manual]`;
+#   version from RELEASE_TAG (manual) / CI_COMMIT_TAG (tag). The -rc/official split is
+#   enforced TWICE: by the scheduling `when.evaluate` gate below (plain expr-lang over the
+#   pipeline variable NAMES — see the note there) and by the in-script guard at the top of
+#   this step, so the track stays correct even if the gate is ever bypassed.
+# * Rule 0: every build/test/package/publish step is ONE call to scripts/build.py.
+# * This workflow needs NO secret: it only builds and pushes to the guest Samba share.
+labels: { platform: darwin/amd64 }
+depends_on: [ release-verify ]
+when:
+  event: [ tag, manual ]
+  # when-level gate (inverse of the ci-* gate): an OFFICIAL vX.Y.Z run schedules ONLY the
+  # release-* files, so a pre-release never lists them at all. Plain expr-lang over the
+  # pipeline variables. A raw dollar-brace sequence INSIDE `evaluate:` breaks the config —
+  # there is no safe form (a plain name is substituted or emptied, and the doubled escape
+  # collapses to a literal token expr-lang rejects) — never write one there. Elsewhere only
+  # a MALFORMED sequence (a payload that is not a variable name) is fatal, anywhere in the
+  # file including comments, while a well-formed one is silently substituted — so the
+  # doubled form belongs in prose and the plain form only in the commands that deliberately
+  # resolve at parse time.
+  evaluate: 'not ((RELEASE_TAG + CI_COMMIT_TAG) contains "-rc")'
+steps:
+  # ─── macOS agent: test + darwin-x64 core + the dart-any binding (official) ──
+  - name: build-macos
+    image: bash
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+    commands:
+      - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
+      # Pre-release guard: the release-* track is for OFFICIAL vX.Y.Z only. An -rc
+      # pre-release is delivered by the ci-* track (KylinArtifacts only — Engine §5), so
+      # this whole workflow is a no-op for it.
+      - |
+        case "$${RELEASE_TAG}$${CI_COMMIT_TAG}" in
+          *-rc*) echo "pre-release $${RELEASE_TAG}: release-macos skipped (use the ci-* track)."; exit 0;;
+        esac
+      # Materialize the declared KylinMask binary dependency (Rule 18.1 / consume-kylin-sdk:
+      # scripts/pull-kylinmask.py -> `kyart install`). Best-effort ON PURPOSE: without it the
+      # native core is skipped (logged, documented) while the platform-independent Dart
+      # binding still ships — never a source fallback.
+      - "python3 scripts/pull-kylinmask.py || echo 'notice KylinMask not materialized - native core build is skipped (the source-only Dart package still ships)'"
+      # smoke + conformance for EVERY binding this repo declares (`scripts/build.py` LANGS).
+      # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
+      # into a hard failure on any host that cannot build every registered language.
+      # (`wrappers/swift` / `wrappers/java` are source-consumed bindings that are not
+      # declared as deliverable `--lang` values — see the recorded gap in scripts/README.md.)
+      - python3 "$SCRIPT" test --lang cpp,dart --version "$TAG" --strict
+      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` binding. One
+      # host per `-any` (Rule 15/20): the binding is platform-independent, so ci-macos and
+      # release-macos never collide in build/dist/.
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
+      - ls -l build/dist/
+      # push delivery staging to the zero-credential Samba bridge (guest mount).
+      # /tmp survives between workflows on the local backend, so drop a stale mount point
+      # first — otherwise mount_smbfs fails with "already mounted" on a re-run after a
+      # previous run died before its umount.
+      - umount /tmp/km-art 2>/dev/null || true
+      - mkdir -p /tmp/km-art && mount_smbfs //guest@192.168.3.158/artifacts /tmp/km-art
+      # repo-scoped run key: CI_PIPELINE_NUMBER is a PER-REPO counter, so a number-only key
+      # is shared by every repo on the fleet and another repo's run would overwrite this one
+      - SHARE_KEY="$CI_REPO_OWNER-$CI_REPO_NAME/$CI_PIPELINE_NUMBER"
+      - DEST="/tmp/km-art/$SHARE_KEY/macos"
+      # wipe FIRST: this push replaces this run's macos/ level, it never merges with an
+      # earlier run that happened to use the same number
+      - rm -rf "$DEST"
+      # the destination's multi-level parents must exist first: macOS ships rsync 2.6.9
+      # (no --mkpath), which does NOT create them — create them on the mounted share.
+      # The hub reads macos/dist, so it MUST land there (not macos/build/dist).
+      - mkdir -p "$DEST/dist" "/tmp/km-art/$SHARE_KEY/_meta"
+      - rsync -a --prune-empty-dirs build/dist/ "$DEST/dist/"
+      # provenance stamp the hub verifies before it copies anything: this is what turns
+      # "another repo's files under our number" into a loud failure instead of a wrong publish
+      - |
+        { echo "repo=$CI_REPO";            echo "owner=$CI_REPO_OWNER"
+          echo "name=$CI_REPO_NAME";       echo "number=$CI_PIPELINE_NUMBER"
+          echo "sha=$CI_COMMIT_SHA";       echo "tag=$TAG"
+          echo "event=$CI_PIPELINE_EVENT"; echo "os=macos"
+        } > "/tmp/km-art/$SHARE_KEY/_meta/macos.txt"
+      - umount /tmp/km-art || true

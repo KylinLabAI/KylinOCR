@@ -5,10 +5,11 @@ Kylin C ABI (`libkylin_ocr`, `libkylin_cls`) with no wrapper framework.
 
 ## Prerequisites
 
-- `core/local` built and staged by `scripts/package.sh` into `dist/packages/`:
+- `core/local` built and staged by `scripts/build.py` into
+  `build/<platform>/release/stage/`:
 
   ```bash
-  ./scripts/package.sh
+  python3 scripts/build.py build --platform darwin-x64 --lang cpp     # adjust the slug
   ```
 
 - A cls ONNX model (e.g. `core/local/models/cls/ch_ppocr_mobile_v2.0_cls.onnx`).
@@ -18,13 +19,13 @@ Kylin C ABI (`libkylin_ocr`, `libkylin_cls`) with no wrapper framework.
 ```bash
 cd examples/core_only_cpp
 g++ main.cpp -o cls_demo \
-  -I../../dist/packages/include/kylin/cls \
-  -I../../dist/packages/include/kylin/ocr \
-  -L../../dist/packages/lib -lkylin_ocr -lkylin_cls
+  -I../../build/darwin-x64/release/stage/include/kylin/cls \
+  -I../../build/darwin-x64/release/stage/include/kylin/ocr \
+  -L../../build/darwin-x64/release/stage/lib -lkylin_ocr -lkylin_cls
 ```
 
-Add `-Wl,-rpath,$PWD/../../dist/packages/lib` if the shared libs are not in the
-dynamic linker search path at runtime.
+Add `-Wl,-rpath,$PWD/../../build/darwin-x64/release/stage/lib` if the shared libs
+are not in the dynamic linker search path at runtime.
 
 ## Run
 

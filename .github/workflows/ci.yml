@@ -17,14 +17,24 @@ on:
   push:
     tags:
       - 'v*-rc*'
+  # `workflow_dispatch` is a DELIBERATE no-op off a tag: every job is guarded by the
+  # `-rc` assertion below, and a manual dispatch off a branch reports a branch name
+  # (never `...-rc...`), so no job runs. It exists so the workflow can be re-run from
+  # the UI against a `vX.Y.Z-rcN` tag ref, which is the only dispatch that does work.
   workflow_dispatch:
 
 permissions:
   contents: read
+  # The publish job deletes THIS run's artifacts (Rule 1); that needs actions:write.
+  actions: write
 
 env:
   # Pin the KylinArtifacts tooling checkout used by `publish --kylinartifacts-dir`.
+  # Both the ref and the remote are repo VARIABLES (Rule 18) — never hard-coded into
+  # the clone URL, so the fleet can point at the Gitee primary or the GitHub mirror
+  # without editing the workflow.
   KYLINARTIFACTS_VERSION: ${{ vars.KYLINARTIFACTS_VERSION || 'master' }}
+  KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
 
 jobs:
   # ── build + package the Dart SDK binding (platform-independent) ───────────
@@ -73,19 +83,12 @@ jobs:
         include:
           - platform: darwin-arm64
             runner: macos-latest
-            os-arch: darwin-arm64
           - platform: darwin-x64
             runner: macos-13
-            os-arch: darwin-amd64
           - platform: linux-x64
             runner: ubuntu-latest
-            os-arch: linux-amd64
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            os-arch: linux-arm64
           - platform: windows-x64
             runner: windows-latest
-            os-arch: windows-amd64
     steps:
       - uses: actions/checkout@v4
 
@@ -97,12 +100,11 @@ jobs:
           ORT_VERSION="1.18.1"
           ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
           mkdir -p "$ORT_ROOT"
-          case "${{ matrix.os-arch }}" in
-            linux-amd64)   pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
-            linux-arm64)    pkg="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz" ;;
-            darwin-*)       pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
-            windows-amd64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
-            *) echo "::error::Unsupported os-arch ${{ matrix.os-arch }}"; exit 1 ;;
+          case "${{ matrix.platform }}" in
+            linux-x64)    pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            darwin-*)     pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            windows-x64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *) echo "::error::Unsupported platform ${{ matrix.platform }}"; exit 1 ;;
           esac
           url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
           echo "Downloading $url"
@@ -113,40 +115,34 @@ jobs:
           echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
           echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
 
-      # KylinArtifacts tooling is required to pull the KylinMask SDK. Pinned via
-      # KYLINARTIFACTS_VERSION (workflow env). Best-effort: if gitee is unreachable
-      # the KylinMask pull (and thus the native core build) is skipped — the Dart
-      # binding still ships.
-      - name: Provision KylinArtifacts tooling
+      # Rule 18.1 — materialize the DECLARED KylinMask binary dependency before
+      # build/test. The declaration is the committed kylinartifacts.json and the
+      # wrapper runs `kyart install` (pull + sha256 verify + link at
+      # vendor/kylinmask) — never a git clone of a source package. The tooling
+      # checkout is pinned by KYLINARTIFACTS_VERSION (workflow env) and passed
+      # explicitly. Best-effort: without the package build.py logs a skip for the
+      # native core and the platform-independent Dart binding still ships.
+      - name: Materialize the KylinMask binary dependency
         shell: bash
         continue-on-error: true
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
-            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
-
-      # KylinMask C SDK (the only external C++ dep). Pulled from KylinArtifacts;
-      # scripts/build.py then resolves it via KYLINMASK_ROOT.
-      - name: Provision KylinMask SDK
-        shell: bash
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          python3 scripts/pull-kylinmask.py --platform ${{ matrix.os-arch }} \
-            --version "${KYLINMASK_PIN:-v0.1.0-rc1}" \
-            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
-          echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/dist/kylinmask" >> "$GITHUB_ENV"
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
+          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
 
       # Build + package the per-platform native core. Restricted to `--lang cpp`
-      # so no Dart/Flutter toolchain is needed on these runners. Best-effort at the
-      # job level: if the C++ toolchain or KylinMask SDK cannot be provisioned on a
-      # runner, the native core is skipped and this job still succeeds — the
-      # platform-independent Dart binding (dart-any) ships regardless. `--strict`
-      # enforces the version gate so a genuine build regression is still surfaced
-      # (as a non-fatal warning here) rather than silently shipping a broken asset.
+      # so no Dart/Flutter toolchain is needed on these runners. NO
+      # `continue-on-error` here ON PURPOSE: `--strict` exists so CI can never be
+      # "green but missing pieces". `build.py` already takes the documented
+      # best-effort path when ONNX Runtime / KylinMask are absent (it logs a skip),
+      # and `package --strict` then fails because nothing was collected — which is
+      # the correct, LOUD outcome for a platform row that produced no deliverable.
+      # Tolerating the failure instead would hide a real compile regression behind a
+      # green run while uploading nothing (the exact anti-pattern the row must avoid).
       - name: Build native core (scripts/build.py)
-        continue-on-error: true
         env:
           VERSION: ${{ github.ref_name }}
         run: |
@@ -212,14 +208,17 @@ jobs:
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
-            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
 
       - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.ref_name }}
         run: |
+          # No --platform / --release-type: `publish` derives each asset's platform
+          # from its own filename and attaches the release type from the version
+          # shape (-rcN => non-official) itself (Engine §4.4 / PackageConfig §8).
           python3 scripts/build.py --config release publish \
-            --platform any --version "$VERSION" --strict \
+            --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
 
       - name: Notify
@@ -229,3 +228,23 @@ jobs:
           echo "  version  ${{ github.ref_name }}  (non-official)"
           echo "  assets   dart-any + per-platform native cores"
           echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"
+
+      # Rule 1 / Rule 2: once the QA packages are in the store the per-run
+      # `upload-artifact` copies are dead weight (they count against the shared
+      # storage pool). Delete THIS run's artifacts only — the run_id endpoint, never
+      # a name filter, so a concurrent run's artifacts are never touched.
+      # `retention-days: 1` stays as the safety net if this step is skipped.
+      - name: Delete this run's build artifacts
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GH_CI_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ids=$(gh api --paginate \
+            "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id')
+          if [ -z "$ids" ]; then echo "No artifacts for this run."; exit 0; fi
+          for id in $ids; do
+            echo "Deleting artifact ID: $id"
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done

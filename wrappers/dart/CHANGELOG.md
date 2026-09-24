@@ -1,3 +1,16 @@
+## Unreleased
+
+- Release-process correction (qa-release-manager / app-ci-workflow-creator):
+  **one** publish endpoint — `scripts/build.py publish` — for every channel. The
+  legacy manual publisher `scripts/publish-kylinocr.py` is retired, and the store
+  shape is migrated to the contract: product `kylinocr` with the composite
+  **slot** `dart-any` (and `<os>-<arch>` for a native core) instead of the legacy
+  separate products `kylinocr-dart` / `kylinocr-models`. Consumers pull with
+  `kyart pull --product kylinocr --version <tag> --platform dart-any`.
+- The user-facing binary release now lives on the external `KylinLabAI/KylinOCR-SDK`
+  repo (mirrored to Gitee `KylinLab/KylinOCR-SDK`) — never on this source repo; the
+  consumer tool `scripts/fetch_kylin_ocr.py` targets it.
+
 ## 0.1.0
 
 - Release process alignment (qa-release-manager / app-ci-workflow-creator):
@@ -13,7 +26,8 @@
   (`clean.py --prune-daily`, keep newest per product, manifest kept in sync).
 - `scripts/publish-kylinocr.py`: `--all-platforms` for CI publishing, pinned
   tooling via `--kylinartifacts-dir`, release type derived from the version
-  shape (`-rcN` → non-official).
+  shape (`-rcN` → non-official). *(Retired in Unreleased — superseded by
+  `scripts/build.py publish`.)*
 
 ## 0.0.2
 

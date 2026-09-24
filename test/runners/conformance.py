@@ -13,7 +13,7 @@ any checkout.
 
 Usage:
   python3 test/runners/conformance.py \
-      --lib-dir dist/build/<platform>/<config>/lib \
+      --lib-dir build/<slug>/release/stage/lib \
       --models models \
       --image test/assets/sample.png \
       --golden test/runners/golden.json

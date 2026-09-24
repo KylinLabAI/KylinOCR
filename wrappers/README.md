@@ -8,15 +8,18 @@ logic" iron rule). All computation lives in `core/local` (C ABI).
 
 | Language | Path | Status | Notes |
 |----------|------|--------|-------|
-| Dart | `dart/` | ✅ real | FFI over `libkylin_ocr`/`libkylin_cls`. Also hosts the `OcrEngine` facade (see below). |
-| Swift | `swift/` | ✅ real | SwiftPM package; `dlopen` FFI over the staged native lib. |
-| Java | `java/` | ✅ real | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. |
+| Dart | `dart/` | ✅ real · published | FFI over `libkylin_ocr`/`libkylin_cls`. Also hosts the `OcrEngine` facade (see below). Ships as the published `dart-any` asset (`--lang dart`). |
+| Swift | `swift/` | ✅ real · source-only | SwiftPM package; `dlopen` FFI over the staged native lib. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; see `scripts/README.md`). |
+| Java | `java/` | ✅ real · source-only | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; no Maven toolchain on the CI fleet). |
 | objc | `objc/` | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. |
 
 The remaining SSoT languages (rust, python, go, node, js-lite, kotlin) are not
 yet authored; `kotlin` is covered by the Java (JVM) binding. When added, register
 them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` + `EXTRA_VERSION_MANIFESTS`
 and add a `run_step` branch — never inline build commands into CI YAML.
+"Registered" is what makes a language a **deliverable**: `LANGS` is the set the CI
+`--lang` union must cover, so a binding that stages no `<language>-any` asset must
+stay out of it (that is why `swift` / `java` are source-only today).
 
 ## The `OcrEngine` facade (Dart) is intentional
 

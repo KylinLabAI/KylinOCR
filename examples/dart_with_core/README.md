@@ -9,10 +9,11 @@ See `examples/dart_with_wrapper` for the high-level `OcrEngine` facade instead.
 
 ## Prerequisites
 
-1. Build and stage the core libraries (this writes `dist/packages/lib/`):
+1. Build and stage the core libraries (this writes
+   `build/<platform>/release/stage/lib/`):
 
    ```bash
-   ./scripts/package.sh
+   python3 scripts/build.py build --platform darwin-x64 --lang cpp     # adjust the slug
    ```
 
 2. A cls ONNX model. The default is the SDK-bundled
@@ -59,7 +60,7 @@ On macOS the shared libs are not in the default dyld search path. If
 the staged libs (and ONNX Runtime if it lives outside `/usr/local/lib`):
 
 ```bash
-DYLD_LIBRARY_PATH="$PWD/../../dist/packages/lib:/usr/local/lib" \
+DYLD_LIBRARY_PATH="$PWD/../../build/darwin-x64/release/stage/lib:/usr/local/lib" \
   dart run bin/dart_with_core.dart <path-to-raw-rgb>
 ```
 

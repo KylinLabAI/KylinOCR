@@ -6,8 +6,13 @@
 # auto-classifies the tag as an official release (no -rc), so publish pushes to
 # KylinArtifacts as an official, non-prerelease asset (Engine: release_type gate).
 #
-# Native cores are built best-effort per platform (skipped if ONNX/KylinMask
-# cannot be provisioned on a runner) — the Dart binding (dart-any) always ships.
+# Native cores are built per platform; a row whose dependency provisioning fails
+# FAILS LOUDLY (`package --strict` collects nothing) instead of uploading nothing
+# behind a green run. The Dart binding (dart-any) ships from the ubuntu job.
+#
+# Distribution (B.4b): KylinArtifacts is the internal channel; the user-facing
+# binary assets go to the external `KylinLabAI/KylinOCR-SDK` release repo (mirrored
+# to Gitee `KylinLab/KylinOCR-SDK`) — NEVER to this SOURCE repo.
 
 name: KylinOCR Release
 
@@ -19,13 +24,23 @@ on:
     tags:
       - 'v*'
       - '!v*-rc*'
+  # A dispatch off a branch is a deliberate no-op (every job asserts the ref is not
+  # `-rc`, and a branch name never is); it exists to re-run the workflow against a
+  # `vX.Y.Z` tag ref from the UI.
   workflow_dispatch:
 
 permissions:
   contents: write
+  # The publish job deletes THIS run's artifacts after a successful release (Rule 1).
+  actions: write
 
 env:
+  # Pin the KylinArtifacts tooling checkout used by `publish --kylinartifacts-dir`.
+  # Both the ref and the remote are repo VARIABLES (Rule 18) — never hard-coded into
+  # the clone URL, so the fleet can point at the Gitee primary or the GitHub mirror
+  # without editing the workflow.
   KYLINARTIFACTS_VERSION: ${{ vars.KYLINARTIFACTS_VERSION || 'master' }}
+  KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
 
 jobs:
   build-test-package:
@@ -61,19 +76,12 @@ jobs:
         include:
           - platform: darwin-arm64
             runner: macos-latest
-            os-arch: darwin-arm64
           - platform: darwin-x64
             runner: macos-13
-            os-arch: darwin-amd64
           - platform: linux-x64
             runner: ubuntu-latest
-            os-arch: linux-amd64
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            os-arch: linux-arm64
           - platform: windows-x64
             runner: windows-latest
-            os-arch: windows-amd64
     steps:
       - uses: actions/checkout@v4
       - name: Provision ONNX Runtime
@@ -83,12 +91,11 @@ jobs:
           ORT_VERSION="1.18.1"
           ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
           mkdir -p "$ORT_ROOT"
-          case "${{ matrix.os-arch }}" in
-            linux-amd64)   pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
-            linux-arm64)    pkg="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz" ;;
-            darwin-*)       pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
-            windows-amd64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
-            *) echo "::error::Unsupported os-arch ${{ matrix.os-arch }}"; exit 1 ;;
+          case "${{ matrix.platform }}" in
+            linux-x64)    pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            darwin-*)     pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            windows-x64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *) echo "::error::Unsupported platform ${{ matrix.platform }}"; exit 1 ;;
           esac
           url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
           echo "Downloading $url"
@@ -98,25 +105,24 @@ jobs:
           ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
           echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
           echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
-      - name: Provision KylinArtifacts tooling
+      # Rule 18.1 — the declared KylinMask binary dependency is materialized by the
+      # wrapper (`kyart install`), never by cloning a source package.
+      - name: Materialize the KylinMask binary dependency
         shell: bash
         continue-on-error: true
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
-            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
-      - name: Provision KylinMask SDK
-        shell: bash
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          python3 scripts/pull-kylinmask.py --platform ${{ matrix.os-arch }} \
-            --version "${KYLINMASK_PIN:-v0.1.0-rc1}" \
-            --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
-          echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/dist/kylinmask" >> "$GITHUB_ENV"
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
+          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
+      # NO `continue-on-error` ON PURPOSE: `--strict` exists so CI can never be
+      # "green but missing pieces". `build.py` itself takes the documented best-effort
+      # path when ONNX Runtime / KylinMask are absent (logged skip), and
+      # `package --strict` then fails because nothing was collected — the correct,
+      # LOUD outcome for a platform row that produced no deliverable.
       - name: Build native core (scripts/build.py)
-        continue-on-error: true
         env:
           VERSION: ${{ github.ref_name }}
         run: |
@@ -174,24 +180,56 @@ jobs:
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
-            https://gitee.com/KylinLab/KylinArtifacts.git "$KA_DIR"
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
       - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.ref_name }}
         run: |
+          # No --platform / --release-type (Engine §4.4 / PackageConfig §8): the
+          # script derives each asset's platform from its own filename and the
+          # release type from the version shape (no -rc => official).
           python3 scripts/build.py --config release publish \
-            --platform any --version "$VERSION" --strict \
+            --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
-      - name: Cut GitHub Release (source repo)
+      - name: Cut the SDK release (external <AppName>-SDK repo)
         env:
           VERSION: ${{ github.ref_name }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # B.4b: binary assets never land on the SOURCE repo — the external SDK
+          # repo is the licensed-consumer channel.
+          GITHUB_APP_REPO: ${{ vars.GITHUB_APP_REPO || 'KylinLabAI/KylinOCR-SDK' }}
+          GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
         run: |
           set -euo pipefail
+          gh repo view "$GITHUB_APP_REPO" >/dev/null 2>&1 || \
+            gh repo create "$GITHUB_APP_REPO" --public \
+              --description "KylinOCR SDK releases"
           # Attach EVERY asset in build/dist (dart-any binding + per-platform
-          # native cores) so the GitHub Release is the complete SDK drop.
-          gh release create "$VERSION" build/dist/* \
-            --title "$VERSION" --generate-notes --latest
+          # native cores) so the release is the complete SDK drop.
+          # Idempotent re-publish: overwrite the assets instead of failing.
+          gh release view "$VERSION" --repo "$GITHUB_APP_REPO" >/dev/null 2>&1 \
+            && gh release upload "$VERSION" build/dist/* --repo "$GITHUB_APP_REPO" --clobber \
+            || gh release create "$VERSION" build/dist/* \
+                 --repo "$GITHUB_APP_REPO" --title "$VERSION" --generate-notes --latest
+
+      # Rule 1 / Rule 2: the release owns the assets now, so the per-run
+      # `upload-artifact` copies are dead weight. Delete THIS run's artifacts only —
+      # the run_id endpoint, never a name filter, so a concurrent run's artifacts
+      # (e.g. a parallel ci.yml run) are never touched. `retention-days: 1` remains
+      # the safety net if this step is skipped.
+      - name: Delete this run's build artifacts
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GH_CI_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ids=$(gh api --paginate \
+            "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id')
+          if [ -z "$ids" ]; then echo "No artifacts for this run."; exit 0; fi
+          for id in $ids; do
+            echo "Deleting artifact ID: $id"
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done
 
   # ─── Mirror to Gitee (SDK channel) ────────────────────────────────
   # KylinOCR is an SDK (Engine §11 / B.4b): the official release is also mirrored
@@ -203,7 +241,7 @@ jobs:
     needs: [publish-release]
     runs-on: ubuntu-latest
     env:
-      GITHUB_APP_REPO: ${{ github.repository }}
+      GITHUB_APP_REPO: ${{ vars.GITHUB_APP_REPO || 'KylinLabAI/KylinOCR-SDK' }}
       GITEE_OWNER: ${{ vars.GITEE_OWNER || 'KylinLab' }}
       GITEE_REPO: KylinOCR-SDK
       GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}

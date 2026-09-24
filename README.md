@@ -20,8 +20,9 @@ integrate the binary/core artifact.
 - **Thin wrappers only** — Dart/Java/Swift Wrappers just register a channel
   and delegate to the core; no OCR logic is reimplemented. (ObjC was removed in
   favor of Swift; see `wrappers/README.md`.)
-- **Centrally distributed** — package artifacts land in `dist/packages/`
-  (lib + include), build outputs in `dist/build/`.
+- **Centrally distributed** — `scripts/build.py` is the single build entry point:
+  it stages the native core (lib + include) under `build/<platform>/<config>/`
+  and collects the delivery-ready assets into `build/dist/`.
 
 ## Repository layout
 
@@ -35,9 +36,12 @@ KylinOCR/
 ├── examples/        # integration demos (core_only_cpp, dart_with_core, dart_with_wrapper)
 ├── test/            # centralized tests (core + wrappers layered)
 ├── docs/            # architecture + API docs
-├── dist/            # centralized distribution (gitignored except .gitkeep + README)
-└── scripts/         # build / sync / package -> dist / build_docs
+└── scripts/         # build entry (build.py) / sync / build_docs
 ```
+
+All build output lands in the single root `build/` (gitignored): the per-platform
+working tree `build/<platform>/<config>/` and the delivery staging root
+`build/dist/`.
 
 ## Which integration path should I use?
 
@@ -46,7 +50,7 @@ wrappers are just convenience bindings over it.
 
 | If you…                                            | Use                            | What you get                                          |
 |----------------------------------------------------|--------------------------------|-------------------------------------------------------|
-| Control the platform, want zero runtime deps      | `core/` C ABI / prebuilt lib    | Full cls/det/rec/ocr control, no wrapper, `dist/packages` |
+| Control the platform, want zero runtime deps      | `core/` C ABI / prebuilt lib    | Full cls/det/rec/ocr control, no wrapper, staged `build/<platform>/<config>/stage` |
 | Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | OcrEngine facade delegating to core/local + system/cloud providers |
 | Are interop-only from another language            | `wrappers/<lang>/`              | Thin channel + delegation layer, headers included     |
 | Don't want on-device inference at all            | cloud API (optional)            | HTTP provider, opt-in, e.g. `cloud_ocr_provider.dart` |
@@ -58,7 +62,7 @@ Decision flow:
 2. **In a Flutter app?** → `wrappers/dart` —
    `core` vs `wrapper` facade (see `examples/dart_with_core`,
    `examples/dart_with_wrapper`).
-3. **Everywhere else (Java/Swift/ObjC)?** → the matching `wrappers/<lang>/`.
+3. **Everywhere else (Java/Swift)?** → the matching `wrappers/<lang>/`.
 4. **Prefer remote processing?** → enable the cloud provider on top of core.
 
 ## Documentation
@@ -77,11 +81,14 @@ Authored documentation lives in the product draft and is surfaced here through t
 ## Building & packaging
 
 ```bash
-# Build core/local and stage artifacts into dist/packages/
-./scripts/package.sh
+# Build a target's native core and collect the delivery-ready assets.
+# (Staged: build/<platform>/release/stage/{lib,include}; collected: build/dist/.)
+python3 scripts/build.py build --platform darwin-x64 --lang cpp
+python3 scripts/build.py package --platform darwin-x64
 ```
 
-See `core/local/README.md` for the detailed build matrix (Desktop/CI, Android
+See `scripts/README.md` for the full subcommand/parameter contract and
+`core/local/README.md` for the detailed build matrix (Desktop/CI, Android
 Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
 
 ## Getting Started (for consumers)
@@ -90,27 +97,34 @@ Pick an integration path from [Which integration path should I use?](#which-inte
 
 - **C/C++ / zero-dependency**: use `core/` (prebuilt lib or FFI over the C ABI `kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*`).
 - **Flutter / Dart**: depend on `wrappers/dart` (`package:kylin_ocr`).
-- **Other languages**: use the matching `wrappers/<lang>/` (Java/Swift/ObjC) thin binding.
+- **Other languages**: use the matching `wrappers/<lang>/` (Java/Swift) thin binding.
 
 Models (~9 MB) are downloaded separately and run fully offline via ONNX Runtime.
 
 ## Development
 
 ```bash
-# Build core/local and stage artifacts into dist/packages/
-./scripts/package.sh
+# Materialize the KylinMask binary dependency declared in kylinartifacts.json
+# (kyart install -> vendor/kylinmask; the lock file is committed).
+python3 scripts/pull-kylinmask.py
+
+# Build / test / package a target (build/<platform>/<config>/, collect into build/dist/)
+python3 scripts/build.py build --platform darwin-x64 --lang cpp,dart
+python3 scripts/build.py test --lang cpp,dart
+python3 scripts/build.py package --platform darwin-x64
 
 # Run the centralized test suite (core + wrappers)
 # see test/ for the layered test layout
 ```
 
-See `core/local/README.md` for the full build matrix (Desktop/CI, Android Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
+See `scripts/README.md` for the build-script contract and `core/local/README.md` for the full build matrix (Desktop/CI, Android Gradle, iOS/macOS CocoaPods/SPM, Windows MSBuild).
 
 ## Contributing
 
 1. Fork and create a feature branch.
 2. Keep the C ABI (`kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*`) stable — wrappers only delegate.
-3. Run `./scripts/package.sh` and the relevant `test/` suite before opening a PR.
+3. Run `python3 scripts/build.py build --platform <slug> --lang cpp,dart` and the
+   relevant `test/` suite before opening a PR.
 4. Open a PR describing the change and its platform impact.
 
 ## License
