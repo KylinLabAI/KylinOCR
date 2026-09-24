@@ -9,8 +9,8 @@ Recommended path: `scripts/build.py`.
 
 | Call | Purpose | Network |
 |------|---------|:---:|
-| `python3 scripts/build.py build --platform <p> --version <v> [--lang …] [--strict]` | build; artifacts land in `build/<p>/<c>/` | No |
-| `python3 scripts/build.py test [--lang …] [--strict]` | per-language smoke + cross-language conformance | No |
+| `python3 scripts/build.py build --platform <p> --version <v> [--lang …] [--allow-cross] [--strict]` | build; artifacts land in `build/<p>/<c>/` | No |
+| `python3 scripts/build.py test [--platform <p>] [--lang …] [--allow-cross] [--strict]` | per-language smoke + cross-language conformance | No |
 | `python3 scripts/build.py clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
 | `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
@@ -23,7 +23,7 @@ Recommended path: `scripts/build.py`.
 | `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade | §3.2 |
 | `--version` | CI passes an exact v-prefixed version, strictly consistent with the source tag; when omitted, read the repo package manifest (a `dev` fallback is an anti-pattern) | §3.3 |
 | `--strict` | **required for CI**: missing toolchain = fatal; also makes the tag == manifest gate fatal; local best-effort (prints `skip [lang]`) | §3.4 |
-| `--allow-cross` | opens a non-host-native target within the Engine §3 matrix on `build` / `package`. **Never required for `--platform any`** (host-independent, nothing to cross-compile). It is accepted but has no effect on `test` (no target selection) and on `publish` (which derives `--platform` from each asset's own filename and never re-validates it against the host matrix) | §3.2 |
+| `--allow-cross` | opens a non-host-native target within the Engine §3 matrix — it applies wherever `--platform` is resolved, i.e. `build`, `test` and `package` (all three call the same validator). **Never required for `--platform any`** (host-independent, nothing to cross-compile). It has no effect on `publish`, which derives each asset's platform from its own filename and never re-validates it against the host matrix | §3.2 |
 
 #### `--version` manifest resolution (ScriptContract §3.3)
 
@@ -152,10 +152,12 @@ bare scaffold). The KylinOCR-specific behaviour:
   the host has it, else CMake's platform default — forcing Ninja made the core unbuildable on a host
   without it, which `--strict` turns into a hard failure). Requires two external deps that are **not** in
   this repo — **ONNX Runtime** (via `ONNXRUNTIME_INCLUDE_DIR` / `ONNXRUNTIME_LIBDIR`) and the
-  **KylinMask SDK** (via `KYLINMASK_ROOT` / `KYLINMASK_DIR`, else the vendored `vendor/kylinmask` link
-  materialized by `scripts/pull-kylinmask.py`). The step is **best-effort**: when either is absent it
-  logs a skip and the Dart package is still assembled (source-only, native libs fetched separately by
-  consumers). On a provisioned machine it produces `kylinocr-<version>-<platform>.tar.gz` (lib + include)
+  **KylinMask SDK** (via `KYLINMASK_DIR`, the consume-kylin-sdk contract name, or its repo/CMake alias
+  `KYLINMASK_ROOT`, else the vendored `vendor/kylinmask` link materialized by
+  `scripts/pull-kylinmask.py`). When either is absent the step **skips locally and fails under
+  `--strict`** (`_missing_core_dep()`): the core is a declared deliverable, so CI must not go green
+  without it while a developer keeps the convenience skip. On a provisioned machine it produces
+  `kylinocr-<version>-<platform>.tar.gz` (lib + include)
   into `pkg/`. The macOS arch is pinned from the **requested** target slug
   (`darwin-arm64` → `arm64`, `darwin-x64` → `x86_64`) so a mislabeled artifact cannot be produced.
   iOS / Android / OHOS native cores are **not** built centrally (per-consumer SPM / Gradle / ohpm) — the
@@ -202,10 +204,29 @@ python3 scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock
 ```
 
 `kyart install` resolves the CLI itself (`--kylinartifacts-dir` > `KYLINARTIFACTS_DIR` >
-`$KYLIN_OPC_DIR/KylinArtifacts` > a one-off clone), sha256-verifies the package and links it at the
-gitignored `vendor/kylinmask/`; `build.py` then finds it through `KYLINMASK_ROOT` / `KYLINMASK_DIR`,
-else that vendor link. A missing package is a logged skip (the native core is not built), never a
-source fallback. Do **not** clone the KylinArtifacts git repo or hand-copy a binary.
+`$KYLIN_OPC_DIR/KylinArtifacts` > a one-off clone into `build/.cache/kylinartifacts`), sha256-verifies
+the package and links it at the gitignored `vendor/kylinmask/`; `build.py` then finds it through
+**`KYLINMASK_DIR`** (the consume-kylin-sdk contract name) or **`KYLINMASK_ROOT`** (this repo's CMake
+spelling / `core/local/README.md`) — either wins over the vendor link. Do **not** clone the
+KylinArtifacts git repo or hand-copy a binary.
+
+**The store is private, so the pull needs credentials — and that is a CI contract, not an
+afterthought.** The tooling reads `GITHUB_TOKEN` (GitHub-mirror release assets, via `gh`) and
+`GITEE_TOKEN` (the Gitee primary's `manifest.json`), while the fleet's *secrets* are named
+`GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step that touches the store —
+**builder and hub alike** — declares those two secrets via `from_secret` and maps them in the step's
+own command (`export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"`, `export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"`).
+Never rely on an ambient agent-env variable for this: a step runs with a **repointed `HOME`**, so `gh`
+has no stored login and an unmapped credential silently degrades to an anonymous request that the
+private mirror answers with `release not found`. (Verified on the fleet: unmapped ⇒ `gh release
+download … failed / release not found`; mapped ⇒ `sha256 ok` + link.)
+
+**A missing package is loud, not fatal-by-accident.** The core *links* KylinMask at CMake time
+(`core/local/CMakeLists.txt` `FATAL_ERROR`), so the cpp step's two-tier behaviour is: **`skip [lang]`
+locally** and **hard failure under `--strict`** (`_missing_core_dep()`) — CI must never report green
+with a declared deliverable (the native core) absent, and the platform-independent `dart` package is
+not a substitute for it. Upstream of that, the macOS builders run `scripts/pull-kylinmask.py` as a
+REQUIRED step (unlike KylinLogger, whose sink merely fails closed).
 
 **Distribution (Engine §11 / B.4b — SDK binary path).** Every asset is published to **KylinArtifacts**
 (`product: kylinocr`) by `publish`; the official release is also mirrored to the external **`KylinOCR-SDK`**

@@ -9,16 +9,41 @@ reads the committed `kylinartifacts.json`, pulls + sha256-verifies the package
 from KylinArtifacts and links it at `vendor/kylinmask/` — never a git clone of
 the KylinArtifacts repo, never a hand-copied binary, never source.
 
-Run from the repo root:
-    python scripts/pull-kylinmask.py            # dev: pull + link + write the lock
-    python scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock-pinned
+Run from anywhere (the repo root is derived from THIS file, then used as the CWD):
+    python3 scripts/pull-kylinmask.py            # dev: pull + link + write the lock
+    python3 scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock-pinned
 
-After a successful run the package is linked at `vendor/kylinmask/` and the
-build reads it through the `KYLINMASK_ROOT` env contract (see
-`core/local/README.md`); `scripts/build.py` exports/consumes the same root.
-Absent package ⇒ the native core build is skipped (documented, fail-closed).
+After a successful run the package is linked at `vendor/kylinmask/` and the build
+reads it through the `KYLINMASK_DIR` env contract (the consume-kylin-sdk name for the
+binary package root; `scripts/build.py` also accepts the repo/CMake spelling
+`KYLINMASK_ROOT` — see `core/local/README.md`). Absent package ⇒ the native core
+cannot be built: `scripts/build.py` logs a skip locally and FAILS under `--strict`,
+because the core is a declared deliverable.
 
-Copied from the consume-kylin-sdk skill helper; product/version pinned below.
+Credentials (the store is private; `kyart` reads these env names, not the secret
+names): `GITHUB_TOKEN` authenticates the GitHub-mirror release-asset download,
+`GITEE_TOKEN` authenticates the Gitee primary's `manifest.json` read. CI passes them
+by mapping the declared Woodpecker secrets in the step's own command
+(`export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"` / `GITEE_TOKEN="$GITEE_RELEASE_TOKEN"`);
+a developer relies on `gh auth login` + the git credential store.
+
+Copied from the consume-kylin-sdk skill helper (`scripts/pull_kylin_sdk.py`), with
+these deliberate deltas, recorded here so a re-copy does not silently revert them:
+  1. repo root from `Path(__file__).resolve().parents[1]` (+ `os.chdir`) instead of
+     `Path.cwd()` — kyart resolves the manifest/lock/link relative to its CWD, so
+     running this from a subdirectory must not scatter files there;
+  2. the auto-provisioned tooling cache is `build/.cache/kylinartifacts` (the single
+     artifact root / the location `scripts/build.py` already provisions into) rather
+     than the helper's `<repo>/.cache`;
+  3. `KYLINARTIFACTS_REPO` is the Gitee PRIMARY (this fleet's store of record, whose
+     `manifest.json` is authoritative) instead of the helper's GitHub mirror, matching
+     `scripts/build.py`'s own provisioning default; a caller points elsewhere with
+     `--kylinartifacts-dir` / `KYLINARTIFACTS_DIR`;
+  4. the helper's `--product` / `--version` flags and its `env_var_for()` are dropped:
+     this wrapper exists for exactly ONE product, so both are pins at the top of this
+     file (the skill's "the only place the product is hard-coded"), and the env contract
+     name is printed for both spellings the repo accepts.
+Product/version pinned below — the only place this repo hard-codes the product name.
 """
 import argparse
 import json
@@ -56,6 +81,7 @@ def resolve_kyart(explicit_dir, repo_root):
         cli = base / "scripts" / "kyart.py"
         if cli.is_file():
             return cli
+    # Delta 2 vs the skill helper: the single artifact root, not `<repo>/.cache/…`.
     dest = repo_root / "build" / ".cache" / "kylinartifacts"
     cli = dest / "scripts" / "kyart.py"
     if cli.is_file():
@@ -101,7 +127,10 @@ def main():
     ap = argparse.ArgumentParser(description="Consume KylinMask via kyart.")
     ap.add_argument("--kylinartifacts-dir")
     ap.add_argument("--frozen", action="store_true",
-                    help="CI: run `kyart install --frozen` (strict, lock-pinned)")
+                    help="run `kyart install --frozen` (strict, lock-pinned). Use ONLY where "
+                         "every run targets the ONE platform the committed lock records — a "
+                         "multi-platform fleet must use the default (non-frozen) mode, which "
+                         "resolves each host's own arch")
     args = ap.parse_args()
 
     # The repo root is derived from THIS file, never from the current directory:
@@ -137,11 +166,12 @@ def main():
         return r.returncode
 
     link = Path(LINK_DIR)
-    # The env contract the consumer reads is KYLINMASK_DIR (the package root); this
-    # repo's C++ build additionally accepts KYLINMASK_ROOT as the CMake hint, and
-    # scripts/build.py honours both. Print both so either loader finds the package.
-    log("binary ready at %s — build against it via: export KYLINMASK_ROOT=%s"
-        % (link, link))
+    # The consume-kylin-sdk env contract for KylinMask is KYLINMASK_DIR (the binary
+    # package root); this repo's C++ build also accepts KYLINMASK_ROOT (its CMake
+    # variable, see core/local/README.md) and scripts/build.py honours both. Print
+    # both so either loader finds the package.
+    log("binary ready at %s — build against it via: export KYLINMASK_DIR=%s "
+        "(KYLINMASK_ROOT is the accepted alias)" % (link, link))
     print("export KYLINMASK_DIR=%s" % link.resolve())
     print("export KYLINMASK_ROOT=%s" % link.resolve())
     return 0

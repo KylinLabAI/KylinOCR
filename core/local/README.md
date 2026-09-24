@@ -112,9 +112,14 @@ python scripts/pull-kylinmask.py    # -> vendor/kylinmask/ (version declared in 
 ```
 
 then pass `-DKYLINMASK_ROOT=<repo>/vendor/kylinmask` (or just export
-`KYLINMASK_ROOT`, which `scripts/build.py` forwards to CMake). The logger's
-sink-level redaction links against it — KylinMask is the only external dependency
-of the C++ core.
+`KYLINMASK_ROOT`, which `scripts/build.py` forwards to CMake). `KYLINMASK_DIR` is the
+consume-kylin-sdk contract name for the same package root and is what `build.py` probes
+first; `KYLINMASK_ROOT` remains the CMake variable's spelling. The logger's sink-level
+redaction links against it — KylinMask is the only external dependency of the C++ core.
+The store is private, so the pull itself needs credentials: the tooling reads
+`GITHUB_TOKEN` (GitHub-mirror release assets) and `GITEE_TOKEN` (Gitee primary manifest);
+the workflows map their declared `GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN` onto those
+names in the step that runs the pull.
 
 The logger redaction can be tested standalone (no ONNX Runtime needed):
 

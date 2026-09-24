@@ -107,8 +107,18 @@ Which docs to read by task type:
   `kylinartifacts.json` (product `kylinmask`, version pinned there) and
   materialized by `scripts/pull-kylinmask.py` (`kyart install` → the gitignored
   `vendor/kylinmask/`, sha256-verified by kyart); `kylinartifacts.lock` is
-  committed. Build/link via `KYLINMASK_ROOT` (see `core/local/README.md`) —
-  never by cloning the KylinArtifacts git repo or vendoring KylinMask source.
+  committed. Build/link via `KYLINMASK_DIR` (the consume-kylin-sdk contract name)
+  or `KYLINMASK_ROOT` (this repo's CMake spelling) — never by cloning the
+  KylinArtifacts git repo or vendoring KylinMask source.
+  The store is **private**, so the pull needs credentials: the tooling reads
+  `GITHUB_TOKEN` (GitHub-mirror assets) and `GITEE_TOKEN` (Gitee primary), while the
+  fleet's secrets are `GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step
+  that touches the store declares those secrets via `from_secret` and maps them in its
+  own command — a step runs with a repointed `HOME`, so an unmapped credential degrades
+  to an anonymous request the mirror answers with `release not found`.
+  Because the core LINKS KylinMask, a missing package is `skip [lang]` locally and a
+  **hard failure under `--strict`** (`_missing_core_dep()`): a green CI run must never
+  hide a missing native core.
   Other platform packaging (Android JNI per-ABI `.so`, iOS/macOS) must ship the
   KylinMask native library and is tracked as a follow-up.
 

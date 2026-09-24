@@ -7,8 +7,9 @@
 # KylinArtifacts as an official, non-prerelease asset (Engine: release_type gate).
 #
 # Native cores are built per platform; a row whose dependency provisioning fails
-# FAILS LOUDLY (`package --strict` collects nothing) instead of uploading nothing
-# behind a green run. The Dart binding (dart-any) ships from the ubuntu job.
+# FAILS LOUDLY (`build --strict` fails inside the step, so `package` never runs)
+# instead of uploading nothing behind a green run. The Dart binding (dart-any)
+# ships from the ubuntu job.
 #
 # Distribution (B.4b): KylinArtifacts is the internal channel; the user-facing
 # binary assets go to the external `KylinLabAI/KylinOCR-SDK` release repo (mirrored
@@ -106,22 +107,35 @@ jobs:
           echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
           echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
       # Rule 18.1 — the declared KylinMask binary dependency is materialized by the
-      # wrapper (`kyart install`), never by cloning a source package.
+      # wrapper (`kyart install`), never by cloning a source package. Same credential
+      # vocabulary as the Woodpecker builders/hub: the two declared secrets mapped to the
+      # env names the store tooling reads (`GITHUB_TOKEN` for the GitHub-mirror assets,
+      # `GITEE_TOKEN` for the private Gitee primary's tooling clone + manifest.json).
+      # Best-effort ON PURPOSE: an unreachable store must still reach the LOUD failure at
+      # the build step below rather than dying here.
       - name: Materialize the KylinMask binary dependency
         shell: bash
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          # The primary is PRIVATE: authenticate the clone through git's env-config, so
+          # nothing is written to disk and no token reaches a command line.
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
           echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
       # NO `continue-on-error` ON PURPOSE: `--strict` exists so CI can never be
-      # "green but missing pieces". `build.py` itself takes the documented best-effort
-      # path when ONNX Runtime / KylinMask are absent (logged skip), and
-      # `package --strict` then fails because nothing was collected — the correct,
-      # LOUD outcome for a platform row that produced no deliverable.
+      # "green but missing pieces", and `build.py` makes a missing core dependency FATAL
+      # under `--strict` (skip only in the local best-effort tier) — a row that cannot
+      # produce its native core goes red instead of uploading nothing behind a green run.
       - name: Build native core (scripts/build.py)
         env:
           VERSION: ${{ github.ref_name }}
@@ -179,6 +193,12 @@ jobs:
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          # The store's Gitee primary is PRIVATE — same credential contract as the
+          # builders' materialization step (GITEE_RELEASE_TOKEN, supplied through git's
+          # env-config so nothing is written to disk and no token reaches a command line).
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
       - name: Publish (scripts/build.py publish)
@@ -188,6 +208,10 @@ jobs:
           # No --platform / --release-type (Engine §4.4 / PackageConfig §8): the
           # script derives each asset's platform from its own filename and the
           # release type from the version shape (no -rc => official).
+          # Same credential vocabulary as the Woodpecker hub: GITHUB_TOKEN (already in
+          # the job env) + GITEE_TOKEN, the name the store tooling reads for the private
+          # Gitee primary's manifest.
+          export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
           python3 scripts/build.py --config release publish \
             --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
@@ -256,7 +280,11 @@ jobs:
         run: |
           VERSION="${{ github.ref_name }}"
           EXISTS="false"
-          RELEASES=$(curl -s "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases?access_token=${GITEE_RELEASE_TOKEN}&per_page=100")
+          # The token travels in curl's STDIN config, never in argv or an on-disk file
+          # (secret rule: pipe it, do not put it on a command line).
+          RELEASES=$(printf 'url = "%s"\n' \
+            "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases?access_token=${GITEE_RELEASE_TOKEN}&per_page=100" \
+            | curl -s --config -)
           if echo "$RELEASES" | jq -e ".[] | select(.tag_name == \"${VERSION}\")" > /dev/null 2>&1; then
             EXISTS="true"
             echo "  ⏩ Gitee release ${VERSION} already exists — skipping mirror."
@@ -275,19 +303,25 @@ jobs:
         run: |
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}")
           if [ "$HTTP_CODE" = "200" ]; then exit 0; fi
-          curl -s -X POST "https://gitee.com/api/v5/orgs/${GITEE_OWNER}/repos" \
-            -H "Content-Type: application/json" \
-            -d "{\"access_token\":\"${GITEE_RELEASE_TOKEN}\",\"name\":\"${GITEE_REPO}\",\"description\":\"KylinOCR SDK Releases\",\"private\":\"false\"}" > /dev/null
+          # Body (which carries the token) goes over STDIN, not argv — and the token is
+          # read by jq from its OWN environment (env.GITEE_RELEASE_TOKEN), never as an
+          # `--arg` (which would put it in jq's argv).
+          BODY=$(jq -n --arg name "$GITEE_REPO" \
+            '{access_token:env.GITEE_RELEASE_TOKEN,name:$name,description:"KylinOCR SDK Releases",private:"false"}')
+          printf '%s' "$BODY" | curl -s -X POST "https://gitee.com/api/v5/orgs/${GITEE_OWNER}/repos" \
+            -H "Content-Type: application/json" --data-binary @- > /dev/null
       - name: Create Gitee release
         id: gitee_release
         if: steps.mirror-check.outputs.skip != 'true'
         run: |
           VERSION="${{ github.ref_name }}"
-          jq -n --arg access_token "$GITEE_RELEASE_TOKEN" --arg tag_name "$VERSION" --arg name "$VERSION" \
+          # Built in a shell variable and piped to curl: the release body carries the
+          # token, so it must never be written to a (world-readable, never-deleted) file.
+          BODY=$(jq -n --arg tag_name "$VERSION" --arg name "$VERSION" \
             --rawfile body /tmp/gitee-mirror/release-notes.md --arg target_commitish "master" \
-            '{access_token:$access_token,tag_name:$tag_name,name:$name,body:$body,target_commitish:$target_commitish}' > /tmp/gitee-release-body.json
-          RESPONSE=$(curl -s -X POST "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases" \
-            -H "Content-Type: application/json" -d @/tmp/gitee-release-body.json)
+            '{access_token:env.GITEE_RELEASE_TOKEN,tag_name:$tag_name,name:$name,body:$body,target_commitish:$target_commitish}')
+          RESPONSE=$(printf '%s' "$BODY" | curl -s -X POST "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases" \
+            -H "Content-Type: application/json" --data-binary @-)
           RELEASE_ID=$(echo "$RESPONSE" | jq -r '.id')
           if [ -z "$RELEASE_ID" ] || [ "$RELEASE_ID" = "null" ]; then
             echo "❌ Failed to create Gitee release: $RESPONSE"; exit 1
@@ -307,8 +341,13 @@ jobs:
               echo "  ⚠ SKIP (>$((100*1024*1024)) bytes, exceeds Gitee 100MB cap): $ASSET_NAME"; continue
             fi
             echo "  Uploading: $ASSET_NAME"
-            UPLOAD_RESP=$(curl -s -X POST "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files" \
-              -F "access_token=${GITEE_RELEASE_TOKEN}" -F "file=@${asset}")
+            # Multipart fields via curl's STDIN config (verified: it builds the identical
+            # `access_token` + `file` form), so the token stays out of argv.
+            UPLOAD_RESP=$(printf 'form = "access_token=%s"\nform = "file=@%s"\n' \
+              "$GITEE_RELEASE_TOKEN" "$asset" \
+              | curl -s -X POST \
+                "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files" \
+                --config -)
             echo "    → $(echo "$UPLOAD_RESP" | jq -r '.id // .message // "ok"')"
           done
           echo "✓ All assets uploaded."

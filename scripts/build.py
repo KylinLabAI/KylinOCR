@@ -547,16 +547,24 @@ def ensure_layout(platform_slug, config):
 def _resolve_kylinmask_opt():
     """Non-failing KylinMask resolver. Returns the SDK root Path or None.
 
-    Order (consume-kylin-sdk env contract): explicit `KYLINMASK_ROOT` → the
-    package root env alias `KYLINMASK_DIR` → the vendored link `vendor/kylinmask`
-    populated by `scripts/pull-kylinmask.py` (`kyart install`). Does NOT auto-pull
-    (that is network-dependent and belongs to an explicit caller) — the cpp step
-    treats None as 'native build not possible here'.
+    Order: the consume-kylin-sdk CONTRACT name `KYLINMASK_DIR` (the binary package
+    root) → `KYLINMASK_ROOT`, the repo/CMake spelling of the same thing (the repo's
+    own CMakeLists variable, and what `core/local/README.md` documents) → the
+    vendored link `vendor/kylinmask` populated by `scripts/pull-kylinmask.py`
+    (`kyart install`). The resolved root is handed to CMake as `-DKYLINMASK_ROOT=`.
+    Does NOT auto-pull (network-dependent, belongs to an explicit caller) — the cpp
+    step turns None into `skip [lang]` locally and a hard failure under `--strict`.
     """
-    for var in ("KYLINMASK_ROOT", "KYLINMASK_DIR"):
+    for var in ("KYLINMASK_DIR", "KYLINMASK_ROOT"):
         env = os.environ.get(var, "").strip()
         if env and Path(env).is_dir():
-            return Path(env)
+            root = Path(env)
+            # A stale export must not SHADOW a freshly pulled `vendor/kylinmask`: only
+            # accept a dir that actually looks like a package root, otherwise keep
+            # looking (the CMake `FATAL_ERROR` would otherwise be the first symptom).
+            if (root / "include").is_dir() or (root / "lib").is_dir():
+                return root
+            log("  cpp: %s=%s holds neither include/ nor lib/ — ignoring it" % (var, root))
     vendor = REPO_ROOT / "vendor" / "kylinmask"
     if vendor.is_dir():
         return vendor
@@ -649,7 +657,27 @@ def assemble_dart_package(root, version):
         shutil.rmtree(str(stage), ignore_errors=True)
 
 
-def run_step(lang, phase, root, platform_slug, config, version=""):
+def _missing_core_dep(what, how, strict):
+    """A missing DEPENDENCY of the native core: `skip [lang]` locally, fatal under `--strict`.
+
+    ScriptContract §3.4's two tiers exist so "a machine that cannot produce this language"
+    is a logged skip for a developer and a hard failure in CI. A binary dependency of the
+    core is exactly that case: a silent skip here let a pre-release report `success` while
+    publishing NO native core (only the platform-independent dart package), and the core is
+    a DECLARED deliverable (`LANGS` / an explicit `--lang cpp`). So: keep the developer's
+    skip, make CI red — the failure must never hide behind a green run.
+    """
+    msg = "cpp: %s not found — the native core cannot be built here" % what
+    if strict:
+        fail(msg + "\n  fix: " + how + "\n  CI never passes with a declared deliverable "
+             "missing, and the source-only dart package is NOT a substitute for the core.")
+    # Same `skip [lang]` shape the toolchain probe prints (ScriptContract §3.4), so the
+    # documented wording and the log agree.
+    log("  skip [cpp]: " + what + " not found — the native core cannot be built here "
+        "(best-effort tier; --strict makes this fatal)")
+
+
+def run_step(lang, phase, root, platform_slug, config, version, strict):
     """KylinOCR toolchain glue (ScriptContract §0: thin wrapper, zero business logic).
 
     `build`  cpp → build the native OCR core via CMake (configure/build/install inline,
@@ -675,22 +703,24 @@ def run_step(lang, phase, root, platform_slug, config, version=""):
             log("  cpp: %s native core is built per-consumer (SPM/Gradle/ohpm); "
                 "skipping central build" % platform_slug)
             return
-        # Best-effort native core: build it only when the external C++ deps
-        # (KylinMask SDK + ONNX Runtime) are present. When they are not (e.g. a CI
-        # runner that only needs to publish the source Dart package, or a fresh
-        # checkout), skip the native build instead of failing — the Dart package is
-        # still assembled and is consumable (native libs are fetched separately at
-        # consumer build time via scripts/fetch_kylin_ocr.py). This keeps `build`
-        # green everywhere while still producing the full deliverable on a
-        # properly-provisioned machine (ScriptContract §3.4 best-effort default).
+        # The native core needs two external C++ deps: the KylinMask SDK (pulled from
+        # KylinArtifacts — see scripts/pull-kylinmask.py) and ONNX Runtime. When one is
+        # absent the step follows ScriptContract §3.4's two tiers: `skip [lang]` for a
+        # developer, FATAL under `--strict` (see _missing_core_dep — a green CI run with
+        # no native core is the failure mode this exists to prevent).
         km = _resolve_kylinmask_opt()
         if km is None:
-            log("  cpp: KylinMask SDK not found — skipping native core build "
-                "(dart package will be source-only)")
+            _missing_core_dep(
+                "KylinMask SDK",
+                "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
+                "KYLINMASK_DIR / KYLINMASK_ROOT at a package root holding "
+                "include/kylinmask.hpp + lib/", strict)
             return
         if not _onnx_present():
-            log("  cpp: ONNX Runtime not found — skipping native core build "
-                "(dart package will be source-only)")
+            _missing_core_dep(
+                "ONNX Runtime",
+                "set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR, or install ONNX "
+                "Runtime under /usr/local", strict)
             return
         build_dir = root / "obj" / "cmake"
         stage_dir = root / "stage"
@@ -813,7 +843,8 @@ def cmd_build(args):
     root = ensure_layout(platform_slug, args.config)
     log("build %s %s %s (%s)" % (PRODUCT, version, platform_slug, args.config))
     for lang in langs:
-        run_step(lang, "build", root, platform_slug, args.config, version)
+        run_step(lang, "build", root, platform_slug, args.config, version,
+                 strict=args.strict)
     # after build, must print the local direct-connect environment variable hint (ScriptContract §2.1 / Consumption §3)
     log("%s=%s" % (ENVVAR, root / "lib"))
     return 0
@@ -827,7 +858,8 @@ def cmd_test(args):
     version = resolve_version(args.version, args.strict)
     log("test %s %s %s (%s)" % (PRODUCT, version, platform_slug, args.config))
     for lang in langs:
-        run_step(lang, "test", root / "test", platform_slug, args.config, version)
+        run_step(lang, "test", root / "test", platform_slug, args.config, version,
+                 strict=args.strict)
     return 0
 
 

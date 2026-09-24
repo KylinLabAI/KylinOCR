@@ -142,7 +142,12 @@ steps:
       - rm -rf "$KYLINARTIFACTS_DIR"
       - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # kyart publish needs a GitHub token for the store's mirror-release assets
+      # The declared secrets are mapped to the env names the store tooling reads, in the
+      # SAME shape the builders use (one credential vocabulary across the whole pipeline):
+      # GITHUB_TOKEN for the GitHub-mirror release assets, GITEE_TOKEN for the private Gitee
+      # primary's manifest/API reads.
       - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
+      - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
       # thin caller: the script owns publish + release-type (derived from -rcN);
       # the caller NEVER passes --release-type (Engine §4.4 / PackageConfig §8).
       # The store tooling creates the mirror release itself, anchored on the tag ref that

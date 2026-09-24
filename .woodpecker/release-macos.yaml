@@ -21,7 +21,12 @@
 #   pipeline variable NAMES — see the note there) and by the in-script guard at the top of
 #   this step, so the track stays correct even if the gate is ever bypassed.
 # * Rule 0: every build/test/package/publish step is ONE call to scripts/build.py.
-# * This workflow needs NO secret: it only builds and pushes to the guest Samba share.
+# * Secrets: `from_secret`, per step — the SAME names, tier and event flags as the hub
+#   (one credential vocabulary across the whole pipeline). A builder needs them because
+#   Rule 18.1 makes it materialize the DECLARED binary dependency before it builds, and
+#   the store is private: `GH_CI_PUBLIC_TOKEN` reads the GitHub-mirror release assets,
+#   `GITEE_RELEASE_TOKEN` reads the private Gitee primary's `manifest.json`. Never rely on
+#   ambient agent-env variables for this — the declared secret IS the contract.
 labels: { platform: darwin/amd64 }
 depends_on: [ release-verify ]
 when:
@@ -43,8 +48,15 @@ steps:
     environment:
       PRODUCT: kylinocr
       SCRIPT: scripts/build.py
+      # Store read credentials — the same secret NAMES the hub declares (global tier, both
+      # created via the Web UI/REST with UPPERCASE names and enabled for `manual`).
+      GH_CI_PUBLIC_TOKEN:
+        from_secret: GH_CI_PUBLIC_TOKEN
+      GITEE_RELEASE_TOKEN:
+        from_secret: GITEE_RELEASE_TOKEN
     commands:
       - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
+      - set -e
       # Pre-release guard: the release-* track is for OFFICIAL vX.Y.Z only. An -rc
       # pre-release is delivered by the ci-* track (KylinArtifacts only — Engine §5), so
       # this whole workflow is a no-op for it.
@@ -52,11 +64,38 @@ steps:
         case "$${RELEASE_TAG}$${CI_COMMIT_TAG}" in
           *-rc*) echo "pre-release $${RELEASE_TAG}: release-macos skipped (use the ci-* track)."; exit 0;;
         esac
-      # Materialize the declared KylinMask binary dependency (Rule 18.1 / consume-kylin-sdk:
-      # scripts/pull-kylinmask.py -> `kyart install`). Best-effort ON PURPOSE: without it the
-      # native core is skipped (logged, documented) while the platform-independent Dart
-      # binding still ships — never a source fallback.
-      - "python3 scripts/pull-kylinmask.py || echo 'notice KylinMask not materialized - native core build is skipped (the source-only Dart package still ships)'"
+      # Materialize the declared KylinMask binary dependency BEFORE building (Rule 18.1 /
+      # consume-kylin-sdk: scripts/pull-kylinmask.py -> `kyart install`). REQUIRED, not
+      # best-effort: the core LINKS KylinMask at CMake time, so without it there is no native
+      # core — and `--strict` turns that into a hard failure below rather than a green run
+      # with a missing deliverable.
+      # The exports map the declared secrets onto the names the store tooling reads
+      # (`GITHUB_TOKEN` for the GitHub-mirror assets, `GITEE_TOKEN` for the private Gitee
+      # primary's manifest.json) in the same command block, so they stay in scope.
+      # One shell script per step (Rule 19: the local backend concatenates ALL of a step's
+      # `commands:` into one script), so these exports stay in scope for the pull below —
+      # the same shape the hub uses for its own store credentials.
+      - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
+      - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+      # `gh`'s HTTP/2 download can be reset mid-stream by the network ("stream error:
+      # stream ID 1; PROTOCOL_ERROR") — observed once on this agent, transient, not a
+      # credential problem. The fetch is REQUIRED, so retry a couple of times and still
+      # FAIL when it never works. NOTE: `break` + a flag, NEVER `&& exit 0` — a step's
+      # `commands:` are concatenated into ONE shell script (Rule 19), so an `exit` here
+      # would end the WHOLE step and report green having built nothing.
+      - |
+        PULL_OK=""
+        for attempt in 1 2 3; do
+          if python3 scripts/pull-kylinmask.py; then PULL_OK=1; break; fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "pull attempt $attempt failed; retrying in 10s"
+            sleep 10
+          fi
+        done
+        if [ -z "$PULL_OK" ]; then
+          echo "ERROR: KylinMask not materialized after 3 attempts (see the log above)"
+          exit 1
+        fi
       # smoke + conformance for EVERY binding this repo declares (`scripts/build.py` LANGS).
       # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
       # into a hard failure on any host that cannot build every registered language.

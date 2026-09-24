@@ -66,13 +66,14 @@ jobs:
           path: build/dist/
           retention-days: 1
 
-  # ── per-platform native cores (best-effort) ─────────────────────────────
+  # ── per-platform native cores ───────────────────────────────────────────
   # Each runner builds its target's native core via scripts/build.py and
-  # uploads the resulting kylinocr-<ver>-<platform>.tar.gz. When ONNX Runtime
-  # or the KylinMask SDK cannot be provisioned on a runner, the build step
-  # skips the native core (best-effort) and that platform's asset is simply
-  # absent — the Dart binding (dart-any) still ships. This keeps CI green
-  # without forcing every runner to provision the full C++ toolchain.
+  # uploads the resulting kylinocr-<ver>-<platform>.tar.gz. There is NO silent
+  # skip path: `build.py` makes a missing core dependency (ONNX Runtime /
+  # KylinMask) FATAL under `--strict`, so a row that cannot provision its
+  # toolchain goes RED instead of shipping a pre-release with the platform's
+  # asset quietly missing. The platform-independent Dart binding (dart-any)
+  # ships from the `build-test-package` job above, which needs no C++ toolchain.
   build-native:
     name: Build native core (${{ matrix.platform }})
     if: contains(github.ref_name, '-rc')
@@ -119,29 +120,43 @@ jobs:
       # build/test. The declaration is the committed kylinartifacts.json and the
       # wrapper runs `kyart install` (pull + sha256 verify + link at
       # vendor/kylinmask) — never a git clone of a source package. The tooling
-      # checkout is pinned by KYLINARTIFACTS_VERSION (workflow env) and passed
-      # explicitly. Best-effort: without the package build.py logs a skip for the
-      # native core and the platform-independent Dart binding still ships.
+      # checkout is pinned by KYLINARTIFACTS_VERSION (workflow env).
+      # Same credential vocabulary as the Woodpecker builders/hub: the two declared
+      # secrets, mapped to the env names the store tooling reads — `GITHUB_TOKEN` for
+      # the GitHub-mirror release assets, `GITEE_TOKEN` for the private Gitee primary
+      # (tooling clone + manifest.json read). Without the mapping the download degrades
+      # to an anonymous request and the private mirror answers `release not found`.
+      # Best-effort ON PURPOSE here: if the store cannot be reached the row must still
+      # get as far as the LOUD failure at the build step below, not die at provisioning.
       - name: Materialize the KylinMask binary dependency
         shell: bash
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          # The primary is PRIVATE: authenticate the tooling clone through git's
+          # env-config, so nothing is written to disk and no token reaches a command
+          # line (child git/kyart processes inherit it).
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
           echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
 
       # Build + package the per-platform native core. Restricted to `--lang cpp`
       # so no Dart/Flutter toolchain is needed on these runners. NO
       # `continue-on-error` here ON PURPOSE: `--strict` exists so CI can never be
-      # "green but missing pieces". `build.py` already takes the documented
-      # best-effort path when ONNX Runtime / KylinMask are absent (it logs a skip),
-      # and `package --strict` then fails because nothing was collected — which is
-      # the correct, LOUD outcome for a platform row that produced no deliverable.
-      # Tolerating the failure instead would hide a real compile regression behind a
-      # green run while uploading nothing (the exact anti-pattern the row must avoid).
+      # "green but missing pieces", and `build.py` makes a missing core dependency
+      # FATAL under `--strict` (skip only in the local best-effort tier) — so a row
+      # that cannot produce its native core goes red instead of uploading nothing
+      # behind a green run. The core is a DECLARED deliverable; the
+      # platform-independent `dart` package is not a substitute for it.
       - name: Build native core (scripts/build.py)
         env:
           VERSION: ${{ github.ref_name }}
@@ -207,6 +222,12 @@ jobs:
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          # The store's Gitee primary is PRIVATE — same credential contract as the
+          # builders' materialization step (GITEE_RELEASE_TOKEN, supplied through git's
+          # env-config so nothing is written to disk and no token reaches a command line).
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
 
@@ -217,6 +238,10 @@ jobs:
           # No --platform / --release-type: `publish` derives each asset's platform
           # from its own filename and attaches the release type from the version
           # shape (-rcN => non-official) itself (Engine §4.4 / PackageConfig §8).
+          # Same credential vocabulary as the Woodpecker hub: GITHUB_TOKEN (already in
+          # the job env) + GITEE_TOKEN, the name the store tooling reads for the private
+          # Gitee primary's manifest.
+          export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
           python3 scripts/build.py --config release publish \
             --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
