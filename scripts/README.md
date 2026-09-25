@@ -49,7 +49,11 @@ When `--version` IS supplied (CI always forwards the source tag), the script com
 **every** probed manifest: the release core of the tag (`v1.2.0-rc1` → `1.2.0`) must equal the
 release core each manifest declares. A mismatch is a **warning** locally and **fatal** under
 `--strict` — so CI fails a drifting tag while a developer mid-bump is not blocked. The gate lives in
-the script (one implementation for local + CI); ci.yml must NOT inline a version comparison.
+the script (one implementation for local + CI); CI must NOT inline the **manifest gate** (the
+tag ↔ every-manifest comparison) anywhere — a second implementation would drift. A cheap,
+clearly-scoped pre-dispatch check of the canonical `VERSION` file alone (as
+`.woodpecker/release-verify.yaml` runs before the builder is scheduled) is a permitted duplicate,
+not a gate re-implementation.
 
 #### `package` sources (`PACKAGE_SOURCES`, OutputFolder §0)
 
@@ -60,6 +64,14 @@ intermediate `.so` / `.dylib` / `.a` left in `lib`/`bin` are NOT published as as
 that already carries the canonical asset name (including a `<language>` segment) is copied **verbatim**;
 only un-named files are renamed to the App form. `package` output is `build/dist/` — the single
 delivery staging root and the input of `publish`.
+
+> `package` **never wipes `build/dist/`** (unlike `build`, which owns and clears its per-target
+> dir): staging is additive so a multi-platform or two-phase packaging flow can accumulate one
+> version's assets across several `package` calls before a single `publish`. The consequence is
+> that STALE same-version files persist locally: before re-packaging a version you have already
+> staged, run `clean:artifact` / `clean:all` or remove `build/dist/` yourself — otherwise
+> `publish` forwards the stale file (it only fails on a version mismatch, not on staleness). CI
+> is unaffected: each local-backend workflow runs in a fresh workspace.
 
 > **Recorded decision — the `dart-any` asset is source-only by design.** The SDK rule for a language
 > package is "one `<language>-any` per version that embeds every published platform's core lib under

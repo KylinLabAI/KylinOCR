@@ -48,6 +48,13 @@ steps:
     environment:
       PRODUCT: kylinocr
       SCRIPT: scripts/build.py
+      # KylinArtifacts tooling for the pull step — provisioned EXPLICITLY, never via an
+      # ambient agent-env anchor: whether the launcher exports KYLIN_OPC_DIR is not a
+      # fleet guarantee, and the store is PRIVATE, so pull-kylinmask.py's unauthenticated
+      # fallback clone would always 401. Same shape as the hub (see below).
+      KYLINARTIFACTS_VERSION: master
+      KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
+      KYLINARTIFACTS_DIR: /tmp/kylinartifacts
       # Store read credentials — the same secret NAMES the hub declares (global tier, both
       # created via the Web UI/REST with UPPERCASE names and enabled for `manual`).
       GH_CI_PUBLIC_TOKEN:
@@ -77,6 +84,24 @@ steps:
       # the same shape the hub uses for its own store credentials.
       - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
       - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+      # Gitee git access for the tooling clone, through git's env-config (the same shape
+      # the hub uses): nothing written to disk, no token on a command line, and child git
+      # processes inherit it. `$${...}` keeps the secret for the shell (a secret is not
+      # in the parse-time env). The empty http(s).proxy entries keep the block identical
+      # to the hub's and are harmless on this host.
+      - export GIT_CONFIG_COUNT=3
+      - export GIT_CONFIG_KEY_0="http.proxy"
+      - export GIT_CONFIG_VALUE_0=""
+      - export GIT_CONFIG_KEY_1="https.proxy"
+      - export GIT_CONFIG_VALUE_1=""
+      - export GIT_CONFIG_KEY_2="url.https://oauth2:$${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
+      - export GIT_CONFIG_VALUE_2="https://gitee.com/"
+      # Provision the store tooling deterministically (hub shape): /tmp survives between
+      # workflows on the local backend, so drop a stale checkout first. pull-kylinmask.py
+      # resolves the CLI from $KYLINARTIFACTS_DIR and never needs its credential-less
+      # fallback clone.
+      - rm -rf "$KYLINARTIFACTS_DIR"
+      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # `gh`'s HTTP/2 download can be reset mid-stream by the network ("stream error:
       # stream ID 1; PROTOCOL_ERROR") — observed once on this agent, transient, not a
       # credential problem. The fetch is REQUIRED, so retry a couple of times and still

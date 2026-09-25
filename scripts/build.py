@@ -871,6 +871,22 @@ def cmd_build(args):
     for lang in langs:
         run_step(lang, "build", root, platform_slug, args.config, version,
                  strict=args.strict)
+    # Under `--strict` a declared native-core target must actually have produced its
+    # deliverable. The dependency checks and CMake itself already fail loudly, but a
+    # drifted install rule can make `cmake --install` stage NOTHING while every command
+    # above exits 0 — then no core tarball lands in pkg/, `package` still collects the
+    # platform-independent dart-any, and `publish` reports green with NO native core.
+    # That is exactly the failure mode `_missing_core_dep()` exists to prevent, so close
+    # it here: under `--strict` the core tarball is mandatory for every real
+    # <os>-<arch> target (the per-consumer ios/android/ohos slugs and build-stage-only
+    # slugs never reach this point — the platform validator rejects them first).
+    if args.strict and "cpp" in langs and platform_slug not in ("any",) + BUILD_STAGE_ONLY:
+        core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
+        if not core_tar.is_file():
+            fail("cpp: the native core deliverable '%s' was not produced — the build "
+                 "commands succeeded but staged nothing (install-rule drift). CI must "
+                 "never report green without the declared core (see _missing_core_dep)."
+                 % core_tar.name)
     # after build, must print the local direct-connect environment variable hint (ScriptContract §2.1 / Consumption §3)
     log("%s=%s" % (ENVVAR, root / "lib"))
     return 0

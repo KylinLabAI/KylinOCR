@@ -68,6 +68,9 @@ steps:
         from_secret: GITEE_RELEASE_TOKEN
     commands:
       - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
+      # Protect everything below (Rule 19: a step's commands are ONE shell script) —
+      # placed FIRST, before any other command, aligned with the builder files.
+      - set -e
       # Gitee git access through git's env-config: nothing on disk, no token on a command
       # line, and child git processes (kyart's clone/push) inherit it. An empty http(s).proxy
       # is required — this host's global socks5 proxy breaks git's GnuTLS handshake to
@@ -87,7 +90,6 @@ steps:
       # The hub runs ON the share host, so it reads the Samba share's SERVER path directly —
       # this is NOT /srv/artifacts (the `path =` line in smb.conf is
       # /home/kylinlab/woodpecker/artifacts).
-      - set -e
       # the SAME repo-scoped run key the builder used — the hub derives it from its own env
       - BRIDGE="/home/kylinlab/woodpecker/artifacts/$CI_REPO_OWNER-$CI_REPO_NAME/$CI_PIPELINE_NUMBER"
       # PROVENANCE FIRST: another repo (or a stale run) can leave a full, non-empty

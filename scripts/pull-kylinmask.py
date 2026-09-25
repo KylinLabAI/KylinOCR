@@ -108,6 +108,12 @@ def ensure_manifest(repo_root, product, version):
         except ValueError:
             log("WARNING: %s is not valid JSON; leaving it untouched" % path)
             return
+        # A valid-JSON-but-not-an-object file (a top-level list, say) must degrade to
+        # the same graceful warning as invalid JSON, not crash the pull with an
+        # unhandled AttributeError on `data.get`.
+        if not isinstance(data, dict):
+            log("WARNING: %s does not hold a JSON object; leaving it untouched" % path)
+            return
         if not isinstance(data.get("dependencies"), list):
             data["dependencies"] = []
         if "schema_version" not in data:
@@ -118,8 +124,15 @@ def ensure_manifest(repo_root, product, version):
             break
     else:
         data["dependencies"].append({"product": product, "version": version})
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    rendered = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8") == rendered:
+            return
+    except OSError as exc:
+        # A read failure here must not crash the pull — fall through to the write,
+        # which will surface any real permission problem loudly.
+        log("could not re-read %s for the no-op check (%s); rewriting" % (path, exc))
+    path.write_text(rendered, encoding="utf-8")
     log("declared %s@%s in %s" % (product, version, path))
 
 
