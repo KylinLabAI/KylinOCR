@@ -63,6 +63,16 @@ examples/*/build/
 __pycache__/
 *.pyc
 
+# Python packaging / venv toolchain entities of wrappers/python. The package is
+# assembled by `scripts/build.py assemble_python_package()` into build/, so an
+# in-place `pip install -e` / `python -m build` output is a local toolchain
+# artifact, never a deliverable.
+wrappers/python/build/
+wrappers/python/dist/
+wrappers/python/*.egg-info/
+wrappers/python/.venv/
+wrappers/python/venv/
+
 # iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
 # commit this copy — always edit core/native/ios/KylinOcrCore.swift.

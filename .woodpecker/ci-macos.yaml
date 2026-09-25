@@ -6,7 +6,7 @@
 # The pre-release pipeline is TWO files, because ONE `.woodpecker/<name>.yaml` file is
 # exactly ONE workflow (named after the file) and `labels:` is a workflow-level key — so
 # per-OS fan-out means one file per OS:
-#   ci-macos.yaml   (this file)  darwin/amd64   darwin-x64 native core + the dart-any binding
+#   ci-macos.yaml   (this file)  darwin/amd64   darwin-x64 native core + the dart-any / python-any bindings
 #   ci-hub.yaml                  linux/amd64    gathers the bridge + publishes
 # Their order is enforced by the WORKFLOW-level `depends_on:` in ci-hub.yaml (file names).
 # Official releases (non-rc `v*`) live in release-verify/-macos/-hub.yaml.
@@ -45,7 +45,7 @@
 #   no `labels:`, and a step-level `platform:` is not part of the schema — it is dropped,
 #   which would leave the workflow with no selector at all.
 # * Build-host topology (Engine §3.1 woodpecker-ci policy, derived from the fleet):
-#     - macOS agent (darwin/amd64): darwin-x64 native core + the dart-any binding. The
+#     - macOS agent (darwin/amd64): darwin-x64 native core + the dart-any / python-any bindings. The
 #       host was verified to carry cmake + clang, ONNX Runtime (/usr/local), flutter/dart
 #       (PUB_HOSTED_URL + FLUTTER_STORAGE_BASE_URL exported by the agent), swift, JDK 21 —
 #       and NO ninja, so `build.py` uses CMake's platform default generator (Unix
@@ -83,7 +83,7 @@ when:
   # resolve at parse time.
   evaluate: '(RELEASE_TAG + CI_COMMIT_TAG) contains "-rc"'
 steps:
-  # ─── macOS agent: test + darwin-x64 core + the dart-any binding ─────────────
+  # ─── macOS agent: test + darwin-x64 core + the dart-any / python-any bindings ──
   - name: build-macos
     image: bash
     environment:
@@ -174,15 +174,17 @@ steps:
       # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
       # into a hard failure on any host that cannot build every registered language. This
       # row is the union: `cpp` (smoke = the native build below), `dart` (`flutter analyze`
-      # + `flutter test`). `wrappers/swift` / `wrappers/java` are source-consumed bindings
-      # that are deliberately NOT declared as deliverable `--lang` values — see the recorded
+      # + `flutter test`), `python` (py_compile + optional KYLIN_OCR_LIB_DIR ABI smoke).
+      # `wrappers/swift` / `wrappers/java` are source-consumed bindings that are
+      # deliberately NOT declared as deliverable `--lang` values — see the recorded
       # gap in `scripts/README.md`.
-      - python3 "$SCRIPT" test --lang cpp,dart --version "$TAG" --strict
-      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` binding.
-      # The binding is platform-INDEPENDENT by design (thin glue over the C ABI that loads
-      # the core at run time), so ONE builder host produces each `-any` exactly once and no
-      # two hosts collide in build/dist/ (Rule 15).
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" test --lang cpp,dart,python --version "$TAG" --strict
+      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` and
+      # `python-any` bindings. Both bindings are platform-INDEPENDENT by design (thin
+      # glue over the C ABI that loads the core at run time), so ONE builder host
+      # produces each `-any` exactly once and no two hosts collide in build/dist/
+      # (Rule 15).
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
       - ls -l build/dist/
       # push delivery staging to the zero-credential Samba bridge (guest mount).

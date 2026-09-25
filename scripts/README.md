@@ -59,11 +59,11 @@ not a gate re-implementation.
 
 `package` collects **only** the subdirectories listed in `PACKAGE_SOURCES`. The scaffold default is
 `("bin", "lib", "pkg")`; **this repo narrows it to `("pkg",)`** because the deliverable is the
-`dart-any` package plus per-platform native cores, each already a pre-named tarball in `pkg/` — so the
-intermediate `.so` / `.dylib` / `.a` left in `lib`/`bin` are NOT published as assets. A staged file
-that already carries the canonical asset name (including a `<language>` segment) is copied **verbatim**;
-only un-named files are renamed to the App form. `package` output is `build/dist/` — the single
-delivery staging root and the input of `publish`.
+`dart-any` + `python-any` packages plus per-platform native cores, each already a pre-named tarball
+in `pkg/` — so the intermediate `.so` / `.dylib` / `.a` left in `lib`/`bin` are NOT published as
+assets. A staged file that already carries the canonical asset name (including a `<language>`
+segment) is copied **verbatim**; only un-named files are renamed to the App form. `package` output is
+`build/dist/` — the single delivery staging root and the input of `publish`.
 
 > `package` **never wipes `build/dist/`** (unlike `build`, which owns and clears its per-target
 > dir): staging is additive so a multi-platform or two-phase packaging flow can accumulate one
@@ -73,19 +73,21 @@ delivery staging root and the input of `publish`.
 > `publish` forwards the stale file (it only fails on a version mismatch, not on staleness). CI
 > is unaffected: each local-backend workflow runs in a fresh workspace.
 
-> **Recorded decision — the `dart-any` asset is source-only by design.** The SDK rule for a language
-> package is "one `<language>-any` per version that embeds every published platform's core lib under
-> `lib/<os>-<arch>/`, and a package step that finds ZERO native tarballs must fail". KylinOCR's binding
-> contract is deliberately different and is implemented by the wrapper's own loader
+> **Recorded decision — the `-any` language assets are source-only by design.** The SDK rule for a
+> language package is "one `<language>-any` per version that embeds every published platform's core lib
+> under `lib/<os>-<arch>/`, and a package step that finds ZERO native tarballs must fail". KylinOCR's
+> binding contract is deliberately different and is implemented by the wrapper's own loader
 > (`wrappers/dart/lib/src/ffi/kylin_ocr_bindings.dart` resolves `<package-root>/lib/<os>/<arch>/`,
-> i.e. `lib/macos/x86_64`, not `lib/<os>-<arch>`): the Dart package ships the wrapper **source** +
-> the ONNX models and the native core travels as its own per-platform asset
-> (`<product>-<version>-<os>-<arch>.tar.gz`), which consumers place under that directory (the
-> documented `scripts/fetch_kylin_ocr.py` flow). Embedding the cores here would require changing the
-> binding's runtime lookup layout — an application-semantics change, not a build/orchestration one —
-> so it is **not** done silently. This is the same class of gap as an inexpressible store slot: a
-> recorded, loud decision. Revisit together with the loader if the unified `lib/<os>-<arch>` layout is
-> ever adopted.
+> i.e. `lib/macos/x86_64`, not `lib/<os>-<arch>`; `wrappers/python/kylin_ocr/__init__.py` reads
+> `KYLIN_OCR_LIB_DIR`): the bindings ship the wrapper **source** + the ONNX models and the native core
+> travels as its own per-platform asset (`<product>-<version>-<os>-<arch>.tar.gz`), which consumers
+> place under `lib/<os>/<arch>/` — the documented `scripts/fetch_kylin_ocr.py` flow implements exactly
+> that for the **Dart** loader — or, for **Python**, unpack the core asset and point
+> `KYLIN_OCR_LIB_DIR` at it. Embedding the cores here would require changing the bindings' runtime
+> lookup layout — an
+> application-semantics change, not a build/orchestration one — so it is **not** done silently. This is
+> the same class of gap as an inexpressible store slot: a recorded, loud decision. Revisit together with
+> the loaders if the unified `lib/<os>-<arch>` layout is ever adopted.
 
 #### `publish` environment (ScriptContract §2.5)
 
@@ -93,8 +95,9 @@ delivery staging root and the input of `publish`.
 itself (`-rcN` ⇒ `non-official`) so callers never pass it (Engine §4.4). It publishes every
 `build/dist/<product>-<version>-*` asset with **no `--platform` argument** — the store slot is
 derived from the asset's own name, and a language binding is addressed by its **composite** slot
-`<language>-<platform>` (`kylinocr-v0.1.0-rc1-dart-any.tar.gz` ⇒ slot `dart-any`), while a native
-core keeps `<os>-<arch>` (`…-darwin-x64.tar.gz` ⇒ slot `darwin-x64`). Passing the bare platform
+`<language>-<platform>` (`kylinocr-v0.1.0-rc1-dart-any.tar.gz` ⇒ slot `dart-any`,
+`kylinocr-v0.1.0-rc2-python-any.tar.gz` ⇒ slot `python-any`), while a native core keeps `<os>-<arch>`
+(`…-darwin-x64.tar.gz` ⇒ slot `darwin-x64`). Passing the bare platform
 would write every language of one version to the SAME stored asset (the store names the asset from
 the slot), silently losing all but the last. The
 KylinArtifacts CLI is resolved as `--kylinartifacts-dir` > env `KYLINARTIFACTS_DIR` >
@@ -150,7 +153,7 @@ build/
 The table above is the capability envelope, not a promise that this repository has implemented
 all of those toolchains. `scripts/build.py` intersects it with KylinOCR's current producible set:
 macOS → `darwin-x64` / `darwin-arm64`, Windows → `windows-x64`, Linux → `linux-x64`.
-`any` remains host-independent for the Dart package. iOS / Android / OHOS native cores are
+`any` remains host-independent for the Dart and Python packages. iOS / Android / OHOS native cores are
 built per consumer, and no Linux/Windows cross toolchain is wired into `run_step()` yet;
 requesting one of those targets therefore fails immediately instead of producing a mislabeled asset.
 
@@ -191,6 +194,16 @@ bare scaffold). The KylinOCR-specific behaviour:
 - **`dart`.** Assembles a self-contained `kylin_ocr` package
   (`build/<p>/<c>/pkg/kylinocr-<version>-dart-any.tar.gz`) from `wrappers/dart/` + the ONNX models under
   `core/local/models/`, validated with `flutter pub get` + `dart pub publish --dry-run`.
+- **`python`.** Assembles the self-contained `kylin_ocr` ctypes package
+  (`build/<p>/<c>/pkg/kylinocr-<version>-python-any.tar.gz`) from `wrappers/python/` + the ONNX models
+  under `core/local/models/`, validated with `py_compile` + a module import against the STAGED copy.
+  It is a **pure-Python** binding — no compiled
+  extension — so the native libs are not bundled; consumers unpack the tarball and point
+  `KYLIN_OCR_LIB_DIR` at a per-platform
+  core asset (the same source-only contract as `dart-any`, see the recorded decision above). `test`
+  always runs the structural compile + import, and additionally runs an ABI smoke when
+  `KYLIN_OCR_LIB_DIR` holds a `libkylin_ocr.*` (an existing-but-empty directory stays on the
+  structural tier; libs present but unloadable fail the step).
 - **`swift` / `java` — NOT declared.** `wrappers/swift` (SwiftPM + `dlopen` FFI) and
   `wrappers/java` (JVM Panama FFI, no JNI bridge to compile) are real, source-consumed bindings, but
   they are deliberately **absent from `LANGS`**: neither stages a
@@ -199,22 +212,26 @@ bare scaffold). The KylinOCR-specific behaviour:
   Rule 15 requires the CI `--lang` union to cover **every** declared binding, so declaring them would
   mean CI either dies under `--strict` or silently skips them — the drift that rule forbids. **Open
   item:** give each a `run_step()` packaging step (a `swift-any` / `java-any` asset) and a toolchain on
-  a builder host, then declare it here and add its manifest to `EXTRA_VERSION_MANIFESTS` in the same
-  change. Until then consumers take them from source (`wrappers/README.md`).
+  a builder host, then declare it here. Its manifest still does **not** join `EXTRA_VERSION_MANIFESTS`
+  — a wrapper ships its own independent version and the release gate compares only the root
+  `VERSION` / `kylin_ocr.version`. Until then consumers take them from source
+  (`wrappers/README.md`).
 
 **Retired entries (single-entry policy).** `scripts/package.sh` (a second native-core
 build entry) and `scripts/publish-kylinocr.py` (a second publish endpoint that wrote the
 legacy store products `kylinocr-libs` / `kylinocr-models` / `kylinocr-dart`) are **removed**.
 Everything they did is now a subcommand of this script: the native-core build/install is
 `build --lang cpp`, and every store publish is `publish` — which addresses the modern shape
-(one product, `kylinocr`, with the composite `dart-any` / `<os>-<arch>` slots). Do not
+(one product, `kylinocr`, with the composite `dart-any` / `python-any` / `<os>-<arch>` slots). Do not
 reintroduce a second entry point; extend this script instead.
 
 **Version source of truth.** The repo-root [`VERSION`](../VERSION) file (`0.1.0` → `v0.1.0`), with
 [`kylin_ocr.version`](../kylin_ocr.version) (`v0.1.0`) as the consumer-facing mirror in the plain-version
-tier. The wrapper manifests (`wrappers/dart/pubspec.yaml` is `1.0.0`, `wrappers/java/pom.xml`) carry
-their **own** independent versions and are intentionally **excluded** from the probe set, so the
-`--strict` `tag == manifest` gate only compares against those two files (ScriptContract §3.3).
+tier. The wrapper manifests (`wrappers/dart/pubspec.yaml` is `1.0.0`, `wrappers/python/pyproject.toml`
+is `0.1.0`, `wrappers/java/pom.xml`) carry their **own** independent versions and are intentionally
+**excluded** from the probe set (they are not at the repo root and are not listed in
+`EXTRA_VERSION_MANIFESTS`), so the `--strict` `tag == manifest` gate only compares against those two
+files (ScriptContract §3.3).
 `kylinartifacts.json` is probed FIRST (it is a manifest-shaped file) but declares no `version` key — it
 pins dependency versions, not the product's — so it contributes no hit to the gate.
 
@@ -250,8 +267,9 @@ download … failed / release not found`; mapped ⇒ `sha256 ok` + link.)
 **A missing package is loud, not fatal-by-accident.** The core *links* KylinMask at CMake time
 (`core/local/CMakeLists.txt` `FATAL_ERROR`), so the cpp step's two-tier behaviour is: **`skip [lang]`
 locally** and **hard failure under `--strict`** (`_missing_core_dep()`) — CI must never report green
-with a declared deliverable (the native core) absent, and the platform-independent `dart` package is
-not a substitute for it. Upstream of that, the macOS builders run `scripts/pull-kylinmask.py` as a
+with a declared deliverable (the native core) absent, and the platform-independent `dart` / `python`
+packages are not substitutes for it. Upstream of that, the macOS builders run
+`scripts/pull-kylinmask.py` as a
 REQUIRED step (unlike KylinLogger, whose sink merely fails closed).
 
 **Distribution (Engine §11 / B.4b — SDK binary path).** Every asset is published to **KylinArtifacts**

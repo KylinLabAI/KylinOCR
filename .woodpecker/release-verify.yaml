@@ -7,7 +7,7 @@
 # ONE workflow (named after the file) and `labels:` is a workflow-level key — so per-OS
 # fan-out means one file per OS:
 #   release-verify.yaml   (this file)  linux/amd64    tag ↔ VERSION gate
-#   release-macos.yaml                 darwin/amd64   darwin-x64 core + the dart-any binding
+#   release-macos.yaml                 darwin/amd64   darwin-x64 core + the dart-any / python-any bindings
 #   release-hub.yaml                   linux/amd64    gather the bridge + publish
 # Their order is enforced by the WORKFLOW-level `depends_on:` (file names): the hub waits
 # for the builder, and the builder waits for this gate. There is no release-windows.yaml —

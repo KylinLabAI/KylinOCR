@@ -8,8 +8,8 @@
 #
 # Native cores are built per platform; a row whose dependency provisioning fails
 # FAILS LOUDLY (`build --strict` fails inside the step, so `package` never runs)
-# instead of uploading nothing behind a green run. The Dart binding (dart-any)
-# ships from the ubuntu job.
+# instead of uploading nothing behind a green run. The Dart / Python bindings
+# (dart-any, python-any) ship from the ubuntu job.
 #
 # Distribution (B.4b): KylinArtifacts is the internal channel; the user-facing
 # binary assets go to the external `KylinLabAI/KylinOCR-SDK` release repo (mirrored
@@ -45,7 +45,7 @@ env:
 
 jobs:
   build-test-package:
-    name: Build + package (dart-any)
+    name: Build + package (dart-any + python-any)
     if: ${{ !contains(github.ref_name, '-rc') }}
     runs-on: ubuntu-latest
     steps:
@@ -58,7 +58,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/build.py --config release build \
-            --lang dart --platform any --version "$VERSION" --strict
+            --lang dart,python --platform any --version "$VERSION" --strict
           python3 scripts/build.py --config release package \
             --platform any --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
           - platform: darwin-arm64
             runner: macos-latest
           - platform: darwin-x64
-            runner: macos-13
+            runner: macos-15-intel
           - platform: linux-x64
             runner: ubuntu-latest
           - platform: windows-x64
@@ -139,6 +139,9 @@ jobs:
       - name: Build native core (scripts/build.py)
         env:
           VERSION: ${{ github.ref_name }}
+        # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
+        # trailing `\`, so the command would stop after `build`.
+        shell: bash
         run: |
           python3 scripts/build.py --config release build \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
@@ -169,9 +172,11 @@ jobs:
         with:
           channel: stable
       - name: Quality gate (scripts/build.py test)
+        # `shell: bash` is REQUIRED on the windows row (the syntax below is bash).
+        shell: bash
         run: |
           python3 scripts/build.py --config release test \
-            --lang dart --platform any --version "${{ github.ref_name }}" --strict
+            --lang dart,python --platform any --version "${{ github.ref_name }}" --strict
 
   publish-release:
     name: Publish to KylinArtifacts (official)
@@ -227,7 +232,7 @@ jobs:
           gh repo view "$GITHUB_APP_REPO" >/dev/null 2>&1 || \
             gh repo create "$GITHUB_APP_REPO" --public \
               --description "KylinOCR SDK releases"
-          # Attach EVERY asset in build/dist (dart-any binding + per-platform
+          # Attach EVERY asset in build/dist (dart-any / python-any bindings + per-platform
           # native cores) so the release is the complete SDK drop.
           # Idempotent re-publish: overwrite the assets instead of failing.
           gh release view "$VERSION" --repo "$GITHUB_APP_REPO" >/dev/null 2>&1 \
@@ -366,3 +371,4 @@ jobs:
         run: |
           echo "Released KylinOCR ${{ github.ref_name }} to KylinArtifacts (product kylinocr)."
           echo "QA pulls: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"
+          echo "         (or --platform python-any for the Python binding)"

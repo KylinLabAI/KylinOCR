@@ -94,9 +94,9 @@ Which docs to read by task type:
 - Run the relevant tests after changes (see README "Building & packaging" and `test/`).
 - Do not modify generated files directly (skeleton, package scaffolding).
 - Preserve existing code style.
-- Core languages: `cpp` (core) plus the thin wrappers `dart`/`swift`/`java`
-  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp` and `dart` are
-  **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
+- Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`swift`/`java`
+  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp`, `dart` and `python`
+  are **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
   `swift` and `java` are source-consumed bindings — see the recorded gap in
   `scripts/README.md`.
 - **Sanctioned external dependency exception**: the C++ unified logger
@@ -139,8 +139,8 @@ folder**, NEVER into the repository tree. Use `$TMPDIR` (macOS/Linux, fallback
 
 ## Runtime Dependencies (Toolchain)
 
-This SDK ships Dart/Flutter wrapper + example packages. The toolchain needed to
-lint and test them locally is installed and shared across projects:
+This SDK ships Dart/Flutter and Python wrappers + example packages. The toolchain
+needed to lint and test them locally is installed and shared across projects:
 
 - **Flutter SDK**: `~/tool/flutter` (Flutter 3.44.7, Dart 3.12.2). Satisfies the
   package constraints `sdk: ^3.5.0` / `flutter: >=3.24.0`. Note: mirror-resolved
@@ -164,3 +164,8 @@ lint and test them locally is installed and shared across projects:
   keeps a `.git` pointing upstream); `analyze`/`test` are unaffected.
 - `flutter build ios/android` additionally needs Xcode / Android SDK — not
   required for `analyze`/`test`.
+- Lint/test the declared Python binding at `wrappers/python` (a pure-`ctypes`
+  package — no build step, no compiled extension) through the build script:
+  `python3 scripts/build.py test --lang python --platform any`. It reports the
+  structural tier (compile + import) unless `KYLIN_OCR_LIB_DIR` points at a
+  directory holding `libkylin_ocr.*`, in which case it also runs the ABI smoke.

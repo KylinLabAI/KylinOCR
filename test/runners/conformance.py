@@ -6,7 +6,7 @@ produce the same OCR result (within tolerance). This guards the iron rule that
 "all computation lives in core" — a wrapper must not diverge in behavior.
 
 The harness is a SCAFFOLD: the C++ core runner is wired via ctypes (the C ABI is
-stable and loader-friendly). Other-language runners (dart/java/swift) are
+stable and loader-friendly). Other-language runners (dart/python/java/swift) are
 registered and invoked best-effort; when their toolchain or staged native lib is
 absent the runner reports SKIP rather than failing, so the harness stays green in
 any checkout.
@@ -133,7 +133,7 @@ class CppRunner(Runner):
 
 
 def discover_runners(lib_dir: Path) -> list[Runner]:
-    # Add dart/java/swift runners here as they land; each reports SKIP when its
+    # Add dart/python/java/swift runners here as they land; each reports SKIP when its
     # toolchain/lib is absent. Only cpp is wired for now.
     return [CppRunner(lib_dir)]
 

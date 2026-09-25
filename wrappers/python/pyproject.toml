@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kylin-ocr"
+version = "0.1.0"
+description = "Thin Python (ctypes) binding for the KylinOCR native OCR core"
+requires-python = ">=3.8"
+# Native libs (libkylin_ocr / libkylin_cls) are platform-specific assets shipped
+# separately as kylinocr-<ver>-<os>-<arch>.tar.gz; point KYLIN_OCR_LIB_DIR at them.
+dependencies = []
+
+[tool.setuptools]
+packages = ["kylin_ocr"]

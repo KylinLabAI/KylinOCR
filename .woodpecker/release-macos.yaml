@@ -4,7 +4,7 @@
 # Generated per skill app-ci-workflow-creator (references/woodpecker-release.yaml).
 # Sibling files (one workflow per file — see the notes at the top of release-verify.yaml):
 #   release-verify.yaml   linux/amd64    version gate (runs first)
-#   release-macos.yaml    (this file)    darwin/amd64   darwin-x64 core + the dart-any binding
+#   release-macos.yaml    (this file)    darwin/amd64   darwin-x64 core + the dart-any / python-any bindings
 #   release-hub.yaml      linux/amd64    depends_on: [ release-macos ]
 #
 # There is no release-windows.yaml: the Windows agent cannot build any deliverable of this
@@ -42,7 +42,7 @@ when:
   # resolve at parse time.
   evaluate: 'not ((RELEASE_TAG + CI_COMMIT_TAG) contains "-rc")'
 steps:
-  # ─── macOS agent: test + darwin-x64 core + the dart-any binding (official) ──
+  # ─── macOS agent: test + darwin-x64 core + the dart-any / python-any bindings (official) ──
   - name: build-macos
     image: bash
     environment:
@@ -124,13 +124,14 @@ steps:
       # smoke + conformance for EVERY binding this repo declares (`scripts/build.py` LANGS).
       # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
       # into a hard failure on any host that cannot build every registered language.
-      # (`wrappers/swift` / `wrappers/java` are source-consumed bindings that are not
-      # declared as deliverable `--lang` values — see the recorded gap in scripts/README.md.)
-      - python3 "$SCRIPT" test --lang cpp,dart --version "$TAG" --strict
-      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` binding. One
-      # host per `-any` (Rule 15/20): the binding is platform-independent, so ci-macos and
-      # release-macos never collide in build/dist/.
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart --version "$TAG" --allow-cross --strict
+      # The union is `cpp` + `dart` + `python`. (`wrappers/swift` / `wrappers/java` are
+      # source-consumed bindings that are not declared as deliverable `--lang` values —
+      # see the recorded gap in scripts/README.md.)
+      - python3 "$SCRIPT" test --lang cpp,dart,python --version "$TAG" --strict
+      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` and
+      # `python-any` bindings. One host per `-any` (Rule 15/20): the bindings are
+      # platform-independent, so ci-macos and release-macos never collide in build/dist/.
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
       - ls -l build/dist/
       # push delivery staging to the zero-credential Samba bridge (guest mount).

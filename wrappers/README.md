@@ -9,17 +9,34 @@ logic" iron rule). All computation lives in `core/local` (C ABI).
 | Language | Path | Status | Notes |
 |----------|------|--------|-------|
 | Dart | `dart/` | ✅ real · published | FFI over `libkylin_ocr`/`libkylin_cls`. Also hosts the `OcrEngine` facade (see below). Ships as the published `dart-any` asset (`--lang dart`). |
+| Python | `python/` | ✅ real · published | Pure-Python `ctypes` binding over `libkylin_ocr`/`libkylin_cls`. Ships as the published `python-any` asset (`--lang python`); consumers point `KYLIN_OCR_LIB_DIR` at a per-platform core asset. |
 | Swift | `swift/` | ✅ real · source-only | SwiftPM package; `dlopen` FFI over the staged native lib. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; see `scripts/README.md`). |
 | Java | `java/` | ✅ real · source-only | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; no Maven toolchain on the CI fleet). |
 | objc | `objc/` | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. |
 
-The remaining SSoT languages (rust, python, go, node, js-lite, kotlin) are not
+The remaining SSoT languages (rust, go, node, js-lite, kotlin) are not
 yet authored; `kotlin` is covered by the Java (JVM) binding. When added, register
-them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` + `EXTRA_VERSION_MANIFESTS`
-and add a `run_step` branch — never inline build commands into CI YAML.
-"Registered" is what makes a language a **deliverable**: `LANGS` is the set the CI
-`--lang` union must cover, so a binding that stages no `<language>-any` asset must
-stay out of it (that is why `swift` / `java` are source-only today).
+them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` and add a `run_step`
+branch — never inline build commands into CI YAML. (Wrapper manifests are
+deliberately **not** listed in `EXTRA_VERSION_MANIFESTS`: this repo's release
+version comes from the root `VERSION`, see the version source-of-truth note in
+`scripts/README.md`.) "Registered" is what makes a language a **deliverable**:
+`LANGS` is the set the CI `--lang` union must cover, so a binding that stages no
+`<language>-any` asset must stay out of it (that is why `swift` / `java` are
+source-only today).
+
+### Consuming the Python package
+
+`--lang python` stages `kylinocr-<version>-python-any.tar.gz` containing `kylin_ocr/`,
+`pyproject.toml` and `assets/models/` (the ONNX models). **Unpack it** into your project — do not
+`pip install` the tarball: `[tool.setuptools] packages = ["kylin_ocr"]` installs only the module and
+would silently DROP `assets/models/`. Then:
+
+1. fetch a per-platform core asset `kylinocr-<version>-<os>-<arch>.tar.gz` and unpack it;
+2. export `KYLIN_OCR_LIB_DIR` to the directory holding `libkylin_ocr.*` + `libkylin_cls.*`;
+3. `import kylin_ocr`.
+
+The libs load lazily, so `import kylin_ocr` itself never needs step 2 — only the first API call does.
 
 ## The `OcrEngine` facade (Dart) is intentional
 

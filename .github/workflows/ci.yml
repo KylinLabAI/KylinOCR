@@ -8,8 +8,8 @@
 #
 # Channel: triggered ONLY by v*-rc* tags (tag-only, no PR/branch push) to save
 # GitHub Free minutes. Ships the pre-release SDK to KylinArtifacts (product
-# `kylinocr`, platform `dart-any` for the binding + per-platform native cores),
-# non-official. QA pulls via `kyart pull`. No GitHub prerelease, no Gitee mirror.
+# `kylinocr`, platforms `dart-any` / `python-any` for the bindings + per-platform
+# native cores), non-official. QA pulls via `kyart pull`. No GitHub prerelease, no Gitee mirror.
 
 name: KylinOCR Internal Test CI
 
@@ -37,9 +37,9 @@ env:
   KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
 
 jobs:
-  # ── build + package the Dart SDK binding (platform-independent) ───────────
+  # ── build + package the platform-independent SDK bindings ───────────────────
   build-test-package:
-    name: Build + package (dart-any)
+    name: Build + package (dart-any + python-any)
     if: contains(github.ref_name, '-rc')
     runs-on: ubuntu-latest
     steps:
@@ -56,7 +56,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/build.py --config release build \
-            --lang dart --platform any --version "$VERSION" --strict
+            --lang dart,python --platform any --version "$VERSION" --strict
           python3 scripts/build.py --config release package \
             --platform any --version "$VERSION" --strict
 
@@ -72,8 +72,9 @@ jobs:
   # skip path: `build.py` makes a missing core dependency (ONNX Runtime /
   # KylinMask) FATAL under `--strict`, so a row that cannot provision its
   # toolchain goes RED instead of shipping a pre-release with the platform's
-  # asset quietly missing. The platform-independent Dart binding (dart-any)
-  # ships from the `build-test-package` job above, which needs no C++ toolchain.
+  # asset quietly missing. The platform-independent Dart / Python bindings (dart-any,
+  # python-any) ship from the `build-test-package` job above, which needs no C++
+  # toolchain.
   build-native:
     name: Build native core (${{ matrix.platform }})
     if: contains(github.ref_name, '-rc')
@@ -85,7 +86,7 @@ jobs:
           - platform: darwin-arm64
             runner: macos-latest
           - platform: darwin-x64
-            runner: macos-13
+            runner: macos-15-intel
           - platform: linux-x64
             runner: ubuntu-latest
           - platform: windows-x64
@@ -150,16 +151,19 @@ jobs:
           echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
 
       # Build + package the per-platform native core. Restricted to `--lang cpp`
-      # so no Dart/Flutter toolchain is needed on these runners. NO
+      # so no Dart/Flutter or Python toolchain is needed on these runners. NO
       # `continue-on-error` here ON PURPOSE: `--strict` exists so CI can never be
       # "green but missing pieces", and `build.py` makes a missing core dependency
       # FATAL under `--strict` (skip only in the local best-effort tier) — so a row
       # that cannot produce its native core goes red instead of uploading nothing
       # behind a green run. The core is a DECLARED deliverable; the
-      # platform-independent `dart` package is not a substitute for it.
+      # platform-independent `dart` / `python` packages are not substitutes for it.
       - name: Build native core (scripts/build.py)
         env:
           VERSION: ${{ github.ref_name }}
+        # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
+        # trailing `\`, so the command would stop after `build`.
+        shell: bash
         run: |
           python3 scripts/build.py --config release build \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
@@ -195,9 +199,11 @@ jobs:
           channel: stable
 
       - name: Quality gate (scripts/build.py test)
+        # `shell: bash` is REQUIRED on the windows row (the syntax below is bash).
+        shell: bash
         run: |
           python3 scripts/build.py --config release test \
-            --lang dart --platform any --version "${{ github.ref_name }}" --strict
+            --lang dart,python --platform any --version "${{ github.ref_name }}" --strict
 
   # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
   publish-test-package:
@@ -251,8 +257,9 @@ jobs:
           echo "Internal test SDK published to KylinArtifacts:"
           echo "  product  kylinocr"
           echo "  version  ${{ github.ref_name }}  (non-official)"
-          echo "  assets   dart-any + per-platform native cores"
+          echo "  assets   dart-any + python-any + per-platform native cores"
           echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"
+          echo "           (or --platform python-any for the Python binding)"
 
       # Rule 1 / Rule 2: once the QA packages are in the store the per-run
       # `upload-artifact` copies are dead weight (they count against the shared
