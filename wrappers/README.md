@@ -38,6 +38,13 @@ would silently DROP `assets/models/`. Then:
 
 The libs load lazily, so `import kylin_ocr` itself never needs step 2 — only the first API call does.
 
+> **Known gap — in the native core asset, not in this binding.** Steps 1-3 are the right procedure,
+> but today the `darwin-x64` core tarball cannot load on any machine: `libkylin_ocr.dylib` references
+> `@rpath/libkylin_det.dylib` with **no `LC_RPATH` at all**, a hardcoded *build-machine* path to
+> `libkylinmask.dylib`, and a Homebrew `/usr/local/opt/onnxruntime/...` path — and the tarball ships
+> only `libkylin_{ocr,cls,det,rec}.dylib`. This is a link/packaging defect of the core deliverable
+> (see `docs/engineering/binary-distribution.md`), deliberately not papered over here.
+
 ## The `OcrEngine` facade (Dart) is intentional
 
 The Dart wrapper adds a higher-level `OcrEngine` with a `System` / `LocalAi` /

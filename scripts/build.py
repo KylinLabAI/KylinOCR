@@ -74,7 +74,6 @@ BUILD_ORDER = ["cpp"]
 # OutputFolder §3.1: full set of platform slugs. `windows-arm64` is a valid
 # capability slug even though org policy does not select it for release; `android-x64`
 # is not registered anywhere in the Engine contract and must never be accepted.
-
 PLATFORM_SLUGS = (
     "any",
     "darwin-x64", "darwin-arm64",
@@ -154,9 +153,10 @@ MANIFEST_VERSION_FILES = (
 # KylinOCR is a C++ core SDK: the single source of truth for the release
 # version is the root `VERSION` file (PLAIN_VERSION_FILES). We intentionally
 # do NOT probe the wrapper manifests here — the Dart/Python/Java packages carry
-# their own independent versions (e.g. kylin_ocr 1.0.0) and comparing them
-# against the SDK tag under --strict would produce a spurious gate failure.
-# The `tag == manifest` gate therefore only validates against `VERSION`.
+# their own independent versions and comparing them against the SDK tag under
+# --strict would produce a spurious gate failure.
+# The `tag == manifest` gate therefore only validates against the plain version
+# files it does probe: `VERSION` and `kylin_ocr.version`.
 EXTRA_VERSION_MANIFESTS = ()
 
 # Per-manifest extraction patterns, tried in order (the first match wins).
@@ -693,7 +693,8 @@ def assemble_python_package(root, version):
       - the ONNX models from `core/local/models/` at `assets/models/`
     The native core libs are deliberately NOT embedded here — they are separate
     per-platform assets (`<product>-<version>-<os>-<arch>.tar.gz`) and the consumer
-    sets `KYLIN_OCR_LIB_DIR` to point at them (mirrors the dart-any layout).
+    sets `KYLIN_OCR_LIB_DIR` to point at them (the python-any contract; the dart
+    binding instead resolves `<package-root>/lib/<os>/<arch>/` itself).
     Then validates the STAGED copy with `py_compile` + a module import (local,
     no network; the import performs no dlopen, so no native lib is required).
     """
@@ -724,6 +725,22 @@ def assemble_python_package(root, version):
              "import sys; sys.path.insert(0, %r)\n"
              "import kylin_ocr\n"
              "print('  staged python package: import ok')\n" % str(stage)])
+        # pyproject.toml ships in the archive too — a malformed manifest would
+        # otherwise produce a green tarball. tomllib is Python 3.11+; skip loudly
+        # on an older builder rather than fail it.
+        manifest = stage / "pyproject.toml"
+        if manifest.is_file():
+            try:
+                import tomllib
+            except ImportError:
+                log("  staged pyproject.toml: TOML parse skipped (needs Python 3.11+)")
+            else:
+                try:
+                    with open(str(manifest), "rb") as fh:
+                        tomllib.load(fh)
+                except Exception as exc:
+                    fail("staged pyproject.toml is not valid TOML: %s" % exc)
+                log("  staged pyproject.toml: valid TOML")
         # `py_compile` + the import re-create __pycache__ INSIDE the staged copy —
         # the copytree ignore above only filters the SOURCE tree. A .pyc built by
         # the builder's interpreter is not a deliverable (it pins the builder's
@@ -913,20 +930,32 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                  "print('python import: ok (native libs loaded lazily)')\n"
                  % str(pkg)], cwd=pkg, env=pycache_env)
             # Functional ABI smoke — only when the native libs are actually
-            # resolvable: KYLIN_OCR_LIB_DIR must HOLD libkylin_ocr.* (e.g. the built
-            # core's bin/), not merely point at an existing directory. Libs present
-            # but unloadable is a real failure, reported as ONE line instead of a
-            # raw dlopen traceback plus a contradictory "skipped" note.
+            # resolvable: KYLIN_OCR_LIB_DIR must HOLD a native core (e.g. the
+            # built core's bin/), not merely point at an existing directory.
+            # CMake prefixes `lib` everywhere except Windows, where the artifacts
+            # are `kylin_ocr.dll` / `kylin_cls.dll`, so probe both spellings.
+            # Libs present but unloadable is a real failure: reported under one
+            # `Error:` header instead of an unhandled dlopen traceback plus a
+            # contradictory "skipped" note. BOTH libraries are exercised — the
+            # snippet below force-loads each — so run the smoke as soon as
+            # EITHER artifact is present; a directory holding only one of them is
+            # a broken core and the load of the missing half fails the smoke.
             lib_dir = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
-            has_core = bool(lib_dir) and Path(lib_dir).is_dir() and any(
-                Path(lib_dir).glob("libkylin_ocr.*"))
-            if has_core:
+            has_ocr = bool(lib_dir) and Path(lib_dir).is_dir() and any(
+                any(Path(lib_dir).glob(pat)) for pat in ("libkylin_ocr.*",
+                                                         "kylin_ocr.*"))
+            has_cls = bool(lib_dir) and Path(lib_dir).is_dir() and any(
+                any(Path(lib_dir).glob(pat)) for pat in ("libkylin_cls.*",
+                                                         "kylin_cls.*"))
+            if has_ocr or has_cls:
                 smoke = (
                     "import sys; sys.path.insert(0, " + repr(str(pkg)) + ")\n"
                     "try:\n"
                     "    import kylin_ocr\n"
                     "    print('python smoke: last_ocr_error=' +\n"
                     "           repr(kylin_ocr.last_ocr_error()))\n"
+                    "    print('python smoke: last_cls_error=' +\n"
+                    "           repr(kylin_ocr.last_cls_error()))\n"
                     "except Exception as exc:\n"
                     "    print('python ABI smoke: native libs not loadable: ' +\n"
                     "           str(exc))\n"

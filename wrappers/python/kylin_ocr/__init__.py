@@ -26,61 +26,97 @@ _libs = {"kylin_ocr": None, "kylin_cls": None}
 
 
 def set_lib_dir(path):
-    """Override the directory searched for the native shared libraries."""
+    """Override the directory searched for the native shared libraries.
+
+    Must be called BEFORE creating any engine. Existing engines keep the library
+    image they were created with; switching underneath them would destroy a
+    handle through a different library's heap, and switching to a directory with
+    no libraries at all makes ``__del__`` unable to release them.
+    """
     global _LIB_DIR
     _LIB_DIR = path
     for key in list(_libs):
         _libs[key] = None  # force re-resolution on next use
 
 
+# CMake emits a `lib` prefix everywhere EXCEPT Windows, where the artifact is
+# `kylin_ocr.dll` (the Dart loader names this case explicitly). Probe both spellings.
+_LIB_EXTS = (".dll",) if os.name == "nt" else (".dylib", ".so")
+_LIB_PREFIXES = ("", "lib") if os.name == "nt" else ("lib", "")
+_LIB_NAMES = [prefix + "{name}" + ext
+              for ext in _LIB_EXTS for prefix in _LIB_PREFIXES]
+
+
 def _find_lib(name):
-    candidates = []
+    names = [n.format(name=name) for n in _LIB_NAMES]
+    bases = []
     if _LIB_DIR:
-        candidates.append(_LIB_DIR)
+        bases.append(_LIB_DIR)
     here = os.path.dirname(os.path.abspath(__file__))
-    candidates.append(here)
-    candidates.append(os.path.join(here, "lib"))
-    candidates.append("")  # system loader path
-    for base in candidates:
-        for ext in (".dylib", ".so", ".dll"):
-            p = os.path.join(base, "lib" + name + ext) if base else "lib" + name + ext
-            if os.path.exists(p):
-                return p
-    return None
+    bases.append(here)
+    bases.append(os.path.join(here, "lib"))
+    for base in bases:
+        for filename in names:
+            path = os.path.join(base, filename)
+            if os.path.exists(path):
+                return path
+    # Nothing on disk: hand the system loader a bare name so it can search
+    # DYLD_LIBRARY_PATH / LD_LIBRARY_PATH / PATH — `os.path.exists` cannot see
+    # that path. `_load` turns a failure into our own message.
+    return names[0]
 
 
 def _load(name):
     if _libs[name] is None:
         path = _find_lib(name)
-        if path is None:
+        try:
+            _libs[name] = ctypes.CDLL(path)
+        except OSError as exc:
             raise RuntimeError(
-                "cannot locate lib%s — set KYLIN_OCR_LIB_DIR to the directory "
-                "holding lib%s.{so,dylib,dll}" % (name, name))
-        _libs[name] = ctypes.CDLL(path)
+                "cannot load lib%s (%s) — set KYLIN_OCR_LIB_DIR to the directory "
+                "holding lib%s: %s" % (name, path, name, exc))
     return _libs[name]
 
 
-# The C ABI takes `const uint8_t*`, which ctypes declares as POINTER(c_uint8);
-# that prototype accepts ONLY an exact c_uint8 array — bytes, bytearray,
-# memoryview and create_string_buffer are all rejected with
-# "expected LP_c_ubyte instance instead of ...". So every ordinary Python
-# buffer is marshalled here, exactly once, at the boundary.
-_BYTE_ARRAYS = (ctypes.c_uint8, ctypes.c_char)
+def _buf(data, expected_len):
+    """Return a `uint8*` image buffer ctypes will accept.
 
+    The C ABI takes `const uint8_t*`, which ctypes declares as POINTER(c_uint8);
+    that prototype accepts ONLY an exact c_uint8 array — bytes, bytearray,
+    memoryview and create_string_buffer are all rejected with
+    "expected LP_c_ubyte instance instead of ...". So every ordinary Python
+    buffer is marshalled here, exactly once, at the boundary.
 
-def _buf(data):
-    """Return a `uint8*` image buffer ctypes will accept (copying if needed)."""
+    `expected_len` is `width * height * 3`: it is what keeps a ctypes scalar or
+    pointer (whose buffer view reports raw address/value bytes) from being
+    passed to native code as pixel data.
+    """
     if isinstance(data, ctypes.Array):
-        if type(data)._type_ not in _BYTE_ARRAYS:
+        element = type(data)._type_
+        if element is ctypes.c_char:
+            data = bytes(data)  # byte-for-byte identical, wrong ctypes type
+        elif element is not ctypes.c_uint8:
             raise TypeError("image buffer array must be c_uint8, not %s"
-                            % type(data)._type_.__name__)
-        return data
+                            % element.__name__)
     try:
-        n = memoryview(data).nbytes
+        view = memoryview(data)
     except TypeError:
         raise TypeError("image buffer must support the buffer protocol, got %s"
                         % type(data).__name__)
-    return (ctypes.c_uint8 * n).from_buffer_copy(data)
+    if view.ndim != 1 or view.itemsize != 1:
+        # ctypes scalars and pointers report ndim=0 / itemsize>1 here: they are
+        # addresses and values, never image data.
+        raise TypeError("image buffer must be a flat byte view, got %s "
+                        "(ndim=%d, itemsize=%d)" % (type(data).__name__,
+                                                    view.ndim, view.itemsize))
+    if not view.c_contiguous:
+        data = bytes(view)  # strided views cannot be copied by ctypes
+        view = memoryview(data)
+    if view.nbytes != expected_len:
+        raise TypeError("image buffer must be exactly %d bytes "
+                        "(width * height * 3), got %d" % (expected_len,
+                                                          view.nbytes))
+    return (ctypes.c_uint8 * expected_len).from_buffer_copy(view)
 
 
 class KylinOcrResult(ctypes.Structure):
@@ -118,7 +154,11 @@ def _ocr_lib():
 
 
 def _enc(p):
-    return p.encode("utf-8") if isinstance(p, str) else p
+    if isinstance(p, str):
+        return p.encode("utf-8")
+    if isinstance(p, os.PathLike):  # pathlib.Path etc.
+        return os.fspath(p).encode("utf-8")
+    return p
 
 
 class KylinOcr:
@@ -132,13 +172,16 @@ class KylinOcr:
             raise RuntimeError("kylin_ocr_create failed: %s" % last_ocr_error())
 
     def recognize(self, rgb_data, width, height, max_results=256):
-        """Run det+rec on RGB HWC uint8 data; returns a list of result dicts."""
+        """Run det+rec on RGB HWC uint8 data; returns a list of result dicts.
+
+        `rgb_data` must be exactly ``width * height * 3`` bytes.
+        """
         lib = _ocr_lib()
         out = (KylinOcrResult * max_results)()
         count = ctypes.c_int(0)
         rc = lib.kylin_ocr_recognize(
-            self._handle, _buf(rgb_data), width, height, out, max_results,
-            ctypes.byref(count))
+            self._handle, _buf(rgb_data, width * height * 3), width, height, out,
+            max_results, ctypes.byref(count))
         if rc != 0:
             raise RuntimeError("kylin_ocr_recognize failed: %s" % last_ocr_error())
         results = []
@@ -161,10 +204,14 @@ class KylinOcr:
 
 
 def rotate180(src_rgb, width, height):
-    """Rotate an RGB HWC uint8 buffer 180° (core compute — never reimplement)."""
+    """Rotate an RGB HWC uint8 buffer 180° (core compute — never reimplement).
+
+    `src_rgb` must be exactly ``width * height * 3`` bytes; the return value is
+    a `bytes` of the same length.
+    """
     lib = _ocr_lib()
     out = (ctypes.c_uint8 * (width * height * 3))()
-    lib.kylin_image_rotate180(_buf(src_rgb), width, height, out)
+    lib.kylin_image_rotate180(_buf(src_rgb, width * height * 3), width, height, out)
     return bytes(out)
 
 
@@ -200,9 +247,14 @@ class KylinCls:
             raise RuntimeError("kylin_cls_create failed: %s" % last_cls_error())
 
     def classify(self, rgb_data, width, height):
-        """Return 0 = upright (0°), 1 = upside-down (180°); raises on error (-1)."""
+        """Return 0 = upright (0°), 1 = upside-down (180°); raises on error (-1).
+
+        `rgb_data` must be exactly ``width * height * 3`` bytes.
+        """
         lib = _cls_lib()
-        rc = lib.kylin_cls_classify(self._handle, _buf(rgb_data), width, height)
+        rc = lib.kylin_cls_classify(self._handle,
+                                    _buf(rgb_data, width * height * 3),
+                                    width, height)
         if rc == -1:
             raise RuntimeError("kylin_cls_classify failed: %s" % last_cls_error())
         return rc
