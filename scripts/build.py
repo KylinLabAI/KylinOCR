@@ -781,7 +781,23 @@ def _missing_core_dep(what, how, strict):
         "(best-effort tier; --strict makes this fatal)")
 
 
+def cmd_dev(args):
+    """ScriptContract section 2.6: local dev / hot-reload loop (optional). Placeholder.
+    Interactive / long-running; not a delivery producer. Implement the repo's dev
+    loop (flutter run / npm run dev / cargo run) here; until then it fails loudly."""
+    fail("dev subcommand is a placeholder - implement the local dev / hot-reload "
+         "loop (ScriptContract section 2.6) before using `build.py dev`.")
+
+
 def run_step(lang, phase, root, platform_slug, config, version, strict):
+    if phase == "dev":
+        # ScriptContract section 2.6 (optional dev subcommand) - placeholder.
+        # Each repo fills in its local dev / hot-reload loop (e.g. `flutter run` /
+        # `npm run dev` / `cargo run`) before `build.py dev` becomes usable; until
+        # then it fails loudly so CI / humans cannot silently skip it.
+        fail("dev subcommand is a placeholder - implement the local dev / hot-reload "
+             "loop (ScriptContract section 2.6) before using `build.py dev`.")
+
     """KylinOCR toolchain glue (ScriptContract §0: thin wrapper, zero business logic).
 
     `build`  cpp → build the native OCR core via CMake (configure/build/install inline,
@@ -1356,6 +1372,8 @@ def main():
                                 "auto-provisions build/.cache/kylinartifacts (ScriptContract §5). "
                                 "CI pins the checkout with KYLINARTIFACTS_VERSION and passes it here.")
 
+    p_dev = subparsers.add_parser("dev", help="local dev / hot-reload loop (optional; ScriptContract section 2.6)")
+    add_common(p_dev)
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
@@ -1365,7 +1383,7 @@ def main():
         "test": cmd_test,
         "clean": cmd_clean,
         "package": cmd_package,
-        "publish": cmd_publish,
+        "publish": cmd_publish, "dev": cmd_dev,
     }
     return handlers[args.command](args)
 

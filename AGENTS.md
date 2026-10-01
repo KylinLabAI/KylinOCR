@@ -169,3 +169,10 @@ needed to lint and test them locally is installed and shared across projects:
   `python3 scripts/build.py test --lang python --platform any`. It reports the
   structural tier (compile + import) unless `KYLIN_OCR_LIB_DIR` points at a
   directory holding `libkylin_ocr.*`, in which case it also runs the ABI smoke.
+
+## Build script: optional `dev` subcommand
+
+`scripts/build.py dev` is the local dev / hot-reload loop (ScriptContract section 2.6).
+Route the dev loop through it instead of running a bare `npm run dev` / `flutter run` /
+`cargo run`. It is currently a placeholder and fails loudly until the repo fills in its
+`cmd_dev` / `run_step` dev phase.
