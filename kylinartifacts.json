@@ -4,9 +4,7 @@
     {
       "product": "kylinmask",
       "version": "v0.1.0-rc1",
-      "platform": "auto",
-      "link": "vendor/kylinmask",
-      "link_mode": "auto"
+      "link": "vendor/kylinmask"
     }
   ]
 }
