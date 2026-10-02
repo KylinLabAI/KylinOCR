@@ -15,6 +15,7 @@ next to this package / under a ``lib/`` subdir.
 
 import ctypes
 import os
+import platform
 
 __all__ = [
     "KylinOcr", "KylinCls", "KylinOcrResult", "rotate180",
@@ -47,12 +48,41 @@ _LIB_NAMES = [prefix + "{name}" + ext
               for ext in _LIB_EXTS for prefix in _LIB_PREFIXES]
 
 
+def _store_slug():
+    """The store's `<os>-<arch>` slug for THIS host.
+
+    Must match publish.py / dedup.py (`darwin`, `linux`, `windows`, `android`,
+    `ios`, `ohos`; `x64`, `arm64`): the core slice is materialized under exactly
+    this name, so the binding looks for that directory.
+    """
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    if system == "windows":
+        return "windows-" + arch
+    if system == "darwin":
+        return "darwin-" + arch
+    rel = ""
+    if hasattr(os, "uname"):
+        rel = (os.uname().release or "").lower()
+    if "android" in rel:
+        return "android-" + arch
+    if "ohos" in rel or "harmony" in rel:
+        return "ohos-" + arch
+    return "linux-" + arch
+
+
 def _find_lib(name):
     names = [n.format(name=name) for n in _LIB_NAMES]
     bases = []
     if _LIB_DIR:
         bases.append(_LIB_DIR)
     here = os.path.dirname(os.path.abspath(__file__))
+    # Assembled version root (layered model / A'): this binding is published at
+    # <version>/python/, and the core slice for this host is assembled at
+    # <version>/lib/<slug>/ — i.e. ../../lib/<slug> from the package directory.
+    bases.append(os.path.normpath(
+        os.path.join(here, "..", "..", "lib", _store_slug())))
     bases.append(here)
     bases.append(os.path.join(here, "lib"))
     for base in bases:

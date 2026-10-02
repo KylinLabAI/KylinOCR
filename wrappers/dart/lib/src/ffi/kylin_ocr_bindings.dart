@@ -236,18 +236,29 @@ class KylinOcrBindings {
     }
   }
 
-  /// Resolves the directory where Option-B staged the native libs inside this
-  /// package, e.g. `<package-root>/lib/<os>/<arch>`.
+  /// Resolves the directory holding the native core for THIS host.
   ///
-  /// Mirrors `scripts/fetch_kylin_ocr.py` os_key/arch_key mapping:
-  ///   macOS → macos, Linux → linux, Windows → windows; x64 → x86_64, arm64 → arm64.
-  /// Returns null when the package root cannot be resolved (fall back to the
-  /// platform loader search path).
+  /// Under the layered model the core is published as its own `<os>-<arch>`
+  /// slice and `kyart` assembles it into the VERSION directory beside the
+  /// language views. This package is published at `<version>/dart/`, so the core
+  /// lands at `<version>/lib/<slug>/` — two levels up from this package's `lib/`
+  /// root. The slug is the STORE convention (`darwin-x64`), NOT the old Option-B
+  /// `macos/x86_64`: the slot is materialized under the store name.
+  ///
+  /// Falls back to the legacy in-package staging (`<pkg>/lib/<os>/<arch>`, the
+  /// shape `scripts/fetch_kylin_ocr.py` produced) so a fat package still works,
+  /// and returns null when the package root cannot be resolved (the platform
+  /// loader search path is then used).
   static Future<String?> resolveLibDir() async {
     try {
       final uri = await Isolate.resolvePackageUri(Uri.parse('package:kylin_ocr/'));
       if (uri == null) return null;
       final root = uri.toFilePath();
+      // 1) assembled version root (A′)
+      final assembled =
+          p.normalize(p.join(root, '..', '..', 'lib', _storeSlug()));
+      if (Directory(assembled).existsSync()) return assembled;
+      // 2) legacy Option-B staging inside the package
       final osKey = switch (Abi.current()) {
         Abi.macosX64 || Abi.macosArm64 || Abi.iosArm64 || Abi.iosX64 => 'macos',
         // Both desktop Linux and Android ship .so and are staged under `linux`
@@ -275,6 +286,30 @@ class KylinOcrBindings {
     } on Object {
       return null;
     }
+  }
+
+  /// The store's `<os>-<arch>` slug for the current ABI — the same words
+  /// `publish.py` / `dedup.py` use (`darwin`, `linux`, `windows`, `android`,
+  /// `ios`, `ohos`; `x64`, `arm64`). The core slot is materialized under this
+  /// exact name, so the binding must look for this directory (NOT `macos/x86_64`).
+  static String _storeSlug() {
+    final os = switch (Abi.current()) {
+      Abi.macosX64 || Abi.macosArm64 => 'darwin',
+      Abi.iosArm64 || Abi.iosX64 => 'ios',
+      Abi.windowsX64 => 'windows',
+      Abi.androidArm64 || Abi.androidX64 || Abi.androidArm => 'android',
+      _ => 'linux',
+    };
+    final arch = switch (Abi.current()) {
+      Abi.macosX64 ||
+      Abi.linuxX64 ||
+      Abi.windowsX64 ||
+      Abi.androidX64 ||
+      Abi.iosX64 =>
+        'x64',
+      _ => 'arm64',
+    };
+    return '$os-$arch';
   }
 
   DynamicLibrary _open(String name) {
