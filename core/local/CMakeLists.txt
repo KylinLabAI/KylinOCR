@@ -73,12 +73,17 @@ message(STATUS "ONNX Runtime lib: ${ONNXRUNTIME_LIB}")
 message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
 
 # --- KylinMask discovery (log redaction; the only external C++ dependency) ---
+# A' (layered model): the store assembles the core slice for THIS host one level
+# deeper, at <root>/lib/<os>-<arch>/ (e.g. lib/darwin-x64/libkylinmask.dylib),
+# rather than flat under lib/. Hint the flat dir (a legacy fat package) AND every
+# per-slug subdirectory, so both layouts resolve.
+file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_ROOT}/lib/*")
 find_library(KYLINMASK_LIB kylinmask
-    HINTS ${KYLINMASK_ROOT}/lib ENV KYLINMASK_LIBDIR)
+    HINTS ${KYLINMASK_ROOT}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR)
 if(NOT KYLINMASK_LIB)
     message(FATAL_ERROR
         "KylinMask library not found. Set KYLINMASK_ROOT to the SDK root "
-        "containing lib/libkylinmask (kylinmask.dll.lib on Windows).")
+        "containing lib/<os>-<arch>/libkylinmask (kylinmask.dll.lib on Windows).")
 endif()
 find_path(KYLINMASK_INCLUDE kylinmask.hpp
     HINTS ${KYLINMASK_ROOT}/include ENV KYLINMASK_INCLUDE_DIR)
