@@ -59,6 +59,10 @@ KYLINARTIFACTS_REPO = "https://gitee.com/KylinLab/KylinArtifacts.git"
 MANIFEST_SCHEMA_VERSION = "1.0.0"
 
 PRODUCT = "kylinmask"
+# HISTORICAL ONLY — no longer authoritative. The version comes from the committed
+# kylinartifacts.json (and the lock); this script must never re-declare it, or a
+# stale pin here overrides the repo and breaks every build once that release is
+# gone (which is what this constant caused after the store reset).
 VERSION = "v0.1.0-rc1"
 LINK_DIR = Path("vendor") / "kylinmask"
 
@@ -120,10 +124,17 @@ def ensure_manifest(repo_root, product, version):
             data["schema_version"] = MANIFEST_SCHEMA_VERSION
     for d in data["dependencies"]:
         if isinstance(d, dict) and d.get("product") == product:
-            d["version"] = version
-            break
-    else:
-        data["dependencies"].append({"product": product, "version": version})
+            # The committed manifest is the source of truth for version / link /
+            # languages (R1: the tool resolves the platform, the repo declares the
+            # intent). This script must NOT rewrite it: a hardcoded version here
+            # silently pins the repo to a release that may not exist — which is
+            # exactly what happened when VERSION still said v0.1.0-rc1 after the
+            # store was reset, failing every build.
+            log("keeping the committed declaration for %s in %s" % (product, path))
+            return
+    # Not declared yet: add it WITHOUT inventing a version, so kyart resolves the
+    # latest published release instead of a stale hardcoded pin.
+    data["dependencies"].append({"product": product})
     rendered = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     try:
         if path.is_file() and path.read_text(encoding="utf-8") == rendered:
