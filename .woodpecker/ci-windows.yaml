@@ -1,0 +1,138 @@
+# ci-windows.yaml — INTERNAL TEST ENV (pre-release `vX.Y.Z-rcN` tags only) — Windows builder
+#
+# ONE WORKFLOW PER FILE: this file IS the workflow named `ci-windows`.
+# `labels: { platform: windows/amd64 }` is the only routing selector (the exact
+# value this fleet's Windows agent advertises).
+#
+# Per-host language set is DERIVED by probing this agent (knowledge doc §3.4):
+#   rust  — cargo/rustc (MSVC) + the x86_64-pc-windows-msvc target  → YES
+#   go    — go is installed, but EVERY wrapper in sdk/go is `import "C"` (cgo) and
+#           this host carries NO gcc/cc/clang (only MSVC Build Tools), so a cgo
+#           build or vet has no linker here. Excluded on purpose.
+#   node  — `node` resolves to DevEco Studio's node 18 while the npm on PATH is
+#           v11 (it refuses node < 20); listing it under --strict is a hard failure.
+#   kotlin — the JNI gate needs a JDK compiler AND clang++; clang++ is absent.
+#   swift — macOS only.
+# So this host builds `--lang "cpp,dart,python"` rows only; `linux-x64` comes from WSL2 below.
+# OHOS row: this agent carries the DevEco OHOS SDK (OHOS_SDK_ROOT below), so
+# ohos-arm64 IS emitted here — it cannot be built on macOS (no OHOS sysroot).
+#
+# Windows steps run as batch FROM A GENERATED .cmd FILE, with
+# `if not %ERRORLEVEL% == 0 exit %ERRORLEVEL%` appended after every command. Three
+# consequences honored below: (1) cmd's builtin `echo` does NOT clear ERRORLEVEL,
+# so every tolerated failure is wrapped in a child `cmd /c "... & exit /b 0"`;
+# (2) `%A%%B%:str=%` is NOT a substring replacement over a concatenation — bind it
+# to one variable first; (3) inside `( ... )` a caret-ampersand is an escape, so
+# the `if`s stay paren-free and use an `x` sentinel to avoid `if ""==""`.
+#
+# ⛔ NEVER write the share's UNC as a literal doubled-backslash prefix. The rewrite
+# happens BEFORE YAML parsing, inside the pipeline builder: it drops a backslash
+# whose next rune is a backslash or a slash, so a doubled prefix reaches cmd with
+# ONE leading backslash — cmd resolves that as drive-relative and robocopy
+# "succeeds" into C:\192.168.3.158\artifacts\... while the hub receives nothing.
+# Build the prefix at RUN time from %BS% instead (no backslash in the source).
+labels: { platform: windows/amd64 }
+when:
+  event: [tag, manual]
+  evaluate: '(RELEASE_TAG + CI_COMMIT_TAG) contains "-rc"'
+steps:
+  - name: build-windows
+    image: cmd
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+      # DevEco OHOS SDK: REQUIRED because this step cross-builds ohos-arm64
+      # (the same pointer kylinmask's ci-windows.yaml uses; the engine consults
+      # OHOS_SDK_ROOT first).
+      OHOS_SDK_ROOT: 'C:\Users\kylin\dev-tools\ohos-sdk'
+      # OHOS cross C toolchain (KylinOCR-specific). KylinMask never needed these —
+      # its lock carries no `ring`, so nothing C is compiled for the target and
+      # OHOS_SDK_ROOT alone suffices. KylinOCR pulls rustls -> `ring`, which is
+      # C/asm, so cc-rs dies with `failed to find tool "cc"` unless the OHOS
+      # compiler is named explicitly. The .cmd wrapper already carries
+      # -target aarch64-linux-ohos, --sysroot=...\openharmony\native\sysroot
+      # and -D__MUSL__, so it is used for both the compiler and the linker.
+    commands:
+      - set "TAG=%RELEASE_TAG%"
+      - if "%TAG%"=="" set "TAG=%CI_COMMIT_TAG%"
+      # Same -rc-only guard as ci-macos.yaml, in its batch-safe form.
+      - set "REL=x%RELEASE_TAG%%CI_COMMIT_TAG%"
+      - if "%REL:-rc=%"=="%REL%" echo official tag %RELEASE_TAG%%CI_COMMIT_TAG% - ci-windows skipped, use the release-* track
+      - if "%REL:-rc=%"=="%REL%" exit /b 0
+      # Rule §4 — tag == manifest version gate, the FIRST build step of the track
+      # (same gate as ci-macos.yaml): `--version` names the assets while
+      # sdk/ts/package.json supplies the npm tarball's own version, so an un-bumped
+      # manifest would ship a rcN asset declaring the previous version inside — and
+      # the official track's release-verify gate never looks at a pre-release.
+      # `encoding='utf-8'` is mandatory: the manifest is UTF-8 (the em dash in its
+      # description) and a Windows default locale would raise UnicodeDecodeError.
+      # The script exits 1 and the appended %ERRORLEVEL% guard fails the step.
+      # NB: the whole line is a YAML double-quoted scalar so the colon-space in
+      # the messages cannot be read as a mapping key, and it carries neither a
+      # dollar-brace sequence nor a backslash-slash pair — the two shapes the
+      # pre-parse substitution pass rewrites — so that pass leaves it untouched.
+      - "python -c \"import json,os,sys;v=json.load(open('sdk/ts/package.json',encoding='utf-8'))['version'];t=os.environ.get('TAG','');t=t[1:] if t[:1]=='v' else t;ok=(t==v);print('version gate passed: '+t) if ok else print('ERROR: tag '+t+' differs from sdk/ts/package.json '+v);sys.exit(0 if ok else 1)\""
+      - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
+      - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
+      # OHOS (arm64) is cross-built on THIS agent with the DevEco OHOS SDK — the
+      # pattern kylinmask's ci-windows.yaml proves (the SDK is Windows-only, so the
+      # row must never be routed to the macOS or linux agent).
+      - rustup target add aarch64-unknown-linux-ohos
+      - python scripts/build.py build --platform ohos-arm64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
+      # Linux (x64) is built on THIS Windows agent THROUGH WSL2 — a native Linux
+      # environment (cargo + gcc + python3), not a cross build. `wsl --cd "%CD%"`
+      # pins WSL's working directory to this checkout (cmd expands %CD%; wsl.exe
+      # translates it itself — NEVER hardcode a /mnt/<drive>/ path), so the tarball
+      # lands in the same build\dist\ that the robocopy below pushes.
+      # CARGO_HOME is REQUIRED: crates.io is unreachable from this LAN (the WSL side
+      # stalls with "transfer too slow, 0 bytes"), while the Windows agent's cargo
+      # home HAS a working route and WSL reaches it through /mnt/c.
+      # Provision the LINUX target's crates from THIS host FIRST — a dependency
+      # provisioning step, not a build (the same category as the script's own locked
+      # install): the windows build above only ever fetched the crates the
+      # windows-msvc graph needs, and a target-conditional dependency of the graph
+      # (e.g. openssl-probe, linux-only) is therefore missing from the shared cache.
+      # Without this line the WSL row below dies on `failed to download from
+      # static.crates.io` — verified on the first pre-release run of this repo.
+      # The triple here MUST stay in sync with RUST_TARGETS[("linux", "x64")] in
+      # scripts/build.py; the WSL rows below still select the platform only by the
+      # `--platform linux-x64` slug, as everywhere else.
+      - cargo fetch --locked --target x86_64-unknown-linux-gnu
+      # This line is deliberately BARE (not wrapped in a child `cmd /c "… & exit /b 0"`):
+      # a failed fetch must fail the step, exactly like the guards on the other lines
+      # tolerate only what is genuinely optional. CARGO_NET_OFFLINE makes the WSL side
+      # deterministic — with the cache completed above it needs no network, and a
+      # missing crate then fails immediately instead of stalling on a dead route.
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py build   --platform linux-x64 --lang "cpp,dart,python" --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
+      # ── hand-off to the hub: run-time-built UNC + robocopy ───────────────────
+      - set "BS=\"
+      # repo-scoped run key (references/woodpecker-bridge.md §2). %ROOT% has NO
+      # trailing separator, hence the explicit backslash before each child name.
+      - set "KEY=%CI_REPO_OWNER%-%CI_REPO_NAME%\%CI_PIPELINE_NUMBER%"
+      - set "ROOT=%BS%%BS%192.168.3.158%BS%artifacts%BS%%KEY%"
+      - set "SDIR=%ROOT%\windows"
+      - set "DEST=%SDIR%\dist"
+      - set "META=%ROOT%\_meta"
+      # wipe FIRST, then push, then stamp (§4). Every tolerated line goes through
+      # a child shell because of the appended per-command guard.
+      - cmd /c "if exist %SDIR% rmdir /s /q %SDIR% & exit /b 0"
+      - cmd /c "if not exist %DEST% mkdir %DEST% & exit /b 0"
+      # robocopy exit codes 0-7 mean success (1 = files copied); only >= 8 is a
+      # real error. ONE line on purpose: the appended guard would otherwise abort
+      # the step on a bare robocopy returning 1. `if errorlevel N` (no percent) is
+      # evaluated at run time, so the check sees robocopy's real code.
+      - cmd /c "robocopy build\dist %DEST% /e /nfl /ndl & if errorlevel 8 exit /b 1 & exit /b 0"
+      - cmd /c "if not exist %META% mkdir %META% & exit /b 0"
+      # the leading `>` is quoted so YAML cannot read it as a block-scalar indicator
+      - '>  "%META%\windows.txt" echo repo=%CI_REPO%'
+      - '>> "%META%\windows.txt" echo owner=%CI_REPO_OWNER%'
+      - '>> "%META%\windows.txt" echo name=%CI_REPO_NAME%'
+      - '>> "%META%\windows.txt" echo number=%CI_PIPELINE_NUMBER%'
+      - '>> "%META%\windows.txt" echo sha=%CI_COMMIT_SHA%'
+      - '>> "%META%\windows.txt" echo tag=%TAG%'
+      - '>> "%META%\windows.txt" echo event=%CI_PIPELINE_EVENT%'
+      - '>> "%META%\windows.txt" echo os=windows'
