@@ -3,8 +3,9 @@
 # KylinOCR SDK — PRE-RELEASE (vX.Y.Z-rcN): the Linux HUB workflow (gather + publish).
 # Generated per skill app-ci-workflow-creator (references/woodpecker-ci.yaml).
 # Sibling files (one workflow per file — see the notes at the top of ci-macos.yaml):
-#   ci-macos.yaml    darwin/amd64   darwin-x64 core + the dart-any / python-any bindings
-#   ci-hub.yaml      (this file)    linux/amd64    depends_on: [ ci-macos ]
+#   ci-macos.yaml    darwin/amd64   darwin-x64 + darwin-arm64 cores + the dart-any / python-any bindings
+#   ci-windows.yaml  windows/amd64  windows-x64 core + the linux-x64 core (WSL2)
+#   ci-hub.yaml      (this file)    linux/amd64    depends_on: [ ci-macos, ci-windows ]
 #
 # ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
 # * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).
@@ -28,7 +29,10 @@
 #   is already built and staged by the macOS agent, whose toolchains are the ones this
 #   repo needs — so nothing has to be bundled here.
 labels: { platform: linux/amd64 }
-depends_on: [ ci-macos ]
+# BOTH builder tracks, not just ci-macos: publishing before ci-windows lands
+# ships a partial release (pipelines #12/#25/#29 all published without the
+# windows-x64/linux-x64 assets because the hub started on macos success alone).
+depends_on: [ ci-macos, ci-windows ]
 when:
   event: [ tag, manual ]
   # when-level gate: a pre-release run (manual with RELEASE_TAG=vX.Y.Z-rcN, or that tag)
