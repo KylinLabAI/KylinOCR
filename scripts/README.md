@@ -106,6 +106,19 @@ KylinArtifacts CLI is resolved as `--kylinartifacts-dir` > env `KYLINARTIFACTS_D
 that no anchor can supply (no git and no env), is a **hard failure**: an unfilled publish must never
 report green.
 
+#### Release completeness gate (U-4)
+
+`publish` validates the MERGED builder set against `EXPECTED_RELEASE_SLOTS` (scripts/build.py) **before
+any `kyart publish` call**, so a partial hub gather (e.g. one that copied only the macOS builder's
+`build/dist`) cannot upload an incomplete SDK while the run stays green. The contract set for KylinOCR is
+the four native `cpp` cores (`darwin-x64`, `darwin-arm64`, `windows-x64`, `linux-x64`) plus the two
+platform-independent language bindings, each produced **exactly once** (`dart-any`, `python-any`).
+
+A missing slot is **always fatal**; an unexpected/extra slot (typically a duplicate `*-any` producer or a
+mis-tagged asset) is fatal under `--strict` and a loud warning otherwise. This is the backstop for the
+Woodpecker rule that **every `*-any` binding has a single builder** (the macOS agent) — the Windows agent
+ships `cpp` cores only, so the two hosts never collide in `build/dist/`.
+
 ### `--strict` two-tier semantics (ScriptContract §3.4)
 
 | Mode | When toolchain missing | Usage |
@@ -152,7 +165,7 @@ build/
 
 The table above is the capability envelope, not a promise that this repository has implemented
 all of those toolchains. `scripts/build.py` intersects it with KylinOCR's current producible set:
-macOS → `darwin-x64` / `darwin-arm64`, Windows → `windows-x64`, Linux → `linux-x64`.
+macOS → `darwin-x64` / `darwin-arm64` (+ the `dart-any` / `python-any` bindings), Windows → `windows-x64` (and, via WSL2 running as a Linux host, the `linux-x64` core), Linux → `linux-x64` as its native core.
 `any` remains host-independent for the Dart and Python packages. iOS / Android / OHOS native cores are
 built per consumer, and no Linux/Windows cross toolchain is wired into `run_step()` yet;
 requesting one of those targets therefore fails immediately instead of producing a mislabeled asset.
@@ -278,27 +291,28 @@ Gitee repo. Per-platform native tarballs + the consolidated `-any` language pack
 
 ## CI wiring (this repo)
 
-- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml`. `ci.yml` reacts to `v*-rc*` (internal
-  QA channel → KylinArtifacts); `release.yml` reacts to `v*` excluding `!v*-rc*` (official → KylinArtifacts
-  + the `KylinOCR-SDK` release/mirror); `cleanup.yml` is scheduled.
-- **Woodpecker** (KylinLab self-hosted fleet, no forge webhook) — ONE WORKFLOW PER FILE, one file per
-  OS, because a `.woodpecker/<name>.yaml` file IS one workflow and `labels:` is a workflow-level key:
-  - pre-release (`vX.Y.Z-rcN`): `ci-macos.yaml` (`darwin/amd64`) → `ci-hub.yaml` (`linux/amd64`,
-    `depends_on: [ci-macos]`);
+- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml` (legacy mirror). `ci.yml`
+  reacts to `v*-rc*` (internal QA → KylinArtifacts); `release.yml` reacts to `v*` excluding
+  `!v*-rc*` (official → KylinArtifacts + the `KylinOCR-SDK` mirror); `cleanup.yml` is scheduled.
+  The authoritative CI for this repo is the Woodpecker fleet below.
+- **Woodpecker** (KylinLab self-hosted fleet, no forge webhook) — ONE WORKFLOW PER FILE, one file
+  per OS, because a `.woodpecker/<name>.yaml` file IS one workflow and `labels:` is a
+  workflow-level key. The Windows builder exists and is wired in:
+  - pre-release (`vX.Y.Z-rcN`): `ci-macos.yaml` (`darwin/amd64` — darwin-x64 + darwin-arm64 cores
+    + the `dart-any` / `python-any` bindings) and `ci-windows.yaml` (`windows/amd64` — windows-x64
+    core + the linux-x64 core via WSL2, **cpp ONLY**) both run, then `ci-hub.yaml` (`linux/amd64`)
+    `depends_on: [ ci-macos, ci-windows ]` gathers BOTH bridges and publishes.
   - official (`vX.Y.Z`): `release-verify.yaml` (`linux/amd64`, the tag ↔ `VERSION` gate) →
-    `release-macos.yaml` (`darwin/amd64`) → `release-hub.yaml` (`linux/amd64`).
-  There is **no** `*-windows.yaml`: the Windows agent (`kylin-win`, `windows/amd64`) carries CMake and
-  the MSVC Build Tools, but **no ONNX Runtime SDK is provisioned on that box**, and headers + import
-  library are a hard prerequisite of this repo's native core (no Maven launcher, and no
-  `PUB_HOSTED_URL` mirror for the Dart binding). A toolchain missing on the host a step is routed to
-  is a HARD failure under `--strict`, not a skip, so routing a builder there today would fail the
-  whole pre-release. Re-add a builder file once that host is verified to carry the SDK — see the
-  evidence block at the top of `.woodpecker/ci-macos.yaml`. Cross-agent artifacts hand
-  off over the zero-credential LAN Samba bridge under the repo-scoped run key
-  `<owner>-<repo>/<pipeline-number>/macos/dist` plus a `_meta/macos.txt` provenance stamp the hub
-  verifies before it copies.
-  Every file is MANUAL-TRIGGER SAFE: `when.event: [tag, manual]` (the server's only trigger path
-  hard-codes `event: manual`) plus a `when.evaluate` track gate, with an in-script `-rc`/official guard
-  as the second layer.
+    `release-macos.yaml` (`darwin/amd64` — darwin cores + `dart-any` / `python-any`) and
+    `release-windows.yaml` (`windows/amd64` — windows-x64 + linux-x64 via WSL2, cpp ONLY) →
+    `release-hub.yaml` (`linux/amd64`) `depends_on: [ release-macos, release-windows ]`.
+  The platform-independent `dart-any` / `python-any` bindings are produced ONCE on macOS, never on
+  Windows, so the two hosts never collide in `build/dist/`. Cross-agent artifacts hand off over the
+  zero-credential LAN Samba bridge under the repo-scoped run key
+  `<owner>-<repo>/<pipeline-number>/macos/dist` and `.../windows/dist`, each with a
+  `_meta/<os>.txt` provenance stamp the hub verifies before it copies. Every file is
+  MANUAL-TRIGGER SAFE: `when.event: [tag, manual]` (the server's only trigger path hard-codes
+  `event: manual`) plus a `when.evaluate` track gate, with an in-script `-rc`/official guard as
+  the second layer.
 
 Both backends call **only** `scripts/build.py` — no inlined build commands.

@@ -11,23 +11,15 @@
 # Their order is enforced by the WORKFLOW-level `depends_on:` in ci-hub.yaml (file names).
 # Official releases (non-rc `v*`) live in release-verify/-macos/-hub.yaml.
 #
-# ── WHY THERE IS NO ci-windows.yaml (evidence, not an omission) ─────────────────
+# ── The Windows builder (ci-windows.yaml) EXISTS and is wired in ─────────────────
 # A toolchain missing on the host a step is routed to is a HARD failure under `--strict`,
 # not a skip — so a builder file is emitted only for a host that can really produce its
-# deliverable. This repo's deliverable needs a C++/CMake core built against the ONNX Runtime
-# **SDK** (headers + import lib) plus the KylinMask `windows-x64` package, and the Windows
-# agent does not qualify:
-#   * `cpp`: the canonical fleet inventory records MSVC Build Tools + CMake, and a live
-#     read-only probe of the configured host `kylin@192.168.3.8` on 2026-09-25 confirmed
-#     CMake, Flutter/Dart, Git, robocopy and WSL2. It also confirmed that no ONNX Runtime
-#     SDK is provisioned under `C:\Users\kylin\dev-tools` (the centralized tool root).
-#     ONNX Runtime headers + import library are a hard prerequisite of this repo's native
-#     core, so the host still cannot produce `windows-x64` under `--strict`. Re-verify and
-#     provision that SDK under `~/dev-tools` before adding a Windows builder.
-#   * `java`: no Maven/Gradle launcher is present, and this repo does not declare the JVM
-#     binding as a deliverable (`LANGS` in scripts/build.py; see the recorded gap).
-# Until those prerequisites are provisioned and verified, routing a step to Windows would
-# fail the whole pre-release; the Windows builder is deliberately NOT emitted.
+# deliverable. The Windows agent carries MSVC Build Tools + CMake + WSL2, builds the cpp
+# core for `windows-x64` and (via WSL2) `linux-x64`, and is wired into the hub via
+# `depends_on: [ ci-macos, ci-windows ]`. It deliberately ships the cpp cores ONLY — the
+# platform-independent `dart-any` / `python-any` bindings are produced ONCE on this macOS
+# builder, so the two hosts never collide in `build/dist/`. See the evidence block at the
+# top of `.woodpecker/ci-windows.yaml`.
 #
 # ── Distribution policy ────────────────────────────────────────────────────────
 # Pre-release = KylinArtifacts ONLY (internal QA channel, product `kylinocr`), published

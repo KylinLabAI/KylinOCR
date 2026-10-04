@@ -107,7 +107,7 @@ steps:
       # `<os>/dist` behind for THIS number, which the missing/EMPTY test below cannot see —
       # without this check the hub would copy a foreign repo's files and publish them.
       - |
-        for d in macos; do
+        for d in macos windows; do
           meta="$BRIDGE/_meta/$d.txt"
           if [ ! -f "$meta" ]; then
             echo "ERROR: missing $meta - the $d builder did not stamp this run"
@@ -128,7 +128,7 @@ steps:
       - |
         # fail loudly on a missing OR EMPTY builder dir: an empty dist would otherwise
         # satisfy the -d test and the hub would publish an incomplete asset set
-        for d in macos; do
+        for d in macos windows; do
           if [ ! -d "$BRIDGE/$d/dist" ]; then
             echo "ERROR: missing $BRIDGE/$d/dist - the $d builder did not push to the bridge share"
             exit 1
@@ -140,6 +140,7 @@ steps:
         done
       - mkdir -p build/dist
       - cp -r "$BRIDGE/macos/dist/." build/dist/
+      - cp -r "$BRIDGE/windows/dist/." build/dist/
       - ls -l build/dist/
       # KylinArtifacts tooling (kyart.py) — cloned outside the worktree. The script resolves
       # the CLI from $KYLINARTIFACTS_DIR/scripts/kyart.py and HARD-FAILS when it is absent.

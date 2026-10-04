@@ -81,8 +81,8 @@ steps:
       - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
       - set "PATH=%ORT_HOME%\lib;%PATH%"
-      - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
-      - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
+      - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
       # ohos-arm64 (and ios-/android-) are intentionally NOT built here:
       # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by

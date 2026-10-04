@@ -139,7 +139,7 @@ VERSION_RE = re.compile(r'^v\d+(?:\.\d+)*(?:-rc\d+)?$')
 ASSET_NAME_RE = re.compile(
     r"^(?P<product>[a-z0-9]+(?:-[a-z0-9]+)*)"
     r"-(?P<version>v\d+(?:\.\d+)*(?:-rc\d+)?)"
-    r"(?:-(?P<language>[a-z][a-z0-9+]*))?"
+    r"(?:-(?P<language>[a-z][a-z0-9]*))?"
     r"-(?P<platform>any|(?:darwin|windows|linux|ios|android|ohos)-(?:x64|arm64))"
     r"(?P<ext>\.(?:tar\.)?[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*)$"
 )
@@ -207,6 +207,22 @@ PLAIN_VERSION_FILES = (
 # FROM the slot. The bare `any` branch matters: a platform-independent asset that is
 # not a language binding is published under exactly that slot.
 STORE_SLOT_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+# U-4 release completeness gate (ScriptContract §2.5): the exact KylinArtifacts
+# slots ONE complete KylinOCR release must contain. `publish` validates the merged
+# builder set against this BEFORE any network call, so a partial ci-hub (e.g. one
+# that gathered only the macOS builder) can never upload an incomplete SDK while the
+# run stays green. Slots are the store `platform` values the publish step forwards:
+#   * the four native cores (cpp) — darwin-x64, darwin-arm64, windows-x64, linux-x64
+#   * the two platform-independent language bindings, each produced ONCE (on macOS):
+#     dart-any, python-any.
+# A duplicate `*-any` producer (two builders both emitting `dart-any`) would either
+# collide in build/dist or surface here as a duplicate/unexpected slot — so the
+# Windows builder deliberately ships ONLY the cpp cores (see .woodpecker/ci-windows.yaml).
+EXPECTED_RELEASE_SLOTS = (
+    "darwin-x64", "darwin-arm64", "windows-x64", "linux-x64",
+    "dart-any", "python-any",
+)
 
 # OutputFolder §0 / §2: which subdirectories of build/<p>/<c>/ hold DELIVERY-READY
 # assets. `pkg/` is always packaging output. `bin`/`lib` are only collected for
@@ -1245,6 +1261,38 @@ def kyart_cli(explicit_dir=None):
     return None, None
 
 
+def _assert_release_completeness(slots, strict):
+    """U-4 release completeness gate (ScriptContract §2.5).
+
+    A complete KylinOCR release MUST contain exactly EXPECTED_RELEASE_SLOTS. Validated
+    BEFORE any `kyart publish` call, so a partial ci-hub gather (missing a builder's
+    delivery staging) fails loudly instead of shipping an incomplete SDK.
+
+    The gate is a no-op when EXPECTED_RELEASE_SLOTS is empty (a repo that has not yet
+    declared its release matrix); once declared, a missing slot is always fatal, and an
+    extra (unexpected) slot is fatal under --strict (it usually means a duplicate `*-any`
+    producer or a mis-tagged asset) and a loud warning otherwise.
+    """
+    expected = set(EXPECTED_RELEASE_SLOTS)
+    if not expected:
+        return
+    seen = set(slots)
+    missing = expected - seen
+    extra = seen - expected
+    if missing:
+        fail("incomplete release: missing required slot(s) %s (expected %s). A partial "
+             "publish would ship an SDK without a platform/language binding — fix the "
+             "ci-hub gather step or the builder matrix before publishing."
+             % (sorted(missing), sorted(expected)))
+    if extra:
+        msg = ("unexpected slot(s) %s not in EXPECTED_RELEASE_SLOTS %s "
+               "(likely a duplicate `*-any` producer or a mis-tagged asset)"
+               % (sorted(extra), sorted(expected)))
+        if strict:
+            fail(msg)
+        log("  WARNING: " + msg)
+
+
 def cmd_publish(args):
     """ScriptContract §2.5: build + package → artifact CLI publish (the only step that necessarily touches the network)."""
     if any(token.startswith("--release-type") for token in sys.argv[1:]):
@@ -1298,6 +1346,11 @@ def cmd_publish(args):
              "when none is found this script auto-provisions it into build/.cache/kylinartifacts "
              "(ScriptContract §5), so 'not found' only happens with no git and no env anchor.")
 
+    # Two-phase publish: build the COMPLETE slot map first, assert release
+    # completeness (U-4) BEFORE any network call, then publish. A partial ci-hub
+    # that gathered only some builders would otherwise upload an incomplete SDK
+    # while the run stays green (the exact defect this gate closes).
+    slots = {}  # slot -> (asset_name, product)
     for asset, m in publishable:
         # <product>-<version>-<platform>.<ext>: the store renames nothing, so the
         # filename IS the contract (PackageConfig §2). product/platform come from
@@ -1305,30 +1358,33 @@ def cmd_publish(args):
         product = m.group("product")
         platform_slug = m.group("platform")
         language = m.group("language")
-        # The store's `platform` field IS the delivery slot, and an SDK language
-        # binding is addressed as a COMPOSITE slug `<language>-<platform>` — the
-        # store's own README says "SDK bindings use a composite slug", which is what
-        # makes the published asset name `<product>-<version>-<language>-<platform>.<ext>`
-        # (PackageConfig §2 / unified-build-publish-engine asset-naming table). The
-        # sibling SDK's publish forwards the same thing (everything after
-        # `<product>-<version>-`). Forwarding the bare `<platform>` instead collapses
-        # EVERY language of one version onto a single store asset: the first
-        # KylinLogger pre-release published 8 bindings and the store kept only
-        # `kylinlogger-v0.1.0-rc1-any.tar.gz` (7 languages silently lost). Here that
-        # would write `kylinocr-v0.1.0-rc1-any.tar.gz` and lose the `dart` dimension.
+        # An SDK language binding is addressed as a COMPOSITE slug
+        # `<language>-<platform>` (PackageConfig §2 / unified-build-publish-engine
+        # asset-naming table): forwarding the bare `<platform>` collapses EVERY
+        # language of one version onto a single store asset — KylinLogger's first
+        # pre-release published 8 bindings and the store kept only
+        # `kylinlogger-v0.1.0-rc1-any.tar.gz` (7 languages silently lost).
         slot = "%s-%s" % (language, platform_slug) if language else platform_slug
         if not STORE_SLOT_RE.fullmatch(slot):
-            # The store's slot grammar cannot express every registered asset token:
-            # `cpp`'s token is `c++`, and `+` is not in the grammar. Fall back to the
-            # bare platform slot (still valid) and say so LOUDLY — the alternatives
-            # are worse: `cpp-any` invents a synonym token the token table forbids,
-            # and failing here would drop a declared deliverable.
+            # `cpp`'s language token is `c++`, and `+` is not in the store grammar.
+            # Fall back to the bare platform slot (still valid) and say so LOUDLY.
             log("  WARNING: store slot '%s' is not expressible by the store's platform "
                 "grammar (language token '%s'); publishing under '%s' instead. Extend the "
                 "store grammar or ship this binding inside the native core packages "
                 "(the fleet's existing pattern for header-only C++ wrappers)."
                 % (slot, language, platform_slug))
             slot = platform_slug
+        # The store keeps ONE asset per product+version+slot, so two staged assets
+        # resolving to the same slot overwrite each other and the run still reports
+        # success. Catch it before the network, not after a green run.
+        if slot in slots:
+            fail("'%s' and '%s' both resolve to store slot '%s' -- the store names an "
+                 "asset from its slot, so one would overwrite the other (PackageConfig §1.3)"
+                 % (slots[slot][0], asset.name, slot))
+        slots[slot] = (asset.name, product)
+    _assert_release_completeness(list(slots.keys()), args.strict)
+    for slot, (asset_name, product) in slots.items():
+        asset = DIST_ROOT / asset_name
         log("::group::%s (product=%s slot=%s)" % (asset.name, product, slot))
         # --release-type is attached HERE, never by the caller (Engine §4.4).
         run([sys.executable, str(kyart), "publish",

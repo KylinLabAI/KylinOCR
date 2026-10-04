@@ -5,11 +5,15 @@
 # Sibling files (one workflow per file — see the notes at the top of release-verify.yaml):
 #   release-verify.yaml   linux/amd64    version gate (runs first)
 #   release-macos.yaml    (this file)    darwin/amd64   darwin-x64 core + the dart-any / python-any bindings
-#   release-hub.yaml      linux/amd64    depends_on: [ release-macos ]
+#   release-hub.yaml      linux/amd64    depends_on: [ release-macos, release-windows ]
 #
-# There is no release-windows.yaml: the Windows agent cannot build any deliverable of this
-# repo (evidence block at the top of ci-macos.yaml) and routing a step there would fail the
-# whole release under `--strict`.
+# `release-windows.yaml` (windows/amd64) is the SECOND builder of this track: it builds the
+# windows-x64 native core and the linux-x64 core (via WSL2), cpp ONLY, and is wired into the
+# hub via `depends_on: [ release-macos, release-windows ]`. The platform-independent
+# `dart-any` / `python-any` bindings are produced ONCE here (macOS), never on Windows — two
+# hosts emitting the same `*-any` asset would collide in build/dist (Rule 15 / the
+# KylinOCR completeness gate in scripts/build.py). The Windows agent CAN build cpp (contrary
+# to an older note): see ci-windows.yaml / release-windows.yaml evidence.
 #
 # ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
 # * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).

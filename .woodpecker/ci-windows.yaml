@@ -13,7 +13,11 @@
 #           v11 (it refuses node < 20); listing it under --strict is a hard failure.
 #   kotlin — the JNI gate needs a JDK compiler AND clang++; clang++ is absent.
 #   swift — macOS only.
-# So this host builds `--lang "cpp,dart,python"` rows only; `linux-x64` comes from WSL2 below.
+# The native `cpp` cores (windows-x64 here, linux-x64 via the WSL2 rows below) are the
+# ONLY deliverables this host produces. The platform-independent `dart-any` / `python-any`
+# bindings are produced ONCE on the macOS builder (ci-macos.yaml), never here -- two hosts
+# emitting the same `*-any` asset would collide in build/dist and one would silently win
+# (Rule 15 / the KylinOCR completeness gate in scripts/build.py), so this track stays cpp-only.
 # OHOS: no row, by design — ios-/android-/ohos- native cores are produced
 # PER-CONSUMER (SPM/Gradle/ohpm, P0-3). The "OHOS row / OHOS_SDK_ROOT" note that
 # used to sit here was stale template text from kylinmask naming an env var this
@@ -126,8 +130,8 @@ steps:
       - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
       - set "PATH=%ORT_HOME%\lib;%PATH%"
-      - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
-      - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
+      - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
       # ohos-arm64 (and ios-/android-) are intentionally NOT built here:
       # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by
