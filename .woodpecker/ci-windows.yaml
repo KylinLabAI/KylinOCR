@@ -47,7 +47,18 @@ steps:
       # resolves its CLI from %KYLINARTIFACTS_DIR% and runs `kyart install`.
       KYLINARTIFACTS_VERSION: master
       KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
-      KYLINARTIFACTS_DIR: '%TEMP%\kylinartifacts'
+      # Store read credentials — from_secret, the SAME names ci-macos/hub declare
+      # (global tier, manual-enabled). Pipeline #13 failed without this: cmd never
+      # expands an undefined %VAR% (it stays LITERAL in the command text), so the
+      # insteadOf URL carried the literal "%GITEE_RELEASE_TOKEN%" as the password
+      # and gitee answered "oauth2: Incorrect username or password".
+      # KYLINARTIFACTS_DIR is deliberately NOT here — a cmd env VALUE is not
+      # re-expanded (git literally cloned into '%TEMP%\kylinartifacts' in #13);
+      # it is bound at run time in the commands below, where %TEMP% expands.
+      GH_CI_PUBLIC_TOKEN:
+        from_secret: GH_CI_PUBLIC_TOKEN
+      GITEE_RELEASE_TOKEN:
+        from_secret: GITEE_RELEASE_TOKEN
 
     commands:
       - set "TAG=%RELEASE_TAG%"
@@ -74,6 +85,9 @@ steps:
       # exit code (last command's) the appended per-command guard propagates — a
       # doubly-failed pull fails the step, a transient first failure gets one
       # retry after a ping-based sleep (timeout.exe refuses redirected stdin).
+      # KYLINARTIFACTS_DIR bound HERE (see the env-block note): a top-level `set`
+      # expands %TEMP% normally, and pull-kylinmask.py resolves kyart from it.
+      - set "KYLINARTIFACTS_DIR=%TEMP%\kylinartifacts"
       - set GIT_CONFIG_COUNT=1
       - set GIT_CONFIG_KEY_0=url.https://oauth2:%GITEE_RELEASE_TOKEN%@gitee.com/.insteadOf
       - set "GIT_CONFIG_VALUE_0=https://gitee.com/"
@@ -82,6 +96,23 @@ steps:
       - set "GITHUB_TOKEN=%GH_CI_PUBLIC_TOKEN%"
       - set "GITEE_TOKEN=%GITEE_RELEASE_TOKEN%"
       - cmd /c "python scripts/pull-kylinmask.py || (ping -n 11 127.0.0.1 >nul & python scripts/pull-kylinmask.py)"
+      # ── ONNX Runtime (windows-x64) — the core's other hard link dep ────────────
+      # build.py HARD-FAILS the cpp build under --strict when ONNX Runtime is
+      # absent (build.py:842), and this host has no /usr/local convention — the
+      # per-host language probe never covered it, and the Windows track never ran
+      # before pipeline #11. Provisioned HERE (release download, extracted once
+      # into %USERPROFILE%\dev-tools — the centralized per-host tool location),
+      # then exported for build.py/CMake exactly like the darwin-arm64 row does
+      # on the macOS agent. The download is a TOLERATED line (child cmd /c always
+      # exits 0) guarded by the hard existence check on the next line; tar ships
+      # with Windows 10+ and reads zip archives. PATH gets the lib dir so any
+      # post-link loader check finds onnxruntime.dll.
+      - set "ORT_HOME=%USERPROFILE%\dev-tools\onnxruntime-win-x64-1.28.0"
+      - cmd /c "if exist %ORT_HOME%\lib\onnxruntime.lib exit /b 0 & curl -sL --retry 3 -o %TEMP%\ort-win.zip https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-win-x64-1.28.0.zip & tar -xf %TEMP%\ort-win.zip -C %USERPROFILE%\dev-tools & exit /b 0"
+      - if not exist "%ORT_HOME%\lib\onnxruntime.lib" cmd /c "echo ORT download failed & exit /b 1"
+      - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
+      - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
+      - set "PATH=%ORT_HOME%\lib;%PATH%"
       - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
       - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
