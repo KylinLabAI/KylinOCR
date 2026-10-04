@@ -141,13 +141,23 @@ steps:
       # processes inherit it. `$${...}` keeps the secret for the shell (a secret is not
       # in the parse-time env). The empty http(s).proxy entries keep the block identical
       # to the hub's and are harmless on this host.
-      - export GIT_CONFIG_COUNT=3
+      - export GIT_CONFIG_COUNT=4
       - export GIT_CONFIG_KEY_0="http.proxy"
       - export GIT_CONFIG_VALUE_0=""
       - export GIT_CONFIG_KEY_1="https.proxy"
       - export GIT_CONFIG_VALUE_1=""
       - export GIT_CONFIG_KEY_2="url.https://oauth2:$${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
       - export GIT_CONFIG_VALUE_2="https://gitee.com/"
+      # Entry 3 — disable the keychain credential helper for every git in this
+      # shell (the clone and kyart's child processes): macOS git installs
+      # `credential.helper=osxkeychain` system-wide, and after each successful
+      # auth git asks it to CACHE the token. The agent's non-GUI session cannot
+      # write the login keychain, so that store attempt always fails with
+      # `fatal: failed to store: -60006` — harmless noise that twice prompted a
+      # manual workflow kill. Auth needs no helper: the token rides in the
+      # insteadOf URL. An empty helper value clears the helper list.
+      - export GIT_CONFIG_KEY_3="credential.helper"
+      - export GIT_CONFIG_VALUE_3=""
       # Provision the store tooling deterministically (hub shape): /tmp survives between
       # workflows on the local backend, so drop a stale checkout first. pull-kylinmask.py
       # resolves the CLI from $KYLINARTIFACTS_DIR and never needs its credential-less
