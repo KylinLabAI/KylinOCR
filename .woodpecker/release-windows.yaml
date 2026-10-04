@@ -65,11 +65,14 @@ steps:
       # absent (build.py:842); this host has no /usr/local convention. Provisioned
       # HERE (release download into %USERPROFILE%\dev-tools, the centralized
       # per-host tool location), exported for build.py/CMake like the darwin-arm64
-      # row on the macOS agent. Download is a tolerated child cmd /c line; the
-      # next line fails the step if the lib is still missing. PATH gets the lib
-      # dir so a post-link loader check finds onnxruntime.dll.
+      # row on the macOS agent. The download FAILS LOUDLY (-f, visible errors,
+      # || guards end the child with exit 1 — the ci-* twin died silently here in
+      # pipeline #14 because `-s` + a trailing `& exit /b 0` hid the real curl
+      # error). `--retry 3` rides out transients; tar ships with Windows 10+ and
+      # reads zip. PATH gets the lib dir so a post-link loader check finds
+      # onnxruntime.dll.
       - set "ORT_HOME=%USERPROFILE%\dev-tools\onnxruntime-win-x64-1.28.0"
-      - cmd /c "if exist %ORT_HOME%\lib\onnxruntime.lib exit /b 0 & curl -sL --retry 3 -o %TEMP%\ort-win.zip https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-win-x64-1.28.0.zip & tar -xf %TEMP%\ort-win.zip -C %USERPROFILE%\dev-tools & exit /b 0"
+      - cmd /c "if exist %ORT_HOME%\lib\onnxruntime.lib exit /b 0 & curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 30 -o %TEMP%\ort-win.zip https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-win-x64-1.28.0.zip || (echo ORT download failed & exit /b 1) & tar -xf %TEMP%\ort-win.zip -C %USERPROFILE%\dev-tools || (echo ORT extract failed & exit /b 1) & exit /b 0"
       - if not exist "%ORT_HOME%\lib\onnxruntime.lib" cmd /c "echo ORT download failed & exit /b 1"
       - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
