@@ -14,7 +14,10 @@
 #   kotlin — the JNI gate needs a JDK compiler AND clang++; clang++ is absent.
 #   swift — macOS only.
 # So this host builds `--lang "cpp,dart,python"` rows only; `linux-x64` comes from WSL2 below.
-# OHOS row: this agent carries the DevEco OHOS SDK (OHOS_SDK_ROOT below), so
+# OHOS: no row, by design — ios-/android-/ohos- native cores are produced
+# PER-CONSUMER (SPM/Gradle/ohpm, P0-3). The "OHOS row / OHOS_SDK_ROOT" note that
+# used to sit here was stale template text from kylinmask naming an env var this
+# file never declared.
 #
 # Windows steps run as batch FROM A GENERATED .cmd FILE, with
 # `if not %ERRORLEVEL% == 0 exit %ERRORLEVEL%` appended after every command. Three
@@ -62,6 +65,23 @@ steps:
       # no-regex string split keep the line free of the two shapes the pre-parse
       # substitution pass rewrites (dollar-brace, backslash-slash).
       - "python -c \"import os;v=open('VERSION',encoding='utf-8').read().strip();t=os.environ.get('TAG','');t=(t[1:] if t[:1]=='v' else t).split('-rc')[0];ok=(t==v);print('version gate passed: '+t) if ok else print('ERROR: tag '+t+' differs from VERSION '+v);exit(0 if ok else 1)\""
+      # ── Materialize the KylinMask windows-x64 SDK (consume-kylin-sdk) ──────────
+      # The native core LINKS KylinMask — build.py hard-fails without it, which is
+      # exactly how pipeline #12 died here: the env block above DECLARED the store
+      # tooling but no command ever invoked the pull. Batch mirror of ci-macos's
+      # proven block: token-routed insteadOf for the private tooling clone, then
+      # the pull with one retry. The retry is wrapped in a child `cmd /c` whose
+      # exit code (last command's) the appended per-command guard propagates — a
+      # doubly-failed pull fails the step, a transient first failure gets one
+      # retry after a ping-based sleep (timeout.exe refuses redirected stdin).
+      - set GIT_CONFIG_COUNT=1
+      - set GIT_CONFIG_KEY_0=url.https://oauth2:%GITEE_RELEASE_TOKEN%@gitee.com/.insteadOf
+      - set "GIT_CONFIG_VALUE_0=https://gitee.com/"
+      - if exist "%KYLINARTIFACTS_DIR%" rmdir /s /q "%KYLINARTIFACTS_DIR%"
+      - git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
+      - set "GITHUB_TOKEN=%GH_CI_PUBLIC_TOKEN%"
+      - set "GITEE_TOKEN=%GITEE_RELEASE_TOKEN%"
+      - cmd /c "python scripts/pull-kylinmask.py || (ping -n 11 127.0.0.1 >nul & python scripts/pull-kylinmask.py)"
       - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
       - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
@@ -71,9 +91,6 @@ steps:
       # PER-CONSUMER by SPM/Gradle/ohpm from the shared core source), so a
       # row for them stages nothing and `package --strict` fails with
       # "no delivery-ready assets produced".
-      # OHOS (arm64) is cross-built on THIS agent with the DevEco OHOS SDK — the
-      # pattern kylinmask's ci-windows.yaml proves (the SDK is Windows-only, so the
-      # row must never be routed to the macOS or linux agent).
       # Linux (x64) is built on THIS Windows agent THROUGH WSL2 — a native Linux
       # environment (cargo + gcc + python3), not a cross build. `wsl --cd "%CD%"`
       # pins WSL's working directory to this checkout (cmd expands %CD%; wsl.exe
