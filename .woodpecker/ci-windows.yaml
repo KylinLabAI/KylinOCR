@@ -110,9 +110,19 @@ steps:
       # agent saw the same with bare curl). `--retry 3` rides out transients;
       # tar ships with Windows 10+ and reads zip archives. PATH gets the lib dir
       # so any post-link loader check finds onnxruntime.dll.
-      - set "ORT_HOME=%USERPROFILE%\dev-tools\onnxruntime-win-x64-1.28.0"
-      - cmd /c "if exist %ORT_HOME%\lib\onnxruntime.lib exit /b 0 & curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 30 -o %TEMP%\ort-win.zip https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-win-x64-1.28.0.zip || (echo ORT download failed & exit /b 1) & tar -xf %TEMP%\ort-win.zip -C %USERPROFILE%\dev-tools || (echo ORT extract failed & exit /b 1) & exit /b 0"
-      - if not exist "%ORT_HOME%\lib\onnxruntime.lib" cmd /c "echo ORT download failed & exit /b 1"
+      # ONNX Runtime win-x64 1.28.0 is a HOST INSTALL (C:\Users\kylin\dev-tools,
+      # the centralized per-host tool location), not an in-row download: the
+      # in-row fetch proved unreachable from this agent (pipelines #14/#15 —
+      # silent CDN failures; the asset was manually downloaded and expanded
+      # there). The path is ABSOLUTE, not %USERPROFILE%-derived: the fleet fact
+      # (hosts-info.md) is host+user fixed, and the batch `if exist` proved
+      # sensitive to how the agent's environment expands %USERPROFILE% while
+      # git/python normalize the same value — the explicit path removes that
+      # variable. The check PRINTS the path it tested, so a future mismatch is
+      # visible in the log instead of a bare "failed".
+      - set "ORT_HOME=C:\Users\kylin\dev-tools\onnxruntime-win-x64-1.28.0"
+      - echo ORT check: "%ORT_HOME%\lib\onnxruntime.lib" (USERPROFILE=%USERPROFILE%)
+      - if not exist "%ORT_HOME%\lib\onnxruntime.lib" cmd /c "echo ORT Runtime win-x64 1.28.0 missing - expand the release zip into C:\Users\kylin\dev-tools on this host & exit /b 1"
       - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
       - set "PATH=%ORT_HOME%\lib;%PATH%"
