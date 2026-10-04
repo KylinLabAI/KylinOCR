@@ -113,7 +113,7 @@ steps:
       # pre-installed on this host's WSL home (~/dev-tools, installed
       # out-of-band — WSL has no credential-free route to the store mirror).
       - wsl --cd "%CD%" bash -lc "grep -q cmake-3.28.3-linux-x86_64 ~/.profile 2>/dev/null || echo ZXhwb3J0IFBBVEg9IiRIT01FL2Rldi10b29scy9jbWFrZS0zLjI4LjMtbGludXgteDg2XzY0L2JpbjokUEFUSCI= | base64 -d >> ~/.profile; . ~/.profile; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build   --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict"
-      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:$PATH; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       - set "BS=\"
       - set "KEY=%CI_REPO_OWNER%-%CI_REPO_NAME%\%CI_PIPELINE_NUMBER%"
