@@ -144,9 +144,9 @@ steps:
       # `kyart pull --platform` (install resolves the HOST arch = x64 — wrong
       # for this row), with KYLINMASK_DIR pointing at it (build.py's resolver
       # prefers it over vendor/kylinmask, which stays x64 for darwin-x64).
-      - if [ ! -f "$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/lib/libonnxruntime.dylib" ]; then mkdir -p "$HOME/dev-tools" && gh release download v1.28.0 --repo microsoft/onnxruntime --pattern 'onnxruntime-osx-arm64-1.28.0.tgz' --dir /tmp --clobber && tar -xzf /tmp/onnxruntime-osx-arm64-1.28.0.tgz -C "$HOME/dev-tools"; fi
-      - export ONNXRUNTIME_LIBDIR="$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/lib"
-      - export ONNXRUNTIME_INCLUDE_DIR="$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/include"
+      - if [ ! -f "/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/lib/libonnxruntime.dylib" ]; then mkdir -p "/Users/kylin/dev-tools" && gh release download v1.28.0 --repo microsoft/onnxruntime --pattern 'onnxruntime-osx-arm64-1.28.0.tgz' --dir /tmp --clobber && tar -xzf /tmp/onnxruntime-osx-arm64-1.28.0.tgz -C "/Users/kylin/dev-tools"; fi
+      - export ONNXRUNTIME_LIBDIR="/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/lib"
+      - export ONNXRUNTIME_INCLUDE_DIR="/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/include"
       - test -f "$ONNXRUNTIME_LIBDIR/libonnxruntime.dylib" || { echo "ERROR - arm64 ONNX Runtime not provisioned under ~/dev-tools"; exit 1; }
       - rm -rf vendor-kylinmask-arm64 && mkdir -p vendor-kylinmask-arm64/pkg
       - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64
