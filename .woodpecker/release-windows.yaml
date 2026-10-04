@@ -2,8 +2,8 @@
 #
 # Same per-host evidence as ci-windows.yaml (see that file): `rust` only here
 # (no cgo C compiler, no usable node, no clang++ for the JNI gate), windows-x64
-# native + linux-x64 through WSL2, and ohos-arm64 via the DevEco OHOS SDK
-# (OHOS_SDK_ROOT below) — this is the only host that can build that slice.
+# native + linux-x64 through WSL2. Mobile slices (ios-/android-/ohos-) are NOT
+# built here: KylinOCR's cpp handler produces them per-consumer by design.
 #
 # Batch + robocopy + run-time UNC rules are identical to ci-windows.yaml — see the
 # comments there (the appended per-command ERRORLEVEL guard and the substituted
@@ -19,18 +19,12 @@ steps:
     environment:
       PRODUCT: kylinocr
       SCRIPT: scripts/build.py
-      # DevEco OHOS SDK: REQUIRED because this step cross-builds ohos-arm64. The SDK
-      # is Windows-only (the macOS host has no OHOS sysroot — `cc --target=
-      # aarch64-unknown-linux-ohos` cannot even find <assert.h>), which is why the
-      # row lives here and not on the macOS agent. Same pointer kylinmask uses.
-      OHOS_SDK_ROOT: 'C:\Users\kylin\dev-tools\ohos-sdk'
-      # OHOS cross C toolchain (KylinOCR-specific). KylinMask never needed these —
-      # its lock carries no `ring`, so nothing C is compiled for the target and
-      # OHOS_SDK_ROOT alone suffices. KylinOCR pulls rustls -> `ring`, which is
-      # C/asm, so cc-rs dies with `failed to find tool "cc"` unless the OHOS
-      # compiler is named explicitly. The .cmd wrapper already carries
-      # -target aarch64-linux-ohos, --sysroot=...\openharmony\native\sysroot
-      # and -D__MUSL__, so it is used for both the compiler and the linker.
+      # Store tooling for the SDK pull (consume-kylin-sdk): pull-kylinmask.py
+      # resolves its CLI from %KYLINARTIFACTS_DIR% and runs `kyart install`.
+      KYLINARTIFACTS_VERSION: master
+      KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
+      KYLINARTIFACTS_DIR: '%TEMP%\kylinartifacts'
+
     commands:
       - set "TAG=%RELEASE_TAG%"
       - if "%TAG%"=="" set "TAG=%CI_COMMIT_TAG%"
@@ -40,11 +34,14 @@ steps:
       - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
       - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
+      # ohos-arm64 (and ios-/android-) are intentionally NOT built here:
+      # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by
+      # documented design (P0-3 — those native cores are produced
+      # PER-CONSUMER by SPM/Gradle/ohpm from the shared core source), so a
+      # row for them stages nothing and `package --strict` fails with
+      # "no delivery-ready assets produced".
       # OHOS (arm64) — the third mobile slice of the default release matrix. Built
       # here because the DevEco OHOS SDK is Windows-only.
-      - rustup target add aarch64-unknown-linux-ohos
-      - python scripts/build.py build --platform ohos-arm64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
-      - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
       # Linux (x64) through WSL2 — a native Linux env, never a `/mnt/<drive>/...`
       # path; %CD% pins WSL to this checkout so the tarball lands in build\dist\.
       # Fetch the LINUX target's crates from this host first: crates.io is
