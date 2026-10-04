@@ -50,9 +50,12 @@
 #       (PUB_HOSTED_URL + FLUTTER_STORAGE_BASE_URL exported by the agent), swift, JDK 21 —
 #       and NO ninja, so `build.py` uses CMake's platform default generator (Unix
 #       Makefiles) instead of forcing Ninja.
-#       darwin-arm64 is deliberately NOT built here: the agent is an Intel Mac, and both
-#       external deps (ONNX Runtime via Homebrew, the pulled KylinMask package) are x64
-#       slices — the link would fail. The arch is taken from the REQUESTED slug, so a
+#       darwin-arm64 IS built here (cross), UPDATED 2026-10-04: the 2026-09 probe
+#       recorded "both external deps are x64 slices — the link would fail". That
+#       was true of the AMBIENT deps, so the row now PROVISIONS the arm64 deps
+#       in-row (arm64 ONNX Runtime 1.28.0 via gh into ~/dev-tools; the KylinMask
+#       darwin-arm64 slice via kyart pull --platform, KYLINMASK_DIR) instead of
+#       omitting the slice. The arch still comes from the REQUESTED slug, so a
 #       mislabeled artifact cannot be produced.
 #     - linux agent (linux/amd64): HUB ONLY — never compiles and holds NO compiler /
 #       build toolchain (verified: no cargo/node/npm on that host); it pulls dist from the
@@ -187,7 +190,30 @@ steps:
       - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
       # ── Remaining slices of the default release matrix (Engine §3) ───────────
-      # darwin-arm64 (cross from this agent).
+      # darwin-arm64 (cross from this agent). Both external deps of the core
+      # exist on this host ONLY as x64 slices, and target_osx_arch() takes the
+      # arch from the REQUESTED slug, so the arm64 rows below fail loudly unless
+      # the arm64 deps are materialized first — provisioned HERE, not assumed:
+      #   1) ONNX Runtime arm64 1.28.0 (matches the x64 1.28.0 in /usr/local):
+      #      `gh release download` — the fleet-proven path (bare curl to the
+      #      release CDN died mid-stream twice, exit 56; gh+token verified) —
+      #      into ~/dev-tools, the centralized per-host tool location, skipped
+      #      when already present. GITHUB_TOKEN is exported above in this same
+      #      command block, so gh is authenticated here.
+      #   2) the KylinMask darwin-arm64 slice via `kyart pull --platform`:
+      #      `pull-kylinmask.py`/`kyart install` resolve the HOST arch (x64) —
+      #      wrong for this row. KYLINMASK_DIR wins over vendor/kylinmask in
+      #      build.py's resolver (the dir holds include/ + lib/), so the arm64
+      #      row links the arm64 slice while the darwin-x64 rows above keep the
+      #      x64 vendor/kylinmask untouched.
+      - if [ ! -f "$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/lib/libonnxruntime.dylib" ]; then mkdir -p "$HOME/dev-tools" && gh release download v1.28.0 --repo microsoft/onnxruntime --pattern 'onnxruntime-osx-arm64-1.28.0.tgz' --dir /tmp --clobber && tar -xzf /tmp/onnxruntime-osx-arm64-1.28.0.tgz -C "$HOME/dev-tools"; fi
+      - export ONNXRUNTIME_LIBDIR="$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/lib"
+      - export ONNXRUNTIME_INCLUDE_DIR="$HOME/dev-tools/onnxruntime-osx-arm64-1.28.0/include"
+      - test -f "$ONNXRUNTIME_LIBDIR/libonnxruntime.dylib" || { echo "ERROR - arm64 ONNX Runtime not provisioned under ~/dev-tools"; exit 1; }
+      - rm -rf vendor-kylinmask-arm64 && mkdir -p vendor-kylinmask-arm64/pkg
+      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64
+      - tar -xzf vendor-kylinmask-arm64/kylinmask-*-darwin-arm64.tar.gz -C vendor-kylinmask-arm64/pkg
+      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-arm64/pkg"
       - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-arm64 --version "$TAG" --allow-cross --strict
       # ios-arm64 / android-arm64 / ohos-arm64 are intentionally NOT built here.

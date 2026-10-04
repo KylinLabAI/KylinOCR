@@ -28,6 +28,9 @@ docs/production
 # DECLARATION (`kylinartifacts.json`) and the LOCK (`kylinartifacts.lock`) are
 # committed — only the dependency ENTITY is ignored.
 /vendor/
+# per-slice KylinMask pulls for cross builds (ci/release-macos darwin-arm64 rows);
+# recreated in-row every run — never committed
+/vendor-kylinmask-arm64/
 
 # Java wrapper (Maven/Gradle build output, not source)
 wrappers/java/target/
