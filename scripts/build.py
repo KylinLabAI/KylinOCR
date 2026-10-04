@@ -29,6 +29,15 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+# Console-encoding guard: Windows consoles default stdout/stderr to the locale
+# codec (GBK/cp936 on this fleet's zh-CN agent), and pipeline #19 died there
+# with `UnicodeEncodeError: 'gbk' codec can't encode character '\u26a0'` when
+# log() printed the ⚠ marker on the dart publish-warning path. Reconfigure to
+# UTF-8 with replacement so no glyph can ever kill a build step.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 PRODUCT = "kylinocr"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILD_ROOT = REPO_ROOT / "build"
