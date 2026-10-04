@@ -40,10 +40,11 @@ these deliberate deltas, recorded here so a re-copy does not silently revert the
      `scripts/build.py`'s own provisioning default; a caller points elsewhere with
      `--kylinartifacts-dir` / `KYLINARTIFACTS_DIR`;
   4. the helper's `--product` / `--version` flags and its `env_var_for()` are dropped:
-     this wrapper exists for exactly ONE product, so both are pins at the top of this
-     file (the skill's "the only place the product is hard-coded"), and the env contract
-     name is printed for both spellings the repo accepts.
-Product/version pinned below — the only place this repo hard-codes the product name.
+     this wrapper exists for exactly ONE product, pinned at the top of this file (the
+     skill's "the only place the product is hard-coded"), and the env contract name
+     is printed for both spellings the repo accepts. The VERSION is deliberately NOT
+     decided here: it comes from the committed `kylinartifacts.json`, where an absent
+     field means the latest published release.
 """
 import argparse
 import json
@@ -59,11 +60,12 @@ KYLINARTIFACTS_REPO = "https://gitee.com/KylinLab/KylinArtifacts.git"
 MANIFEST_SCHEMA_VERSION = "1.0.0"
 
 PRODUCT = "kylinmask"
-# HISTORICAL ONLY — no longer authoritative. The version comes from the committed
-# kylinartifacts.json (and the lock); this script must never re-declare it, or a
-# stale pin here overrides the repo and breaks every build once that release is
-# gone (which is what this constant caused after the store reset).
-VERSION = "v0.1.0-rc1"
+# None => "latest published": this helper never decides a version. The pin (if any)
+# belongs to the committed kylinartifacts.json — an absent `version` field means the
+# latest published release, resolved by kyart from the remote manifest and recorded
+# in kylinartifacts.lock. A hardcoded default here once silently froze the repo on
+# v0.1.0-rc1 and broke every build after the store reset; do not reintroduce one.
+VERSION = None
 LINK_DIR = Path("vendor") / "kylinmask"
 
 
@@ -133,8 +135,9 @@ def ensure_manifest(repo_root, product, version):
             log("keeping the committed declaration for %s in %s" % (product, path))
             return
     # Not declared yet: add it WITHOUT inventing a version, so kyart resolves the
-    # latest published release instead of a stale hardcoded pin.
-    data["dependencies"].append({"product": product})
+    # latest published release instead of a stale hardcoded pin. The `link` mirrors
+    # the committed declaration's shape, so both paths agree on where it lands.
+    data["dependencies"].append({"product": product, "link": str(LINK_DIR)})
     rendered = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     try:
         if path.is_file() and path.read_text(encoding="utf-8") == rendered:
@@ -144,7 +147,7 @@ def ensure_manifest(repo_root, product, version):
         # which will surface any real permission problem loudly.
         log("could not re-read %s for the no-op check (%s); rewriting" % (path, exc))
     path.write_text(rendered, encoding="utf-8")
-    log("declared %s@%s in %s" % (product, version, path))
+    log("declared %s@%s in %s" % (product, version or "latest", path))
 
 
 def main():

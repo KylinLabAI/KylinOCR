@@ -3,7 +3,6 @@
   "dependencies": [
     {
       "product": "kylinmask",
-      "version": "v0.1.0-rc4",
       "link": "vendor/kylinmask"
     }
   ]

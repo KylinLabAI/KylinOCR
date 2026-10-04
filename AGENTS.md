@@ -89,6 +89,89 @@ Which docs to read by task type:
 - **docs/ is a pointer only** — do NOT add standalone `.md` files under `docs/` except `docs/references.md`. Author docs in the draft; they surface here via the `docs/engineering` / `docs/production` junctions.
 - Do **NOT** reorganize/rename/flatten this generated tree.
 
+## Consuming a Kylin SDK (external binary dependency)
+
+**The one and only correct method** for consuming any Kylin-series SDK binary
+(KylinMask, KylinLogger, LianXia, …) is the **`consume-kylin-sdk` skill** flow:
+declare the dependency in `kylinartifacts.json`, then materialize it through this
+repo's thin pull wrapper → `kyart install` (the `artifact-cli` contract name; one
+binary source, never built from source here), and let the loader/build find the
+package through the env contract. When a task involves consuming a Kylin SDK,
+load that skill and follow it.
+
+This section records only THIS REPO's specifics and is not a substitute for the
+skill. The authoritative procedure is:
+`KylinLab.OPC/KylinAgents/agents/full-stack-software-engineer/skills/consume-kylin-sdk/SKILL.md`
+(backed by the knowledge docs `kylin-sdk-architecture.md` and
+`unified-build-publish-engine.md`).
+
+Every other route is **WRONG** — never introduce one, and correct it if found:
+
+- Cloning the KylinArtifacts git repo to grab a binary. (The one legitimate clone
+  is the pull wrapper provisioning the `kyart` tooling itself into
+  `build/.cache/kylinartifacts`, which is the CLI, not the artifact.)
+- `curl`/`wget` of a GitHub/Gitee release asset, or hand-copying a
+  `.so`/`.dylib`/`.dll` into the tree.
+- Vendoring or building the SDK from source — red line: **only** the published
+  binary is ever consumed, and it is never committed.
+- Calling `pull.py` / `publish.py` / `clean.py` directly — `kyart` is the single
+  entry point.
+- Hardcoding an absolute library path — the package root reaches the loader via
+  the env contract (`KYLINMASK_DIR`).
+- Writing into the store tree or re-implementing sha256 verification — that
+  fail-closed check is built into kyart.
+- A pure-language fallback when the native core is missing: that is a hard error,
+  never a cue to reimplement the SDK's behavior in Dart/Python.
+
+### This repo's one dependency: KylinMask
+
+The C++ unified logger (`core/local/common/src/kylin_log.cpp`) links the published
+KylinMask cdylib for sink-level redaction (migration plan M13, user-approved
+2026-09-02). Its deny-list is single-sourced from KylinMask's logger-v1 profile —
+do NOT reintroduce local redaction key copies.
+
+- **Intent** — the committed `kylinartifacts.json` (product `kylinmask`), holding
+  direct dependencies only.
+- **Record** — the committed `kylinartifacts.lock` holds the resolved closure
+  (version + verified sha256 per entry). `kyart install` REWRITES it from the
+  manifest every run, so it becomes authoritative only under `--frozen`; a
+  single-platform CI that wants both `--frozen` and "latest" must periodically
+  refresh and commit the lock.
+- **Materialize** — `python3 scripts/pull-kylinmask.py` (dev) or the same script
+  with `--frozen` (single-platform CI) → `kyart install` → the gitignored
+  `vendor/kylinmask/`, sha256-verified by kyart.
+- **Load / build** — `KYLINMASK_DIR` (the consume-kylin-sdk contract name) or
+  `KYLINMASK_ROOT` (this repo's CMake spelling); `scripts/build.py` honours both.
+  This is core-only consumption: no language wrapper slot is declared.
+
+Rules:
+
+- **Version policy** — omit `version` for the LATEST published release (kyart
+  resolves it from the remote manifest and records it in the lock); add a
+  `v`-prefixed pin (e.g. `v0.1.0-rc4`) only when explicitly asked. Never write
+  your own version lookup (no manifest fetch, no `git ls-remote`, no literal
+  `"latest"`), and never hardcode a version default in the pull wrapper. "Latest"
+  is never silent — report what the lock resolved to.
+- **Closure** — declare only what this repo uses directly. A package's own runtime
+  requirements come from its in-package `<product>.json` and are resolved
+  recursively by `kyart install`; hand-adding a transitive hop to
+  `kylinartifacts.json` turns a closure edge into a second, drifting declaration.
+- **Upgrading** — `kyart update kylinmask`, which also DROPS an existing pin. To
+  keep a pin, bump `version` in `kylinartifacts.json` and re-run the pull wrapper.
+- Never commit the binary itself — only `kylinartifacts.json` + `.lock`
+  (`vendor/` is gitignored).
+- The store is **private**, so the pull needs credentials: the tooling reads
+  `GITHUB_TOKEN` (GitHub-mirror assets) and `GITEE_TOKEN` (Gitee primary), while the
+  fleet's secrets are `GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step
+  that touches the store declares those secrets via `from_secret` and maps them in its
+  own command — a step runs with a repointed `HOME`, so an unmapped credential degrades
+  to an anonymous request the mirror answers with `release not found`.
+- Because the core LINKS KylinMask, a missing package is `skip [lang]` locally and a
+  **hard failure under `--strict`** (`_missing_core_dep()`): a green CI run must never
+  hide a missing native core.
+- Other platform packaging (Android JNI per-ABI `.so`, iOS/macOS) must ship the
+  KylinMask native library and is tracked as a follow-up.
+
 ## Editing Rules
 
 - Run the relevant tests after changes (see README "Building & packaging" and `test/`).
@@ -99,28 +182,10 @@ Which docs to read by task type:
   are **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
   `swift` and `java` are source-consumed bindings — see the recorded gap in
   `scripts/README.md`.
-- **Sanctioned external dependency exception**: the C++ unified logger
-  (`core/local/common/src/kylin_log.cpp`) links the **KylinMask C++ SDK** for
-  sink-level redaction (migration plan M13, user-approved 2026-09-02). The
-  deny-list is single-sourced from KylinMask's logger-v1 profile — do NOT
-  reintroduce local redaction key copies. The dependency is DECLARED in
-  `kylinartifacts.json` (product `kylinmask`, version pinned there) and
-  materialized by `scripts/pull-kylinmask.py` (`kyart install` → the gitignored
-  `vendor/kylinmask/`, sha256-verified by kyart); `kylinartifacts.lock` is
-  committed. Build/link via `KYLINMASK_DIR` (the consume-kylin-sdk contract name)
-  or `KYLINMASK_ROOT` (this repo's CMake spelling) — never by cloning the
-  KylinArtifacts git repo or vendoring KylinMask source.
-  The store is **private**, so the pull needs credentials: the tooling reads
-  `GITHUB_TOKEN` (GitHub-mirror assets) and `GITEE_TOKEN` (Gitee primary), while the
-  fleet's secrets are `GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step
-  that touches the store declares those secrets via `from_secret` and maps them in its
-  own command — a step runs with a repointed `HOME`, so an unmapped credential degrades
-  to an anonymous request the mirror answers with `release not found`.
-  Because the core LINKS KylinMask, a missing package is `skip [lang]` locally and a
-  **hard failure under `--strict`** (`_missing_core_dep()`): a green CI run must never
-  hide a missing native core.
-  Other platform packaging (Android JNI per-ABI `.so`, iOS/macOS) must ship the
-  KylinMask native library and is tracked as a follow-up.
+- **External binary dependencies** — see
+  [Consuming a Kylin SDK](#consuming-a-kylin-sdk-external-binary-dependency). The
+  `consume-kylin-sdk` skill flow is the **ONLY** sanctioned way to consume KylinMask
+  in this repo; every other route is wrong and must not be introduced.
 
 ## Quality Bar
 

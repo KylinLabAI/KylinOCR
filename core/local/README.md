@@ -104,11 +104,15 @@ cmake --build . --config Release
 
 `KYLINMASK_ROOT` points at a KylinMask C SDK root with `include/kylinmask.h` +
 `include/kylinmask.hpp` and `lib/` containing the kylinmask library. Fetch the
-pinned artifact from KylinArtifacts instead of building a sibling KylinMask
-checkout (sha256-verified by `kyart` against the store manifest):
+published artifact from KylinArtifacts instead of building a sibling KylinMask
+checkout (sha256-verified by `kyart` against the store manifest). The package root
+holds `include/kylinmask.h` + `include/kylinmask.hpp` and the library under `lib/`,
+in this build's layout `lib/<os>-<arch>/` (e.g. `lib/darwin-x64/libkylinmask.dylib`):
 
 ```bash
-python scripts/pull-kylinmask.py    # -> vendor/kylinmask/ (version declared in kylinartifacts.json)
+python3 scripts/pull-kylinmask.py    # -> vendor/kylinmask/ (no version field in
+                                    #    kylinartifacts.json => latest published,
+                                    #    resolved by kyart and recorded in the lock)
 ```
 
 then pass `-DKYLINMASK_ROOT=<repo>/vendor/kylinmask` (or just export
