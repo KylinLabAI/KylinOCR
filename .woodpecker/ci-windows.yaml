@@ -143,14 +143,31 @@ steps:
       # The triple here MUST stay in sync with RUST_TARGETS[("linux", "x64")] in
       # scripts/build.py; the WSL rows below still select the platform only by the
       # `--platform linux-x64` slug, as everywhere else.
+      # ── KylinMask linux-x64 slice — the WSL rows must NOT link the windows one ─
+      # The pull above materialized the WINDOWS slice into vendor\kylinmask; the
+      # WSL build's resolver would fall back to exactly that and link the WRONG
+      # binary. Pull the linux-x64 slice here (tokens + KYLINARTIFACTS_DIR are
+      # still in scope), extract it (python does the glob — cmd does not expand
+      # wildcards for external commands), and point the WSL rows at it via
+      # KYLINMASK_DIR, which build.py's resolver prefers over vendor/kylinmask —
+      # the same mechanism the darwin-arm64 row uses on the macOS agent. The
+      # guard makes a re-run skip the re-download.
+      - cmd /c "if exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so exit /b 0 & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform linux-x64 --out vendor-kylinmask-linux"
+      - python -c "import glob,tarfile; [tarfile.open(p).extractall('vendor-kylinmask-linux/pkg') for p in glob.glob('vendor-kylinmask-linux/kylinmask-*.tar.gz')]"
+      - if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so cmd /c "echo kylinmask linux-x64 slice extract failed & exit /b 1"
       - cargo fetch --locked --target x86_64-unknown-linux-gnu
       # This line is deliberately BARE (not wrapped in a child `cmd /c "… & exit /b 0"`):
       # a failed fetch must fail the step, exactly like the guards on the other lines
       # tolerate only what is genuinely optional. CARGO_NET_OFFLINE makes the WSL side
       # deterministic — with the cache completed above it needs no network, and a
       # missing crate then fails immediately instead of stalling on a dead route.
-      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py build   --platform linux-x64 --lang "cpp,dart,python" --version %TAG% --allow-cross --strict"
-      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      # The two WSL exports below: KYLINMASK_DIR points at the linux-x64 slice
+      # pulled above (wslpath converts cmd's %CD% to its /mnt/c form); the ONNX
+      # dirs point at the linux runtime pre-installed on this host's WSL home
+      # (~/dev-tools, installed out-of-band — the in-row download has no route
+      # to the store mirror from WSL).
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build   --platform linux-x64 --lang "cpp,dart,python" --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       # ── hand-off to the hub: run-time-built UNC + robocopy ───────────────────
       - set "BS=\"

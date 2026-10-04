@@ -93,9 +93,24 @@ steps:
       # crates of the graph into the shared CARGO_HOME (see ci-windows.yaml, which
       # also explains why this line stays bare and why the triple must match
       # RUST_TARGETS in scripts/build.py).
+      # ── KylinMask linux-x64 slice — the WSL rows must NOT link the windows one ─
+      # The pull above materialized the WINDOWS slice into vendor\kylinmask; the
+      # WSL build's resolver would fall back to exactly that and link the WRONG
+      # binary. Pull the linux-x64 slice here (tokens + KYLINARTIFACTS_DIR are
+      # still in scope), extract it (python does the glob — cmd does not expand
+      # wildcards for external commands), and point the WSL rows at it via
+      # KYLINMASK_DIR, which build.py's resolver prefers over vendor/kylinmask.
+      # The guard makes a re-run skip the re-download.
+      - cmd /c "if exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so exit /b 0 & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform linux-x64 --out vendor-kylinmask-linux"
+      - python -c "import glob,tarfile; [tarfile.open(p).extractall('vendor-kylinmask-linux/pkg') for p in glob.glob('vendor-kylinmask-linux/kylinmask-*.tar.gz')]"
+      - if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so cmd /c "echo kylinmask linux-x64 slice extract failed & exit /b 1"
       - cargo fetch --locked --target x86_64-unknown-linux-gnu
-      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py build   --platform linux-x64 --lang "cpp,dart,python" --version %TAG% --allow-cross --strict"
-      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      # WSL exports: KYLINMASK_DIR at the linux-x64 slice pulled above (wslpath
+      # converts cmd's %CD% to its /mnt/c form); ONNX dirs at the linux runtime
+      # pre-installed on this host's WSL home (~/dev-tools, installed
+      # out-of-band — WSL has no credential-free route to the store mirror).
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build   --platform linux-x64 --lang "cpp,dart,python" --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export CARGO_HOME=/mnt/c/Users/kylin/.cargo; export CARGO_NET_OFFLINE=true; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       - set "BS=\"
       - set "KEY=%CI_REPO_OWNER%-%CI_REPO_NAME%\%CI_PIPELINE_NUMBER%"
