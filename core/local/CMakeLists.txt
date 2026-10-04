@@ -162,6 +162,19 @@ target_link_libraries(kylin_ocr
     ${ONNXRUNTIME_LIB}
     ${KYLINMASK_LIB}
 )
+# KylinMask's windows-x64 slice is a RUST STATIC LIB (rustc codegen units), so
+# linking it drags in Rust's std — which on MSVC needs the Windows system import
+# libraries a plain C/C++ link does not pull in. Every LNK2019 in pipeline #18's
+# final kylin_ocr.dll link maps onto exactly three of them:
+#   ws2_32   — every Winsock symbol (closesocket, WSAStartup, getaddrinfo, ...)
+#   ntdll    — the Nt* file/pipe APIs (NtReadFile, NtCreateFile,
+#              NtCreateNamedPipeFile, RtlNtStatusToDosError, ...)
+#   userenv  — GetUserProfileDirectoryW
+# kernel32/advapi32 and the CRT are linked by default. Scoped to WIN32: the
+# darwin/linux slices are dynamic (dylib/so) and need nothing extra.
+if(WIN32)
+    target_link_libraries(kylin_ocr ws2_32 ntdll userenv)
+endif()
 
 # --- Install ---
 install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr
