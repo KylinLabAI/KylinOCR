@@ -53,19 +53,15 @@ steps:
       - set "REL=x%RELEASE_TAG%%CI_COMMIT_TAG%"
       - if "%REL:-rc=%"=="%REL%" echo official tag %RELEASE_TAG%%CI_COMMIT_TAG% - ci-windows skipped, use the release-* track
       - if "%REL:-rc=%"=="%REL%" exit /b 0
-      # Rule §4 — tag == manifest version gate, the FIRST build step of the track
-      # (same gate as ci-macos.yaml): `--version` names the assets while
-      # sdk/ts/package.json supplies the npm tarball's own version, so an un-bumped
-      # manifest would ship a rcN asset declaring the previous version inside — and
-      # the official track's release-verify gate never looks at a pre-release.
-      # `encoding='utf-8'` is mandatory: the manifest is UTF-8 (the em dash in its
-      # description) and a Windows default locale would raise UnicodeDecodeError.
-      # The script exits 1 and the appended %ERRORLEVEL% guard fails the step.
-      # NB: the whole line is a YAML double-quoted scalar so the colon-space in
-      # the messages cannot be read as a mapping key, and it carries neither a
-      # dollar-brace sequence nor a backslash-slash pair — the two shapes the
-      # pre-parse substitution pass rewrites — so that pass leaves it untouched.
-      - "python -c \"import json,os,sys;v=json.load(open('sdk/ts/package.json',encoding='utf-8'))['version'];t=os.environ.get('TAG','');t=t[1:] if t[:1]=='v' else t;ok=(t==v);print('version gate passed: '+t) if ok else print('ERROR: tag '+t+' differs from sdk/ts/package.json '+v);sys.exit(0 if ok else 1)\""
+      # Rule §4 — tag == version gate, the FIRST build step of the track. This
+      # repo's single version source is the root VERSION file (KylinOCR is a C++
+      # core SDK; build.py strips the -rcN suffix before comparing — build.py:461 —
+      # so the gate does the same). The previous text here read sdk/ts/package.json,
+      # a LianXia path this repo does not have, so the gate crashed with
+      # FileNotFoundError before building anything. `encoding='utf-8'` and the
+      # no-regex string split keep the line free of the two shapes the pre-parse
+      # substitution pass rewrites (dollar-brace, backslash-slash).
+      - "python -c \"import os;v=open('VERSION',encoding='utf-8').read().strip();t=os.environ.get('TAG','');t=(t[1:] if t[:1]=='v' else t).split('-rc')[0];ok=(t==v);print('version gate passed: '+t) if ok else print('ERROR: tag '+t+' differs from VERSION '+v);exit(0 if ok else 1)\""
       - python scripts/build.py test --lang "cpp,dart,python" --version "%TAG%" --strict
       - python scripts/build.py build --platform windows-x64 --lang "cpp,dart,python" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
