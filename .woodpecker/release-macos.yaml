@@ -149,7 +149,22 @@ steps:
       - export ONNXRUNTIME_INCLUDE_DIR="/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/include"
       - test -f "$ONNXRUNTIME_LIBDIR/libonnxruntime.dylib" || { echo "ERROR - arm64 ONNX Runtime not provisioned under ~/dev-tools"; exit 1; }
       - rm -rf vendor-kylinmask-arm64 && mkdir -p vendor-kylinmask-arm64/pkg
-      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64
+      # Retry loop (same shape as the pull-kylinmask.py loop above): single
+      # gh-backed downloads die on this fleet's transient CDN resets — pipeline
+      # #27 lost the whole step to one `connection reset by peer` here.
+      - |
+        PULL_ARM_OK=""
+        for attempt in 1 2 3; do
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64; then PULL_ARM_OK=1; break; fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "arm64 kylinmask pull attempt $attempt failed; retrying in 10s"
+            sleep 10
+          fi
+        done
+        if [ -z "$PULL_ARM_OK" ]; then
+          echo "ERROR: kylinmask darwin-arm64 not materialized after 3 attempts (see the log above)"
+          exit 1
+        fi
       - tar -xzf vendor-kylinmask-arm64/kylinmask-*-darwin-arm64.tar.gz -C vendor-kylinmask-arm64/pkg
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-arm64/pkg"
       - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
