@@ -48,7 +48,6 @@ steps:
     environment:
       PRODUCT: kylinocr
       SCRIPT: scripts/build.py
-      ANDROID_NDK_HOME: '/Users/kylin/Library/Android/sdk/ndk/28.2.13676358'
       # KylinArtifacts tooling for the pull step — provisioned EXPLICITLY, never via an
       # ambient agent-env anchor: whether the launcher exports KYLIN_OPC_DIR is not a
       # fleet guarantee, and the store is PRIVATE, so pull-kylinmask.py's unauthenticated
@@ -138,16 +137,13 @@ steps:
       # darwin-arm64 (cross from this agent).
       - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-arm64 --version "$TAG" --allow-cross --strict
-      # ios-arm64 (staticlib slice).
-      - python3 "$SCRIPT" build --platform ios-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
-      - python3 "$SCRIPT" package --platform ios-arm64 --version "$TAG" --allow-cross --strict
-      # android-arm64 (NDK): build.py HARD-FAILS without cargo-ndk + ANDROID_NDK_HOME,
-      # so provision both. ANDROID_NDK_HOME is an explicit environment entry — never a
-      # ~/$HOME lookup, the local backend repoints HOME for a step (woodpecker-info §3).
-      - cargo ndk --version >/dev/null 2>&1 || cargo install cargo-ndk
-      - rustup target add aarch64-linux-android
-      - python3 "$SCRIPT" build --platform android-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
-      - python3 "$SCRIPT" package --platform android-arm64 --version "$TAG" --allow-cross --strict
+      # ios-arm64 / android-arm64 / ohos-arm64 are intentionally NOT built here.
+      # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by documented
+      # design (P0-3): those native cores are produced PER-CONSUMER by the
+      # consumer's own toolchain (Xcode/SPM, Gradle, ohpm/hvigor) from the shared
+      # core source, so building a host library under an ios/android/ohos name
+      # would publish a mislabeled artifact. Adding a row for them makes
+      # `package --strict` fail with "no delivery-ready assets produced".
       - ls -l build/dist/
       # push delivery staging to the zero-credential Samba bridge (guest mount).
       # /tmp survives between workflows on the local backend, so drop a stale mount point
