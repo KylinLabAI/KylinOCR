@@ -55,9 +55,9 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          python3 scripts/build.py --config release build \
+          python3 scripts/build.py build --config release \
             --lang dart,python --platform any --version "$VERSION" --strict
-          python3 scripts/build.py --config release package \
+          python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
 
       - uses: actions/upload-artifact@v4
@@ -165,9 +165,9 @@ jobs:
         # trailing `\`, so the command would stop after `build`.
         shell: bash
         run: |
-          python3 scripts/build.py --config release build \
+          python3 scripts/build.py build --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
-          python3 scripts/build.py --config release package \
+          python3 scripts/build.py package --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
 
       - uses: actions/upload-artifact@v4
@@ -202,7 +202,7 @@ jobs:
         # `shell: bash` is REQUIRED on the windows row (the syntax below is bash).
         shell: bash
         run: |
-          python3 scripts/build.py --config release test \
+          python3 scripts/build.py test --config release \
             --lang dart,python --platform any --version "${{ github.ref_name }}" --strict
 
   # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
@@ -217,6 +217,12 @@ jobs:
       GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # read_release_notes() resolves the annotated tag message that becomes the
+          # KylinArtifacts release body (`git cat-file -t` / `git tag --list`). A shallow
+          # clone carries no tag object, so publish would always take the "no release note"
+          # warning path. Full history + tags on this job only.
+          fetch-depth: 0
 
       - name: Download all dist fragments
         uses: actions/download-artifact@v4
@@ -248,7 +254,7 @@ jobs:
           # the job env) + GITEE_TOKEN, the name the store tooling reads for the private
           # Gitee primary's manifest.
           export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
-          python3 scripts/build.py --config release publish \
+          python3 scripts/build.py publish --config release \
             --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
 

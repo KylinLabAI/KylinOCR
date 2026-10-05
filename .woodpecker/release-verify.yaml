@@ -18,9 +18,13 @@
 #
 # Official path (scripts/README.md — distribution = KylinArtifacts, product `kylinocr`):
 # the hub publishes with release-type `official`, derived by the script from the tag shape.
-# The user-facing GitHub `KylinOCR-SDK` release + Gitee mirror of the same tag are produced
-# by `.github/workflows/release.yml` (the GitHub-side backend), so this track deliberately
-# ends at the central store and does not duplicate that release.
+# This track delivers KylinArtifacts ONLY. The declared external channel is `github-release`
+# (kylin_app/apps/KylinOCR/config.yaml — `channels: [github-release]`), which routes to the
+# external release repo `KylinLabAI/KylinOCR-SDK`, created on demand by
+# `.github/workflows/release.yml` on the GitHub mirror and fetched by consumers through
+# scripts/fetch_kylin_ocr.py. config.yaml declares NO gitee-release channel (SDK rule B.3b
+# forbids binary mirroring), so this track ends at the central store and does not duplicate
+# that release.
 #
 # ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
 # * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).

@@ -59,6 +59,17 @@ steps:
       KYLINARTIFACTS_VERSION: master
       KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
       KYLINARTIFACTS_DIR: /tmp/kylinartifacts
+      # Flutter / Dart, EXPLICIT — the local backend repoints HOME/USERPROFILE at a
+      # per-workflow temp dir, so a toolchain resolved from `~` (or from a ~/.zshrc
+      # export) can never be found and `--strict` then fails the whole macOS step on a
+      # missing probe. Declared here for the same reason the store tooling is above:
+      # never rely on ambient agent-env. The two mirror URLs are mandatory, not
+      # cosmetic: upstream storage.googleapis.com is unreachable from this fleet.
+      # The Homebrew cask install. NOT ~/tool/flutter — that path does not exist on
+      # this agent (the repo's AGENTS.md still names it; that claim is stale).
+      FLUTTER_ROOT: /usr/local/Caskroom/flutter/3.44.7/flutter
+      PUB_HOSTED_URL: https://pub.flutter-io.cn
+      FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
       # Store read credentials — the same secret NAMES the hub declares (global tier, both
       # created via the Web UI/REST with UPPERCASE names and enabled for `manual`).
       GH_CI_PUBLIC_TOKEN:
@@ -68,6 +79,11 @@ steps:
     commands:
       - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG}}"
       - set -e
+      # Put the EXPLICITLY declared FLUTTER_ROOT on PATH. build.py's dart probe and both
+      # `flutter analyze` / `flutter test` resolve `flutter` through PATH (shutil.which),
+      # so the root alone is not enough — and deriving it from the declared variable keeps
+      # a single source of truth instead of repeating the absolute path here.
+      - export PATH="$FLUTTER_ROOT/bin:$PATH"
       # Pre-release guard: the release-* track is for OFFICIAL vX.Y.Z only. An -rc
       # pre-release is delivered by the ci-* track (KylinArtifacts only — Engine §5), so
       # this whole workflow is a no-op for it.

@@ -14,16 +14,41 @@ Recommended path: `scripts/build.py`.
 | `python3 scripts/build.py clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
 | `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
+| `python3 scripts/build.py dev` | **optional** local dev / hot-reload loop (ScriptContract §2.6) — not a delivery producer | No |
+
+> `dev` is registered but is an unfilled **placeholder**: it fails loudly rather than silently doing
+> nothing, so neither CI nor a human can mistake it for a working loop. Route the dev loop through it
+> rather than a bare `flutter run` / `npm run dev` / `cargo run` — every subcommand accepts `--config`,
+> so all toolchain output still lands under the single `build/` root.
 
 ## Parameters (ScriptContract §3)
 
 | Parameter | Rule | Anchor |
 |-----------|------|--------|
-| `--lang` | language subset; full value set: ScriptContract §3.1; the value → asset-token mapping in this section is the sole authority (copy: `app-release-build-script-creator/references/lang-token-map.md`) | §3.1 |
+| `--lang` | language subset; full value set: ScriptContract §3.1; the value → asset-token mapping is tabulated under [`--lang` → asset token](#--lang--asset-token) below (authority: `app-release-build-script-creator/references/lang-token-map.md`) | §3.1 |
+| `--config` | build config name (`debug` / `release` / `relwithdebinfo` / `minsizerel`), default `release`. **An option of the subcommand, not a sixth top-level parameter** — the contract is exactly five, and a genuine extra belongs to the subcommand it serves. Pass it AFTER the subcommand (`build.py build --config debug`), which also keeps the `clean:<level>` spelling working | OutputFolder §3.3 |
 | `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade. The whole validator (slug set → host capability matrix → this repo's producible set) runs on `build` / `test` / `package` / `clean`, and on the `publish` fallback path; only the already-populated-`build/dist/` publish path skips it, because there every asset is addressed by its own filename | §3.2 |
 | `--version` | CI passes an exact v-prefixed version, strictly consistent with the source tag; when omitted, read the repo package manifest (a `dev` fallback is an anti-pattern) | §3.3 |
 | `--strict` | **required for CI**: missing toolchain = fatal; also makes the tag == manifest gate fatal; local best-effort (prints `skip [lang]`) | §3.4 |
 | `--allow-cross` | opens a non-host-native target inside the Engine §3 capability matrix, **and** only where this repo has actually implemented that target (`PRODUCIBLE_MATRIX`) — a matrix target with no matching toolchain in `run_step()` fails at argument time instead of producing a mislabeled asset. It applies wherever `--platform` is resolved: `build`, `test`, `package` and `clean` (all four call the same validator; `clean` passes `allow_cross=True` unconditionally). **Never required for `--platform any`** (host-independent, nothing to cross-compile). On `publish` it is accepted but unnecessary **when `build/dist/` is already populated**: that path addresses each staged asset by its own filename and never re-validates the platform against the host matrix. On the fallback path (`build/dist/` empty → `publish` calls `build` + `package`) the validator does run, so the flag behaves exactly as it does for those subcommands | §3.2 |
+
+#### `--lang` → asset token
+
+Authority: `app-release-build-script-creator/references/lang-token-map.md` (ScriptContract §3.1).
+Only the values this repo actually declares appear here; registering a new value or token happens
+in that map first, never here — a synonym token splits the store slot namespace.
+
+| `--lang` | Declared / staged | Asset token in the store slot | What it produces |
+|----------|-------------------|------------------------------|------------------|
+| `cpp` | yes | *(none — the native core)* | `kylinocr-<v>-<os>-<arch>.tar.gz`, the per-platform **core slice** |
+| `dart` | yes | `dart` | `kylinocr-<v>-dart-any.tar.gz`, a thin `-any` wrapper |
+| `python` | yes | `python` | `kylinocr-<v>-python-any.tar.gz`, a thin `-any` wrapper |
+| `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; see the `LANGS` note in `build.py` and "Recorded gap" below |
+
+`cpp` emits no `<language>` segment, so its slot is the bare `<os>-<arch>`; a wrapper's slot is the
+**composite** `<language>-<platform>`. Every registered token is a legal store slot — nothing is
+rewritten to a synonym, and an inexpressible one would be a loud recorded decision, never a silent
+fallback.
 
 #### `--version` manifest resolution (ScriptContract §3.3)
 
@@ -69,9 +94,10 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > dir): staging is additive so a multi-platform or two-phase packaging flow can accumulate one
 > version's assets across several `package` calls before a single `publish`. The consequence is
 > that STALE same-version files persist locally: before re-packaging a version you have already
-> staged, run `clean:artifact` / `clean:all` or remove `build/dist/` yourself — otherwise
-> `publish` forwards the stale file (it only fails on a version mismatch, not on staleness). CI
-> is unaffected: each local-backend workflow runs in a fresh workspace.
+> staged, run **`clean:artifact`** (which clears `build/dist/` along with `bin` / `lib` / `pkg` /
+> `stage`) or `clean:all` — otherwise `publish` forwards the stale file (it only fails on a
+> version mismatch, not on staleness). CI is unaffected: each local-backend workflow runs in a
+> fresh workspace.
 
 > **Recorded decision — the `-any` language assets are source-only by design.** The SDK rule for a
 > language package is "one `<language>-any` per version that embeds every published platform's core lib
@@ -89,12 +115,21 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > the same class of gap as an inexpressible store slot: a recorded, loud decision. Revisit together with
 > the loaders if the unified `lib/<os>-<arch>` layout is ever adopted.
 
+>
+> This decision is now **machine-enforced**, not merely written down: the [thin-wrapper
+> gate](#thin-wrapper-gate--enforced-not-merely-documented) fails the build if a `-any` wrapper
+> ever embeds a core lib, so the two-layer split cannot silently regress into a fat `-any`.
+
 #### `publish` environment (ScriptContract §2.5)
 
 `publish` is the ONLY network step and the ONLY publish endpoint; it attaches `--release-type`
 itself (`-rcN` ⇒ `non-official`) so callers never pass it (Engine §4.4). It publishes every
-`build/dist/<product>-<version>-*` asset with **no `--platform` argument** — the store slot is
-derived from the asset's own name, and a language binding is addressed by its **composite** slot
+`build/dist/<product>-<version>-*` asset and **derives the store slot itself** — the caller never
+supplies a `--platform`; the slot always comes from the asset's own name. Two guarantees now make
+that safe rather than merely conventional: every staged asset must resolve to a **DISTINCT** slot
+(two assets mapping to one slot overwrite each other and the run still reports success), and an
+unmapped staged slug is a **hard failure**. A language
+binding is addressed by its **composite** slot
 `<language>-<platform>` (`kylinocr-v0.1.0-rc1-dart-any.tar.gz` ⇒ slot `dart-any`,
 `kylinocr-v0.1.0-rc2-python-any.tar.gz` ⇒ slot `python-any`), while a native core keeps `<os>-<arch>`
 (`…-darwin-x64.tar.gz` ⇒ slot `darwin-x64`). Passing the bare platform
@@ -105,6 +140,86 @@ KylinArtifacts CLI is resolved as `--kylinartifacts-dir` > env `KYLINARTIFACTS_D
 (one-off, `KYLINARTIFACTS_VERSION`) — it is **not** a package-manager install. Missing assets, or a CLI
 that no anchor can supply (no git and no env), is a **hard failure**: an unfilled publish must never
 report green.
+
+#### Thin-wrapper gate — enforced, not merely documented
+
+`package` calls `_assert_thin(staged, strict)` **before** anything is copied into `build/dist/` — a
+rejected wrapper left in the delivery root would be picked up by the next `publish`, which
+short-circuits on "build/dist already populated" and never re-runs the gate. It **fails closed** when a
+`<product>-<version>-<language>-any.<ext>` wrapper embeds a core lib. A **compiled** core library
+(`.so` / `.dylib` / `.dll` / `.a`) trips it when it sits under any of:
+
+| Directory shape | Example |
+|-----------------|---------|
+| hyphenated `lib/`/`native/` + store slug | `lib/darwin-x64/`, `native/windows-x64/` |
+| segmented, OS + arch words | `lib/macos/x86_64/`, `native/darwin/arm64/` |
+| Android ABI dirs (no OS word) | `jniLibs/arm64-v8a/`, `libs/armeabi-v7a/` |
+| arch-only dirs (no OS word) | `lib/x64/`, `native/arm64-v8a/` |
+
+The arch word is matched on its **head**, so `x64`, `x86_64`, `x86`, `arm64`, `arm64-v8a` and
+`armeabi-v7a` all qualify — including the on-disk words this repo's loader and `fetch_kylin_ocr.py`
+actually use (`macos`, `x86_64`), which differ from the store slugs (`darwin`, `x64`). Matching is
+case-insensitive. The **extension** is always required, so a header or a README under the same
+directory does not trip it — one behaviour across every spelling.
+
+The gate is **SDK-only by construction**: it inspects only assets carrying a `<language>` segment AND
+platform `any`. Per-platform core slices (`<os>-<arch>`) and language-free assets are never inspected.
+A wrapper that carries `lib/<os>-<arch>/` is exactly the "fat `-any`" that regresses the two-layer
+packaging model and forfeits the dedup / on-demand-pull savings — and it shipped undetected for a full
+release cycle when the rule was prose only, which is why the check lives in the script.
+
+#### In-package `<product>.json` (the runtime dependency closure)
+
+Every published asset carries an in-package `kylinocr.json`, written **LAST** by
+`write_product_metadata()` so its per-file `sha256` list covers every other staged file (and excludes
+itself). Alongside `product` / `version` / `platforms` / `files` it records this repo's **runtime**
+dependencies in the requirement-only form `{product, version}`, sourced from the committed
+`kylinartifacts.json`.
+
+This is not decorative here: the native core **links** the published KylinMask cdylib, so without it
+a consumer declaring only `kylinocr` cannot have `kyart install` resolve the KylinMask closure from
+the package. Consumer placement keys (`platform` / `link` / `link_mode`) are the consumer's decision
+and deliberately never travel inside the package (PackageConfig §6.6). A package with no runtime
+requirement omits the field, so older consumers keep working.
+
+#### Release note → store release body
+
+The store keeps **ONE** release per product+version holding every platform's asset, so its body cannot
+be per-asset. `publish` attaches the **annotated tag message of `<version>`** to **every** asset
+command as `--notes`. The store refreshes a release body **only** when `--notes` is supplied; without it
+the page keeps whatever body it already had, or gets the store's own fixed, platform-independent
+fallback (`Binary assets for <product>-v<version>.`) — either way with no changelog.
+
+> **Two note bodies exist, and they are not the same mechanism.** The KylinArtifacts release body is the
+> annotated tag message, read by `publish`. The GitHub release body is produced separately by
+> `.github/workflows/release.yml` through `gh release create --generate-notes`, which derives GitHub's
+> own auto-generated notes rather than the tag message. They can therefore diverge. Unifying them is a
+> follow-up, not something this change silently assumes.
+>
+> The tag must be present in the checkout for the above to resolve: both GitHub Actions publish jobs
+> use `fetch-depth: 0` (`git cat-file -t` cannot resolve a tag against a shallow clone). The Woodpecker
+> local backend clones the tagged ref, so it works there as-is.
+
+- A **lightweight** tag is rejected (`git cat-file -t` ⇒ `commit`) rather than quietly using the
+  commit message as a changelog; "could not read the tag" and "empty message" are reported
+  distinctly, since they have different remedies.
+- When nothing resolves, the script **warns loudly and still publishes** — the description must never
+  be able to block the artifacts — but the fallback is never silent.
+- `--notes-file <path>` is the explicit override; a missing or empty file is a **hard failure**,
+  raised before anything uploads.
+- The note is read as UTF-8 with `errors="replace"` and both `git` calls pin `encoding`/`errors`, so a
+  bilingual note cannot raise `UnicodeDecodeError` on an `LC_ALL=C` or cp936 host.
+- The note is **never echoed into the log** (it is attached once per asset): the echoed argv carries a
+  `<N-byte release note from …>` summary instead.
+
+#### Edition → store slot mapping (`EDITION_SLOT`)
+
+`--product` is **always** the bare storage key `kylinocr` (Engine terminology table — never
+`kylinocr-sdk`/`kylinocr-app`, which would strand consumers pulling the contracted key). Every other
+dimension — the **edition** and the SDK **language** segment — rides inside the composite
+`--platform` slot. `EDITION_SLOT` maps a staged product slug onto its edition prefix and **fails
+closed** on an unmapped slug, so adding an edition is a one-line table change rather than a silent
+split of the version across two store releases.
 
 #### Release completeness gate (U-4)
 
@@ -131,7 +246,7 @@ ships `cpp` cores only, so the two hosts never collide in `build/dist/`.
 | Form | Action | Clears `build/.cache` |
 |------|--------|:---:|
 | `clean` (default) | `rm -rf build/<p>/<c>` | **No** |
-| `clean:artifact` | clears only `bin` / `lib` / `pkg` / `stage` | **No** |
+| `clean:artifact` | clears `bin` / `lib` / `pkg` / `stage` **and `build/dist/`** (the delivery staging root, so a previous version's assets cannot be published by mistake) | **No** |
 | `clean:obj` | clears `obj` / `gen` | **No** |
 | `clean:cache` | `rm -rf build/.cache` | Yes (only this tier, and explicit) |
 | `clean:all` | `rm -rf build` | Yes (full restart) |
@@ -150,10 +265,16 @@ ships `cpp` cores only, so the two hosts never collide in `build/dist/`.
 ```
 build/
 ├─ .cache/                             # dependency + KylinArtifacts tooling cache: the ONLY directory CI caches (§6.3)
+├─ host/<config>/                      # build-machine tools, created only for a CROSS target
+│   └─ {obj,bin}                       #   (native + `any` builds do not create it)
 ├─ <platform>/<config>/                # per-target working tree
 │   └─ {gen,obj,lib,bin,stage,test,pkg}
 └─ dist/                               # delivery staging root: output of package, input of publish
 ```
+
+`build/` is the SINGLE artifact root: there is no second top-level `out/`, `dist/`, `target/` or
+`bin/`. `build/dist/` is not one — it lives *inside* `build/` and is the mandatory delivery
+staging location (OutputFolder §0 / Engine §2).
 
 ## host → target matrix (Engine §3 · capability authority)
 
@@ -286,15 +407,31 @@ packages are not substitutes for it. Upstream of that, the macOS builders run
 REQUIRED step (unlike KylinLogger, whose sink merely fails closed).
 
 **Distribution (Engine §11 / B.4b — SDK binary path).** Every asset is published to **KylinArtifacts**
-(`product: kylinocr`) by `publish`; the official release is also mirrored to the external **`KylinOCR-SDK`**
-Gitee repo. Per-platform native tarballs + the consolidated `-any` language packages.
+(`product: kylinocr`, the bare storage key) by `publish` — per-platform native **core slices** plus the
+thin `-any` language wrappers. That is the WHOLE story on the Woodpecker fleet. The declared external
+channel is `github-release` only (`kylin_app/apps/KylinOCR/config.yaml` — `channels: [github-release]`,
+**no** `gitee-release`: SDK rule B.3b forbids binary mirroring), which routes to the external release
+repo **`KylinLabAI/KylinOCR-SDK`** — created on demand by `.github/workflows/release.yml` on the GitHub
+mirror, and fetched by consumers through `scripts/fetch_kylin_ocr.py` (`DEFAULT_REPO`). The repo does not
+exist until that workflow's first release creates it, so a `404` on it is expected, not a fault.
+
+> **Recorded inconsistency (pre-existing, not introduced here).** `config.yaml` declares no
+> `gitee-release` channel, yet `.github/workflows/release.yml` still carries a live `mirror-gitee` job
+> for `KylinOCR-SDK`. The two disagree; the workflow was left untouched because it is the
+> GitHub-mirror track and changing its distribution target is a separate decision. Flagged so the next
+> release does not silently mirror to a channel the config forbids.
 
 ## CI wiring (this repo)
 
-- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml` (legacy mirror). `ci.yml`
-  reacts to `v*-rc*` (internal QA → KylinArtifacts); `release.yml` reacts to `v*` excluding
-  `!v*-rc*` (official → KylinArtifacts + the `KylinOCR-SDK` mirror); `cleanup.yml` is scheduled.
-  The authoritative CI for this repo is the Woodpecker fleet below.
+- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml`, the track that serves the declared
+  `github-release` channel (the external `KylinLabAI/KylinOCR-SDK` release repo). `ci.yml` reacts to
+  `v*-rc*` (internal QA → KylinArtifacts); `release.yml` reacts to `v*` excluding `!v*-rc*`;
+  `cleanup.yml` is scheduled. These run on the **GitHub mirror** (`github.com/KylinLabAI/KylinOCR`, this
+  repo's `source_repo_mirror`), which a Gitee tag push syncs — the source repo's own remote is
+  Gitee-only, so nothing schedules them from this clone.
+  **Note:** every call site passes `--config` AFTER the subcommand (`build.py build --config release`),
+  because `--config` is a subcommand option and argparse cannot match a subparser option that precedes
+  the subcommand name.
 - **Woodpecker** (KylinLab self-hosted fleet, no forge webhook) — ONE WORKFLOW PER FILE, one file
   per OS, because a `.woodpecker/<name>.yaml` file IS one workflow and `labels:` is a
   workflow-level key. The Windows builder exists and is wired in:

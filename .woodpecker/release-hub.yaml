@@ -11,9 +11,14 @@
 #
 # DISTRIBUTION: this track publishes the official (non-prerelease) asset set of
 # `product: kylinocr` to KylinArtifacts (the internal store) with release-type `official`,
-# derived by the script from the tag shape. The user-facing GitHub `KylinOCR-SDK` release
-# and its Gitee mirror for the same tag are produced by `.github/workflows/release.yml`
-# (GitHub runners, which carry gh/curl/jq), so this hub does not duplicate that release.
+# derived by the script from the tag shape. It delivers KylinArtifacts ONLY.
+# The declared external channel is `github-release` (kylin_app/apps/KylinOCR/config.yaml —
+# `channels: [github-release]`), which routes to the external release repo
+# `KylinLabAI/KylinOCR-SDK`, created on demand by `.github/workflows/release.yml` on the
+# GitHub mirror and fetched by consumers through scripts/fetch_kylin_ocr.py
+# (DEFAULT_REPO = KylinLabAI/KylinOCR-SDK). config.yaml declares NO gitee-release channel
+# (SDK rule B.3b forbids binary mirroring), so this hub does not duplicate that release —
+# and deliberately does not create the Gitee mirror either.
 # The two backends are separate, operator-chosen paths onto the SAME slot namespace; the
 # store overwrites by slot, so publishing one tag from both is idempotent, not additive —
 # run one track per version, not both.
