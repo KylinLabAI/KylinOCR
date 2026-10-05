@@ -181,11 +181,16 @@ steps:
       # (there is no backslash escape), so an inner `\"` would close the payload early and hand
       # `;`, `$( )` and `&&` to cmd. With exactly one pair of quotes, the whole script reaches
       # wsl as a single argv element and cmd never sees a metacharacter.
-      # `$PATH` DOES contain spaces and parentheses (Windows `Program Files (x86)`), which is
-      # safe here for a bash reason, not a cmd one: `export PATH=...` is an ASSIGNMENT-shaped
-      # argument, and bash neither word-splits an assignment argument nor re-parses an
-      # expansion for metacharacters. So no inner quoting is needed — or wanted.
-      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:$PATH; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      # NEVER append the inherited `$PATH` here. Inside WSL it carries the mirrored Windows
+      # PATH, so it contains spaces AND parentheses (`/mnt/c/Program Files (x86)/…`). Unquoted,
+      # that expansion is re-parsed somewhere between cmd and bash and the row dies with
+      # `syntax error near unexpected token '('` — an error pointing at a character that does
+      # not exist in this file, which is why no static check can catch it. Quoting it instead
+      # is NOT the fix: a `"` here toggles cmd's quoting (see above) and breaks the `&&` chain.
+      # So the PATH below is spelled out in full and the Windows entries are deliberately
+      # dropped — they are host-side tools a Linux build never invokes, and they are the only
+      # source of the spaces/parentheses. cmake comes from ~/dev-tools, the rest from /usr.
+      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       # ── hand-off to the hub: run-time-built UNC + robocopy ───────────────────
       - set "BS=\"
