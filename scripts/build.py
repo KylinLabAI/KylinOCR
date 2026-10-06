@@ -916,6 +916,42 @@ def _onnx_present():
     return has_lib and has_inc
 
 
+def cmake_generator_args():
+    """`['-G', 'Ninja']` when this host can actually USE ninja, else `[]`.
+
+    Preferring Ninja when the host merely HAS it is wrong twice over:
+
+    - A host without ninja fails to configure outright (`CMake Error: CMake was
+      unable to find a build program corresponding to "Ninja"`), which under
+      `--strict` is a hard failure rather than a skip — the fleet's macOS agent
+      has no ninja.
+    - On Windows, ninja drives cl.exe / rc.exe / link.exe directly and needs the
+      INCLUDE and LIB that ONLY a vcvarsall / VsDevCmd session exports. cmake ships
+      `ninja.exe` inside its own bin directory, so the binary lands on PATH the
+      moment cmake does — flipping a bare presence probe to True on a step that
+      never initialized the MSVC environment. MSBuild sets the toolchain up itself,
+      so the platform default is the working generator there: pipeline #36 picked
+      Ninja on the Windows agent and died at `CMAKE_MT-NOTFOUND` / `rc ... The
+      system cannot find the file specified`, while #29-#35 built green on MSBuild.
+
+    So the test is USABILITY, not presence: on Windows a usable ninja also needs an
+    initialized developer environment. Genuine cross-compilation must still select
+    its generator explicitly and verify it first — see the B1 rule in
+    app-release-build-script-creator, which owns that contract.
+    """
+    if not shutil.which("ninja"):
+        log("  cmake generator: platform default (ninja not on PATH)")
+        return []
+    if platform_mod.system() == "Windows" and not (
+            os.environ.get("INCLUDE") and os.environ.get("LIB")):
+        log("  ninja is on PATH but the MSVC developer environment is not "
+            "initialized (INCLUDE/LIB unset) — it cannot drive cl/rc/link; "
+            "falling back to the platform default generator")
+        return []
+    log("  cmake generator: Ninja")
+    return ["-G", "Ninja"]
+
+
 def target_osx_arch(platform_slug):
     """`x86_64` / `arm64` for a `darwin-<arch>` target slug, else '' (non-Apple target).
 
@@ -1184,17 +1220,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             "cmake", "-S", str(REPO_ROOT / "core" / "local"),
             "-B", str(build_dir),
         ]
-        # Generator: prefer Ninja when this host has it, else let CMake pick its
-        # platform default (Unix Makefiles / MSBuild). Forcing `-G Ninja`
-        # unconditionally made the native core impossible to build on a host
-        # without ninja (`CMake Error: CMake was unable to find a build program
-        # corresponding to "Ninja"`), which under `--strict` is a hard failure
-        # rather than a skip — the fleet's macOS agent has no ninja.
-        if shutil.which("ninja"):
-            configure += ["-G", "Ninja"]
-            log("  cmake generator: Ninja")
-        else:
-            log("  cmake generator: platform default (ninja not on PATH)")
+        configure += cmake_generator_args()
         configure += [
             "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + str(root / "bin"),
