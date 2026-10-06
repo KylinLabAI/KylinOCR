@@ -4,6 +4,12 @@ Behavioral guidelines and repo instructions for AI agents working in this SDK re
 
 > Behavioral guidelines adapted from Karpathy's CLAUDE.md template.
 
+
+<!-- ════════════════════════════════════════════════════════════════════════
+     PART 1 — STANDARD (generated & maintained by repo-instruction-files skill)
+     Do not hand-edit. Regenerate via the skill instead.
+     ════════════════════════════════════════════════════════════════════════ -->
+
 ## BLOCKING REQUIREMENT — READ THIS FIRST
 
 Before doing any work in any session, your FIRST action MUST be to use the
@@ -11,6 +17,7 @@ Read tool to read [README.md](README.md). README.md contains the project
 purpose, repository layout, common commands, and development workflow —
 all of which OVERRIDE your default assumptions about this repo. Do not
 skip this step.
+
 
 ## BLOCKING REQUIREMENT — Read Engineering Docs First
 
@@ -31,6 +38,7 @@ Which docs to read by task type:
 | Wrapper change | `engineering/core_module_design.md` (module boundary) → `engineering/solution.md` §wrappers |
 | Binary / distribution change | `engineering/binary-distribution.md` |
 | Architecture change | `engineering/solution.md` → `engineering/core_module_design.md` — do NOT change architecture without reading both |
+
 
 ## Behavioral Guidelines
 
@@ -80,6 +88,57 @@ Which docs to read by task type:
 
 - All guidelines, rules, and quality bar live in THIS file; `CLAUDE.md` only points here.
 
+
+## Editing Rules
+
+- Run the relevant tests after changes (see README "Building & packaging" and `test/`).
+- Do not modify generated files directly (skeleton, package scaffolding).
+- Preserve existing code style.
+- Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`swift`/`java`
+  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp`, `dart` and `python`
+  are **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
+  `swift` and `java` are source-consumed bindings — see the recorded gap in
+  `scripts/README.md`.
+- **External binary dependencies** — see
+  [Consuming a Kylin SDK](#consuming-a-kylin-sdk-external-binary-dependency). The
+  `consume-kylin-sdk` skill flow is the **ONLY** sanctioned way to consume KylinMask
+  in this repo; every other route is wrong and must not be introduced.
+
+
+## Quality Bar
+
+- All core + wrapper tests pass.
+- Lint clean (core has no wrapper includes; wrappers have no OCR reimplementation).
+- Public C ABI signatures are stable — do not break existing `kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*` symbols without updating `engineering/api.md` and bumping the version per `engineering/binary-distribution.md`.
+
+
+## Runtime & Temp Files (MANDATORY)
+
+Any runtime-generated artifact (debug screenshots, logs, downloaded model fixtures,
+sync/mirror scratch dirs, test temp output) MUST be written to the **system temp
+folder**, NEVER into the repository tree. Use `$TMPDIR` (macOS/Linux, fallback
+`/tmp`) or `$TEMP` (Windows). Prefer a repo-scoped subdir such as
+`$TMPDIR/KylinOCR/<purpose>/` so artifacts stay isolated and cleanable, and never
+`git add` them.
+
+
+## Secrets In Config / Env Files (MANDATORY)
+
+When the user supplies a config or env file containing secrets, never expose those
+values in the chat session or as command-line arguments. Load them into the process
+environment at runtime and use them silently; keep `.env` / credential files
+gitignored and never commit them.
+
+<!-- ────────────────────────────────────────────────────────────────────────
+     END OF PART 1 — STANDARD
+     ──────────────────────────────────────────────────────────────────────── -->
+
+<!-- ════════════════════════════════════════════════════════════════════════
+     PART 2 — REPO-SPECIFIC GUIDELINES
+     Owned by the repo maintainer. Add repo-specific rules below this line.
+     You may freely edit here; try to keep PART 1 untouched.
+     ════════════════════════════════════════════════════════════════════════ -->
+
 ## Architecture Constraints (SDK)
 
 - **core/ MUST stay standalone** — it must NOT import or depend on any wrapper framework (C ABI / prebuilt library only). This is a hard lint + AGENTS constraint.
@@ -88,6 +147,7 @@ Which docs to read by task type:
 - **test/ is centralized** (core + wrappers layered) — not scattered per wrapper.
 - **docs/ is a pointer only** — do NOT add standalone `.md` files under `docs/` except `docs/references.md`. Author docs in the draft; they surface here via the `docs/engineering` / `docs/production` junctions.
 - Do **NOT** reorganize/rename/flatten this generated tree.
+
 
 ## Consuming a Kylin SDK (external binary dependency)
 
@@ -172,35 +232,6 @@ Rules:
 - Other platform packaging (Android JNI per-ABI `.so`, iOS/macOS) must ship the
   KylinMask native library and is tracked as a follow-up.
 
-## Editing Rules
-
-- Run the relevant tests after changes (see README "Building & packaging" and `test/`).
-- Do not modify generated files directly (skeleton, package scaffolding).
-- Preserve existing code style.
-- Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`swift`/`java`
-  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp`, `dart` and `python`
-  are **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
-  `swift` and `java` are source-consumed bindings — see the recorded gap in
-  `scripts/README.md`.
-- **External binary dependencies** — see
-  [Consuming a Kylin SDK](#consuming-a-kylin-sdk-external-binary-dependency). The
-  `consume-kylin-sdk` skill flow is the **ONLY** sanctioned way to consume KylinMask
-  in this repo; every other route is wrong and must not be introduced.
-
-## Quality Bar
-
-- All core + wrapper tests pass.
-- Lint clean (core has no wrapper includes; wrappers have no OCR reimplementation).
-- Public C ABI signatures are stable — do not break existing `kylin_cls_*` / `kylin_det_*` / `kylin_rec_*` / `kylin_ocr_*` symbols without updating `engineering/api.md` and bumping the version per `engineering/binary-distribution.md`.
-
-## Runtime & Temp Files (MANDATORY)
-
-Any runtime-generated artifact (debug screenshots, logs, downloaded model fixtures,
-sync/mirror scratch dirs, test temp output) MUST be written to the **system temp
-folder**, NEVER into the repository tree. Use `$TMPDIR` (macOS/Linux, fallback
-`/tmp`) or `$TEMP` (Windows). Prefer a repo-scoped subdir such as
-`$TMPDIR/KylinOCR/<purpose>/` so artifacts stay isolated and cleanable, and never
-`git add` them.
 
 ## Runtime Dependencies (Toolchain)
 
@@ -235,9 +266,45 @@ needed to lint and test them locally is installed and shared across projects:
   structural tier (compile + import) unless `KYLIN_OCR_LIB_DIR` points at a
   directory holding `libkylin_ocr.*`, in which case it also runs the ABI smoke.
 
+
 ## Build script: optional `dev` subcommand
 
 `scripts/build.py dev` is the local dev / hot-reload loop (ScriptContract section 2.6).
 Route the dev loop through it instead of running a bare `npm run dev` / `flutter run` /
 `cargo run`. It is currently a placeholder and fails loudly until the repo fills in its
 `cmd_dev` / `run_step` dev phase.
+
+## Unified Build
+
+- Single entrypoint: `python3 scripts/build.py build` — run it from the repo root; do
+  not hand-run the language toolchain per sub-project.
+
+- CI parity: use the same script entrypoint CI calls in `.github/workflows/ci.yml` (and
+  `release.yml` for release-shaped builds). CI adds its own selectors/flags (`--lang`,
+  `--platform`, `--version`, `--strict`) — the shared part is the script and the build
+  steps inside it, so changing those means changing both.
+
+- Dev build: `python3 scripts/build.py dev` (a placeholder in this repo — it fails loudly
+  until its dev phase is implemented).
+- Release-shaped build: `python3 scripts/build.py build` followed by
+  `python3 scripts/build.py package`, as `release.yml` invokes them.
+
+- Output lands in `build/` (the single artifact root, gitignored). Never `git add`
+  build artifacts.
+
+## SDK / Tool Detection & Install
+
+- Required: the toolchains of the languages declared in `LANGS` (`scripts/build.py`): `cpp`,
+  `dart`, `python`. A bare `build` builds all of them — narrow it with
+  `--lang <language>`.
+
+  External CLIs must resolve on `$PATH` (Windows `%PATH%`) at runtime, never via a
+  hardcoded absolute path.
+
+- Detect before build: `scripts/build.py` probes the toolchain of every language it is
+  about to build and reports what is missing; without `--strict` it skips the affected
+  language, so treat a `skip [lang]` line as a failure. There is no `doctor` subcommand.
+
+- Install: language toolchains via the platform package manager / version manager;
+  anything installed by hand goes to `~/dev-tools/<tool>-<version>` (one canonical
+  version per tool — see the `dev-tools-policy` skill).
