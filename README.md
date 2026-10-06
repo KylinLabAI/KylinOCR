@@ -18,8 +18,9 @@ integrate the binary/core artifact.
 - **Offline by default** — ONNX Runtime inference with no network dependency;
   models are ~9 MB total and downloaded separately.
 - **Thin wrappers only** — Dart/Python/Java/Swift wrappers just register a channel
-  and delegate to the core; no OCR logic is reimplemented. (ObjC was removed in
-  favor of Swift; see `wrappers/README.md`.)
+  and delegate to the core; no OCR logic is reimplemented. (The ObjC wrapper was
+  removed in favor of Swift; see `wrappers/README.md`.) Of these, Dart and Python
+  ship as prebuilt `-any` assets today; Java and Swift are consumed from source.
 - **Centrally distributed** — `scripts/build.py` is the single build entry point:
   it stages the native core (lib + include) under `build/<platform>/<config>/`
   and collects the delivery-ready assets into `build/dist/`.

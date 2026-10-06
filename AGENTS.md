@@ -95,10 +95,15 @@ Which docs to read by task type:
 - Do not modify generated files directly (skeleton, package scaffolding).
 - Preserve existing code style.
 - Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`swift`/`java`
-  (`objc` is removed; see `wrappers/README.md`). Of these, only `cpp`, `dart` and `python`
-  are **declared** `--lang` values / published artifacts (`scripts/build.py` `LANGS`);
-  `swift` and `java` are source-consumed bindings — see the recorded gap in
-  `scripts/README.md`.
+  (the `objc` wrapper directory was removed — Swift covers Apple platforms). Of these,
+  only `cpp`, `dart` and `python` are **declared** `--lang` values / published artifacts
+  (`scripts/build.py` `LANGS`); `swift` and `java` are source-consumed bindings recorded
+  in `UNDELIVERABLE_LANGS` — see the recorded gap in `scripts/README.md`. That record is
+  enforced: `check_binding_coverage()` fails `build` / `test` / `package` / `publish` on any
+  binding that is neither declared nor recorded — **including a `wrappers/` directory that
+  holds source but no manifest file** — so a new wrapper cannot ship unnoticed. Its
+  regression suite is `test/scripts/test_binding_coverage.py`, which runs as part of
+  `build.py test`; keep it passing when you touch that gate.
 - **External binary dependencies** — see
   [Consuming a Kylin SDK](#consuming-a-kylin-sdk-external-binary-dependency). The
   `consume-kylin-sdk` skill flow is the **ONLY** sanctioned way to consume KylinMask

@@ -43,12 +43,68 @@ in that map first, never here — a synonym token splits the store slot namespac
 | `cpp` | yes | *(none — the native core)* | `kylinocr-<v>-<os>-<arch>.tar.gz`, the per-platform **core slice** |
 | `dart` | yes | `dart` | `kylinocr-<v>-dart-any.tar.gz`, a thin `-any` wrapper |
 | `python` | yes | `python` | `kylinocr-<v>-python-any.tar.gz`, a thin `-any` wrapper |
-| `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; see the `LANGS` note in `build.py` and "Recorded gap" below |
+| `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; recorded with a reason in `UNDELIVERABLE_LANGS` (`build.py`) and enforced by `check_binding_coverage()` — see "Binding coverage" below |
 
 `cpp` emits no `<language>` segment, so its slot is the bare `<os>-<arch>`; a wrapper's slot is the
 **composite** `<language>-<platform>`. Every registered token is a legal store slot — nothing is
 rewritten to a synonym, and an inexpressible one would be a loud recorded decision, never a silent
 fallback.
+
+#### Binding coverage (the recorded gap, enforced)
+
+A binding in `wrappers/` that stages no asset reaches **no consumer** — there is no
+`swift-any` / `java-any` slot in KylinArtifacts, and
+`kyart pull --product kylinocr --platform swift-any` finds nothing. That is a legitimate
+state (both bindings are consumed from source), but left as prose it is invisible to every
+gate, so a new wrapper directory would ship unnoticed while CI stayed green.
+
+So the decision is machine-readable, not just written down:
+
+| Constant / function | Role |
+|---|---|
+| `LANGS` | bindings this repo **delivers** — each has a `run_step()` branch and a store slot |
+| `UNDELIVERABLE_LANGS` | `{lang: reason}` for bindings that exist but ship nothing |
+| `LANG_MARKERS` / `BINDING_ROOTS` / `WRAPPER_ONLY_ROOTS` | which file reveals a language, which directories hold bindings, and which of those hold exactly one per child |
+| `check_binding_coverage()` | runs on every `build` / `test` / `package` / `publish`; **fails** when a binding is in neither set |
+
+To add a binding: implement its `run_step()` packaging, declare it in `LANGS`, and add it
+to the CI `--lang` union. To keep one source-only: leave it out of `LANGS` and record the
+reason in `UNDELIVERABLE_LANGS`. There is no third option — the gate fails.
+
+The gate has **two failure classes**, because *"invisible to the gate"* was itself the original bug:
+
+| severity | class | example | why a marker-only scan misses it |
+|---|---|---|---|
+| **fails** | a language in neither set | a new `wrappers/golang/go.mod` | — (a marker lookup finds it) |
+| **fails** | a binding with **no marker at all** | `wrappers/objc/{include,src}/*.h` | there is no language token to key on, so no marker lookup can ever find it |
+| warns | two directories claim one recorded language | a second `wrappers/*/Package.swift` | keying the result by token alone would collapse the second behind the first |
+| warns | a stale `UNDELIVERABLE_LANGS` entry | a wrapper that was deleted | bookkeeping, not a missing deliverable |
+| warns | a language in **both** sets | a declared binding that kept its source-only record | the record contradicts the declaration |
+
+The two failures are the red line: a binding that exists and ships nothing. The two
+warnings are reported loudly but do not fail, because they are not that.
+
+Detection of **markers** is deliberately shallow: the repo root plus the **direct
+children** of `wrappers/` and `core/`. A recursive marker walk would sweep up files that
+are not bindings — `test/core/runners/windows/test_runner.csproj` (a test runner),
+`wrappers/dart/android/build.gradle` (the Dart package's embedded host app) and
+`core/native/ohos/**` (a per-consumer platform project). A gate that reports false
+obligations gets deleted, so that scope stays tight. The **source** probe behind the
+markerless rule is the opposite and is deliberately **recursive**, because a manifest-less
+binding keeps its source in subdirectories (`include/`, `src/`) rather than in the wrapper
+root — and it only ever runs on a marker-less `wrappers/` child, so the two rules cannot
+contradict each other. A stub holding only `README.md` + `.gitkeep` is not a binding;
+`core/` children are modules of the one native-core binding, so the markerless rule skips
+them (they are still marker-scanned — that is exactly how `cpp` is found at
+`core/local/CMakeLists.txt`).
+
+One consequence worth knowing: because the repo root is in scope, a root-level
+tooling-only `package.json` (lint / format / devDependencies, no shipped binding) reads as
+a `node` binding and **fails** the gate. That is deliberate — this repo owes a `-any` asset
+for anything the root manifest implies — so such a manifest must be accounted for in
+`UNDELIVERABLE_LANGS` rather than left to trip every build.
+`test/scripts/test_binding_coverage.py` pins all of the above and runs at the end of
+`build.py test`, so every CI `test` invocation exercises the gate that guards the release.
 
 #### `--version` manifest resolution (ScriptContract §3.3)
 

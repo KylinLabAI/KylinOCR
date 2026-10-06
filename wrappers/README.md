@@ -12,18 +12,28 @@ logic" iron rule). All computation lives in `core/local` (C ABI).
 | Python | `python/` | ✅ real · published | Pure-Python `ctypes` binding over `libkylin_ocr`/`libkylin_cls`. Ships as the published `python-any` asset (`--lang python`); consumers point `KYLIN_OCR_LIB_DIR` at a per-platform core asset. |
 | Swift | `swift/` | ✅ real · source-only | SwiftPM package; `dlopen` FFI over the staged native lib. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; see `scripts/README.md`). |
 | Java | `java/` | ✅ real · source-only | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; no Maven toolchain on the CI fleet). |
-| objc | `objc/` | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. |
+| ~~objc~~ | — | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. The `wrappers/objc/` directory has been deleted; do not recreate it. |
 
 The remaining SSoT languages (rust, go, node, js-lite, kotlin) are not
 yet authored; `kotlin` is covered by the Java (JVM) binding. When added, register
 them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` and add a `run_step`
-branch — never inline build commands into CI YAML. (Wrapper manifests are
-deliberately **not** listed in `EXTRA_VERSION_MANIFESTS`: this repo's release
-version comes from the root `VERSION`, see the version source-of-truth note in
-`scripts/README.md`.) "Registered" is what makes a language a **deliverable**:
-`LANGS` is the set the CI `--lang` union must cover, so a binding that stages no
-`<language>-any` asset must stay out of it (that is why `swift` / `java` are
+branch — never inline build commands into CI YAML. If one is added source-only instead,
+it needs a `UNDELIVERABLE_LANGS` entry or the coverage gate fails the build.
+(Wrapper manifests are deliberately **not** listed in `EXTRA_VERSION_MANIFESTS`: this
+repo's release version comes from the root `VERSION`, see the version
+source-of-truth note in `scripts/README.md`.) "Registered" is what makes a language a
+**deliverable**: `LANGS` is the set the CI `--lang` union must cover, so a binding that
+stages no `<language>-any` asset must stay out of it (that is why `swift` / `java` are
 source-only today).
+
+> **That decision is machine-enforced, not just written down.** Every binding in this
+> tree must be either declared in `scripts/build.py` `LANGS` (with a `run_step()` branch)
+> or recorded in `UNDELIVERABLE_LANGS` with the reason it ships nothing —
+> `check_binding_coverage()` runs on every `build` / `test` / `package` / `publish` and
+> **fails** on a binding that is neither, **including a directory that carries source but
+> no manifest file** (an Objective-C `wrappers/objc/` of `.h`/`.m` is exactly that case,
+> which is why it could be added back unnoticed). A stub holding only `README.md` is not
+> a binding and is ignored.
 
 ### Consuming the Python package
 
