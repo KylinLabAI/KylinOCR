@@ -45,11 +45,37 @@ set_target_properties(onnxruntime PROPERTIES
     IMPORTED_LOCATION ${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so
 )
 
+# --- kylinmask native SDK (android-arm64) ---
+# The OCR engine's logging/redaction helpers (kylin_log.cpp) call into the
+# kylinmask C++ SDK (kylinmask::Engine, via <kylinmask.hpp>), so the JNI .so
+# must link it. The SDK is provisioned by the kylinartifacts system as a symlink
+# at the repo root (`vendor/kylinmask`, see kylinartifacts.json). We resolve it
+# to a canonical, symlink-free path so the linker does not trip over that
+# symlink. We link the STATIC archive (.a) so libkylinmask is baked into
+# libkylin_ocr_jni.so — no separate libkylinmask.so needs to be packaged into
+# the APK (consistent with the single-.so design above).
+get_filename_component(KYLINMASK_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../vendor/kylinmask" REALPATH)
+if(NOT EXISTS "${KYLINMASK_DIR}/lib/android-arm64/libkylinmask.a")
+    message(FATAL_ERROR
+        "kylinmask SDK not found at ${KYLINMASK_DIR}. Run scripts/pull-kylinmask.py "
+        "(see kylinartifacts.json) to provision the vendor/kylinmask symlink.")
+endif()
+add_library(kylinmask STATIC IMPORTED)
+set_target_properties(kylinmask PROPERTIES
+    IMPORTED_LOCATION ${KYLINMASK_DIR}/lib/android-arm64/libkylinmask.a
+)
+
 # --- Core source paths (new folder structure) ---
 # Path from wrappers/dart/android/src/main/cpp/ up to kylin_ocr/,
 # then into core/local/. (cpp → main → src → android → dart → wrappers → root)
 set(CORE_LOCAL_DIR ../../../../../../core/local)
 set(COMMON_INCLUDE  ${CORE_LOCAL_DIR}/common/include)
+
+# kylinmask C++ headers (redaction helpers used by the logging module) live in
+# the same SDK (<vendor/kylinmask>/include). Reuse the symlink-free KYLINMASK_DIR
+# resolved above.
+get_filename_component(KYLINMASK_INCLUDE "${KYLINMASK_DIR}/include" REALPATH)
 
 set(CLS_DIR  ${CORE_LOCAL_DIR}/RotationDetect/PaddleDetect/cls)
 set(OCR_DIR  ${CORE_LOCAL_DIR}/OCR/PaddleOCR)
@@ -66,6 +92,7 @@ add_library(kylin_ocr_jni SHARED
     ${DET_DIR}/src/kylin_det.cpp
     ${REC_DIR}/src/kylin_rec.cpp
     ${OCR_DIR}/src/kylin_ocr.cpp
+    ${CORE_LOCAL_DIR}/common/src/kylin_log.cpp
 )
 
 target_include_directories(kylin_ocr_jni PRIVATE
@@ -74,6 +101,7 @@ target_include_directories(kylin_ocr_jni PRIVATE
     ${REC_DIR}/include
     ${OCR_DIR}/include
     ${COMMON_INCLUDE}
+    ${KYLINMASK_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
 )
 
@@ -83,6 +111,7 @@ find_library(bitmap-lib jnigraphics)
 
 target_link_libraries(kylin_ocr_jni
     onnxruntime
+    kylinmask
     ${log-lib}
     ${bitmap-lib}
 )

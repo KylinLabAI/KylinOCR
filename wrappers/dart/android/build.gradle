@@ -85,8 +85,10 @@ android {
         }
 
         ndk {
-            // Supported ABIs — match ONNX Runtime Android prebuilt variants
-            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+            // arm64-v8a only: the PaddleOCR engine links kylinmask, whose native
+            // library is published for android-arm64 only (no 32-bit / x86_64
+            // variants). Building other ABIs would fail to link libkylinmask.
+            abiFilters 'arm64-v8a'
         }
     }
 }
