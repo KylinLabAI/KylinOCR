@@ -162,6 +162,19 @@ target_link_libraries(kylin_ocr
     ${ONNXRUNTIME_LIB}
     ${KYLINMASK_LIB}
 )
+# Apple platforms: ONNX Runtime's iOS framework carries the CoreML execution
+# provider, which references Foundation / Objective-C runtime symbols
+# (_NSLog, NSString, NSFileManager, NSTemporaryDirectory, ...). A plain C++
+# dylib does not link Foundation automatically, so those symbols surface as
+# undefined at link time. Link Foundation for every Apple target (the ObjC
+# runtime is pulled in transitively); it is a no-op on the macOS host build
+# because libonnxruntime.dylib already resolves Foundation itself.
+if(APPLE)
+    find_library(FOUNDATION_LIB Foundation)
+    foreach(_t kylin_cls kylin_det kylin_rec kylin_ocr)
+        target_link_libraries(${_t} ${FOUNDATION_LIB})
+    endforeach()
+endif()
 # KylinMask's windows-x64 slice is a RUST STATIC LIB (rustc codegen units), so
 # linking it drags in Rust's std — which on MSVC needs the Windows system import
 # libraries a plain C/C++ link does not pull in. Every LNK2019 in pipeline #18's

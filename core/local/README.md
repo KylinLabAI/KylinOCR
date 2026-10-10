@@ -257,9 +257,13 @@ These changes align the C ABI with `kylin-sdk-architecture.md`:
 - **All compute in core.** `kylin_image_rotate180()` was added so wrappers
   delegate 180° rotation to the native core instead of reimplementing it. The
   Dart wrapper's `_rotate180` was removed in favor of this call.
-- **Platform publish scope (§3 / P0-3).** iOS / Android / OHOS native cores are
-  built **per-consumer** by their own toolchains (SPM / Gradle / ohpm) from this
-  shared source. `scripts/build.py` deliberately skips central native builds for
-  `ios-*`, `android-*`, `ohos-*` slugs so it never publishes a mislabeled host
-  library. This is a scoped, documented exception to the "publish only artifacts"
-  rule; only darwin/linux/windows cores are published centrally.
+- **Platform publish scope (§3 / P0-3 follow-up).** The iOS / Android / OHOS
+  native **cores** ARE now published centrally (cross-compiled from this shared
+  source by `scripts/build.py` via the agent's NDK / Xcode / OHOS SDK); the
+  corresponding `core/native/{ios,android,ohos}` wrappers (SPM / Gradle / ohpm)
+  remain **per-consumer** and consume these published core slices. Cross-build
+  toolchains resolve per ABI (`cpp_mobile_toolchain` in `scripts/build.py`);
+  `darwin/linux/windows/android/ios/ohos` cores are all published centrally. The
+  published core slice is `<product>-<version>-<platform>.tar.gz` (e.g.
+  `kylinocr-<ver>-android-arm64.tar.gz`), containing `lib/` (the shared core) +
+  `include/` (the C ABI headers) the wrappers link against.

@@ -197,13 +197,51 @@ steps:
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-arm64/pkg"
       - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-arm64 --version "$TAG" --allow-cross --strict
-      # ios-arm64 / android-arm64 / ohos-arm64 are intentionally NOT built here.
-      # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by documented
-      # design (P0-3): those native cores are produced PER-CONSUMER by the
-      # consumer's own toolchain (Xcode/SPM, Gradle, ohpm/hvigor) from the shared
-      # core source, so building a host library under an ios/android/ohos name
-      # would publish a mislabeled artifact. Adding a row for them makes
-      # `package --strict` fail with "no delivery-ready assets produced".
+      # ── Mobile native cores (P0-3 follow-up): cross-compiled from core/local ──
+      # The shared core now cross-builds ios-/android-; ohos-arm64 is built on the
+      # Windows agent (see release-windows.yaml). Each mobile row builds ONLY the
+      # `cpp` core slice — the platform-independent `dart-any` / `python-any`
+      # bindings are produced once above (darwin-x64).
+      # ── android-arm64 (cross via the NDK) ──
+      - export ANDROID_NDK="${ANDROID_NDK_HOME}"
+      - export ONNX_ANDROID_DIR="/Users/kylin/dev-tools/onnxruntime-android-1.19.2"
+      - if [ ! -f "$ONNX_ANDROID_DIR/jni/arm64-v8a/libonnxruntime.so" ]; then mkdir -p "/Users/kylin/dev-tools" && curl -fsSL -o /tmp/ort-android.aar "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.19.2/onnxruntime-android-1.19.2.aar" && rm -rf "$ONNX_ANDROID_DIR" && mkdir -p "$ONNX_ANDROID_DIR" && (cd "$ONNX_ANDROID_DIR" && unzip -o -q /tmp/ort-android.aar); fi
+      - export ONNXRUNTIME_LIBDIR="$ONNX_ANDROID_DIR/jni/arm64-v8a"
+      - export ONNXRUNTIME_INCLUDE_DIR="$ONNX_ANDROID_DIR/headers"
+      - test -f "$ONNXRUNTIME_LIBDIR/libonnxruntime.so" || { echo "ERROR - Android ONNX Runtime not provisioned under $ONNX_ANDROID_DIR"; exit 1; }
+      - rm -rf vendor-kylinmask-android && mkdir -p vendor-kylinmask-android/pkg
+      - |
+        PULL_AND_OK=""
+        for attempt in 1 2 3; do
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
+          if [ "$attempt" -lt 3 ]; then echo "android-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
+        done
+        if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
+      - tar -xzf vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz -C vendor-kylinmask-android/pkg
+      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
+      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" package --platform android-arm64 --version "$TAG" --allow-cross --strict
+      # ── ios-arm64 (cross via Xcode's iphoneos sysroot) ──
+      # ONNX Runtime for iOS = onnxruntime-mobile-c CocoaPods pod (max 1.18.0);
+      # the pod archive is on download.onnxruntime.ai and unpacks to
+      # onnxruntime.xcframework (point ONNXRUNTIME_LIBDIR at the ios-arm64 slice).
+      - export ONNX_IOS_DIR="/Users/kylin/dev-tools/onnxruntime-ios-1.18.0"
+      - if [ ! -d "$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64/onnxruntime.framework" ]; then mkdir -p "/Users/kylin/dev-tools" && curl -fsSL -o /tmp/ort-ios.zip "https://download.onnxruntime.ai/pod-archive-onnxruntime-mobile-c-1.18.0.zip" && rm -rf "$ONNX_IOS_DIR" && mkdir -p "$ONNX_IOS_DIR" && (cd "$ONNX_IOS_DIR" && unzip -o -q /tmp/ort-ios.zip); fi
+      - export ONNXRUNTIME_LIBDIR="$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64"
+      - export ONNXRUNTIME_INCLUDE_DIR="$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers"
+      - test -d "$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64/onnxruntime.framework" || { echo "ERROR - iOS ONNX Runtime framework not provisioned under $ONNX_IOS_DIR"; exit 1; }
+      - rm -rf vendor-kylinmask-ios && mkdir -p vendor-kylinmask-ios/pkg
+      - |
+        PULL_IOS_OK=""
+        for attempt in 1 2 3; do
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
+          if [ "$attempt" -lt 3 ]; then echo "ios-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
+        done
+        if [ -z "$PULL_IOS_OK" ]; then echo "ERROR: kylinmask ios-arm64 not materialized after 3 attempts"; exit 1; fi
+      - tar -xzf vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz -C vendor-kylinmask-ios/pkg
+      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-ios/pkg"
+      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" package --platform ios-arm64 --version "$TAG" --allow-cross --strict
       - ls -l build/dist/
       # push delivery staging to the zero-credential Samba bridge (guest mount).
       # /tmp survives between workflows on the local backend, so drop a stale mount point

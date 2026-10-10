@@ -90,12 +90,22 @@ steps:
       - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
       - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
-      # ohos-arm64 (and ios-/android-) are intentionally NOT built here:
-      # KylinOCR's cpp handler skips every ios-/android-/ohos- slug by
-      # documented design (P0-3 — those native cores are produced
-      # PER-CONSUMER by SPM/Gradle/ohpm from the shared core source), so a
-      # row for them stages nothing and `package --strict` fails with
-      # "no delivery-ready assets produced".
+      # ── ohos-arm64 (cross via the OHOS SDK — P0-3 follow-up) ──
+      # OHOS_SDK_ROOT is exported in the workflow env below; the OHOS NDK
+      # toolchain file lives inside it (build.py's cpp_mobile_toolchain asserts
+      # it). ONNX Runtime for OHOS is agent-provisioned under dev-tools, same
+      # policy as the windows / OHOS SDK installs — set its lib/include for
+      # build.py/CMake. The KylinMask ohos-arm64 slice is pulled per-row (the
+      # windows pull above resolved only the host arch).
+      - set "ORT_OHOS=C:\Users\kylin\dev-tools\onnxruntime-ohos-1.28.0"
+      - if not exist "%ORT_OHOS%\lib\libonnxruntime.so" cmd /c "echo ORT Runtime OHOS 1.28.0 missing - expand the release into C:\Users\kylin\dev-tools on this host & exit /b 1"
+      - set "ONNXRUNTIME_LIBDIR=%ORT_OHOS%\lib"
+      - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_OHOS%\include"
+      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
+      - python -c "import glob, tarfile, sys; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; tarfile.open(fs[0]).extractall('vendor-kylinmask-ohos/pkg')"
+      - set "KYLINMASK_DIR=%CD%\vendor-kylinmask-ohos\pkg"
+      - python scripts/build.py build --platform ohos-arm64 --lang cpp --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
       # Linux (x64) through WSL2 — a native Linux env, never a `/mnt/<drive>/...`
       # path; %CD% pins WSL to this checkout so the tarball lands in build\dist\.
       # ── KylinMask linux-x64 slice — the WSL rows must NOT link the windows one ─

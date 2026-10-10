@@ -28,6 +28,7 @@ Enforced IN CODE (not merely documented — each is a gate that fails closed):
 """
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -208,12 +209,13 @@ HOST_MATRIX = {
 
 # BuildScriptCreator requirement: intersect the capability envelope with what this
 # repository can really produce, and reject unsupported targets at argument time.
-# The current implementation configures only native desktop CMake builds (plus a
-# same-host dual-arch macOS build); iOS/Android/OHOS remain per-consumer builds and
-# no Linux/Windows cross toolchain is wired into run_step().
+# The shared `core/local` CMake core now cross-compiles for the mobile ABIs too
+# (P0-3 follow-up: the native cores are produced centrally here and consumed by the
+# per-consumer wrappers under core/native/{ios,android,ohos}); OHOS is Windows-agent
+# gated (its SDK is only provisioned on the fleet Windows runner).
 PRODUCIBLE_MATRIX = {
-    "darwin": ("darwin-arm64", "darwin-x64"),
-    "windows": ("windows-x64",),
+    "darwin": ("darwin-arm64", "darwin-x64", "ios-arm64", "android-arm64"),
+    "windows": ("windows-x64", "ohos-arm64"),
     "linux": ("linux-x64",),
 }
 
@@ -346,6 +348,7 @@ def store_slot(staged_product, language, platform_slug):
 # Windows builder deliberately ships ONLY the cpp cores (see .woodpecker/ci-windows.yaml).
 EXPECTED_RELEASE_SLOTS = (
     "darwin-x64", "darwin-arm64", "windows-x64", "linux-x64",
+    "ios-arm64", "android-arm64", "ohos-arm64",
     "dart-any", "python-any",
 )
 
@@ -906,13 +909,77 @@ def _resolve_kylinmask_opt():
     return None
 
 
+def _resolve_onnx_opt(platform_slug):
+    """Non-failing ONNX Runtime resolver for mobile cross builds.
+
+    Mobile ONNX Runtime is never auto-installed by this script; it is provided
+    either via ONNXRUNTIME_LIBDIR / ONNXRUNTIME_INCLUDE_DIR, or — for iOS only —
+    pre-installed under ~/dev-tools/onnxruntime-ios-<ver> (per the
+    dev-tools-info.md convention). This resolves that default so a bare
+    `build.py build --platform ios-arm64 --allow-cross` works without manual
+    env exports. Returns (libdir, incdir) or None.
+
+    Platform layout:
+      - ios-arm64 : ~/dev-tools/onnxruntime-ios-* →
+                    <root>/onnxruntime.xcframework/ios-arm64  (libdir is the dir
+                    holding onnxruntime.framework); include is
+                    .../onnxruntime.framework/Headers
+
+    Android / OHOS ONNX Runtime are NOT auto-discovered here — they must be
+    supplied via ONNXRUNTIME_LIBDIR / ONNXRUNTIME_INCLUDE_DIR (the workflows
+    download the AAR / OHOS SDK and export those for the CI matrix rows).
+    """
+    env_lib = os.environ.get("ONNXRUNTIME_LIBDIR", "").strip()
+    env_inc = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "").strip()
+    if env_lib and Path(env_lib).is_dir():
+        # An explicit libdir wins; only iOS ships a .framework bundle whose
+        # Headers live *inside* the bundle, so the include fallback below is
+        # iOS-only (a flat android/ohos layout would mis-resolve otherwise).
+        if platform_slug == "ios-arm64" and not env_inc:
+            inc = (Path(env_lib) / "onnxruntime.framework" / "Headers").as_posix()
+        elif env_inc:
+            inc = env_inc
+        else:
+            # Explicit libdir without an include dir, and not an iOS .framework
+            # layout we can infer — don't guess a flat path (it would silently
+            # fall back to the host /usr/local headers); let the dependency
+            # check report the missing include clearly.
+            return None
+        return env_lib, inc
+    if platform_slug == "ios-arm64":
+        # Pick the highest *semantic* version present (string sort would put
+        # "1.9.0" above "1.18.0"); return the first complete install found so a
+        # partial/newer directory does not shadow a usable older one.
+        def _ver(p):
+            m = re.search(r"(\d+)\.(\d+)\.(\d+)", p)
+            return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+        ios_dirs = sorted(
+            glob.glob(os.path.expanduser("~/dev-tools/onnxruntime-ios-*")),
+            key=_ver, reverse=True)
+        for c in ios_dirs:
+            fw = Path(c) / "onnxruntime.xcframework" / "ios-arm64" / "onnxruntime.framework"
+            if (fw / "onnxruntime").exists():
+                return (fw.parent.as_posix(), (fw / "Headers").as_posix())
+    return None
+
+
 def _onnx_present():
     """True when ONNX Runtime libs + headers are reachable (explicit env or /usr/local)."""
     libdir = os.environ.get("ONNXRUNTIME_LIBDIR", "/usr/local/lib")
     incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "/usr/local/include/onnxruntime")
     has_lib = any((Path(libdir) / n).exists() for n in
                   ("libonnxruntime.dylib", "libonnxruntime.so", "onnxruntime.lib"))
+    # iOS ships ONNX Runtime as a .framework bundle: <libdir>/onnxruntime.framework/
+    # onnxruntime (the bare-name check above misses it, so the iOS row would
+    # otherwise skip forever — see cpp_mobile_toolchain's ios-arm64 branch).
+    framework_lib = Path(libdir) / "onnxruntime.framework" / "onnxruntime"
+    if not has_lib and framework_lib.exists():
+        has_lib = True
     has_inc = (Path(incdir) / "onnxruntime_cxx_api.h").exists()
+    # iOS framework headers live in onnxruntime.framework/Headers.
+    if not has_inc and (Path(libdir) / "onnxruntime.framework" / "Headers" /
+                        "onnxruntime_cxx_api.h").exists():
+        has_inc = True
     return has_lib and has_inc
 
 
@@ -965,6 +1032,111 @@ def target_osx_arch(platform_slug):
     if not platform_slug.startswith("darwin-"):
         return ""
     return "arm64" if platform_slug.endswith("-arm64") else "x86_64"
+
+
+# The native core ABIs that are cross-compiled from `core/local` (P0-3 follow-up),
+# as opposed to built host-native. The per-consumer wrappers under
+# core/native/{ios,android,ohos} still consume these slices.
+MOBILE_SLUGS = ("ios-arm64", "android-arm64", "ohos-arm64")
+
+
+def cpp_mobile_toolchain(platform_slug):
+    """CMake toolchain args + env for a cross-compiled mobile core target.
+
+    Returns `(args, None)` when the cross toolchain is reachable, or
+    `(None, "<why>")` when it is not (the caller turns that into `skip [lang]`
+    locally / a hard failure under `--strict`, never a mislabeled host lib).
+
+    # scope: requirement=CMAKE_TOOLCHAIN_FILE (android/ohos) / CMAKE_OSX_SYSROOT (ios)
+    # owning-branch=android-arm64 (macOS agent) / ios-arm64 (macOS agent) /
+    #                ohos-arm64 (Windows agent)
+    # supplying-host=the macOS CI agent (android/ios) / the Windows CI agent (ohos)
+    # fail-without-it=CMake silently targets the host toolchain and links a host ABI
+    #               lib into the requested slice — a broken, mislabeled core.
+    """
+    # scope: the cross toolchains restrict find_library/find_path to their sysroot
+    # (CMAKE_FIND_ROOT_PATH_MODE_*=ONLY), so the externally-provided ONNX Runtime /
+    # KylinMask packages (outside the sysroot) would never resolve. BOTH lets the
+    # HINTS we pass (ONNXRUNTIME_LIBDIR / KYLINMASK_ROOT) be searched too. This is
+    # a mobile-wide requirement, not a single-branch pin (B7).
+    find_mode = [
+        "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH",
+        "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH",
+        "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH",
+    ]
+    if platform_slug == "android-arm64":
+        # scope: owning-branch=android-arm64; supplying-host=macOS agent; the NDK
+        # provides the clang + sysroot for arm64-v8a.
+        ndk = (os.environ.get("ANDROID_NDK")
+               or os.environ.get("ANDROID_NDK_HOME", "")).strip()
+        if not ndk or not Path(ndk).is_dir():
+            return None, ("ANDROID_NDK / ANDROID_NDK_HOME not set to the NDK root "
+                          "(Android cross-build; agent-provisioned)")
+        tc = Path(ndk) / "build" / "cmake" / "android.toolchain.cmake"
+        if not tc.is_file():
+            return None, "NDK toolchain not found at %s" % tc
+        return [
+            "-DCMAKE_TOOLCHAIN_FILE=" + str(tc),
+            "-DANDROID_ABI=arm64-v8a",
+            "-DANDROID_PLATFORM=android-24",
+            "-DANDROID_STL=c++_shared",
+        ] + find_mode, None
+    if platform_slug == "ios-arm64":
+        # scope: owning-branch=ios-arm64; supplying-host=macOS agent; Xcode ships
+        # the iphoneos sysroot + arm64 clang.
+        return [
+            "-DCMAKE_OSX_SYSROOT=iphoneos",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+        ] + find_mode, None
+    if platform_slug == "ohos-arm64":
+        # scope: owning-branch=ohos-arm64; supplying-host=Windows agent; OHOS SDK
+        # provides the native toolchain file (NEVER copy the NDK pin here).
+        sdk = os.environ.get("OHOS_SDK_ROOT", "").strip()
+        if not sdk or not Path(sdk).is_dir():
+            return None, "OHOS_SDK_ROOT not set to the OHOS SDK root (OHOS cross-build)"
+        tc = Path(sdk) / "native" / "build" / "cmake" / "ohos.toolchain.cmake"
+        if not tc.is_file():
+            return None, "OHOS toolchain not found at %s" % tc
+        return [
+            "-DCMAKE_TOOLCHAIN_FILE=" + str(tc),
+            "-DOHOS_ARCH=arm64-v8a",
+        ] + find_mode, None
+    return [], None
+
+
+def cpp_scope_kylinmask(platform_slug, km_root):
+    """Stage a mobile KylinMask slice into an isolated root so the core CMake's
+    `lib/*` glob can only resolve the requested ABI (never a sibling slug).
+
+    The shared CMakeLists globs `${KYLINMASK_ROOT}/lib/*`; pointing it at the
+    vendor tree would let find_library pick whichever slug dir lists first
+    (e.g. android-arm64 while building ios-arm64). We copy ONLY
+    `lib/<platform_slug>/` + `include/` into a fresh staging root and return its
+    path (the caller exports KYLINMASK_ROOT to it before configuring). Returns
+    `km_root` unchanged for host-native (non-mobile) targets.
+    """
+    if platform_slug not in MOBILE_SLUGS:
+        return km_root
+    slice_src = km_root / "lib" / platform_slug
+    if not slice_src.is_dir():
+        return km_root  # let the caller's dep check report the missing slice
+    # Idempotent: a prior run may have copied read-only slices here, so clear the
+    # staging root first (otherwise copy2 cannot overwrite a read-only dst).
+    stage = BUILD_ROOT / "kylinmask-staging" / platform_slug
+    if stage.is_dir():
+        rmtree(stage)
+    lib_dir = stage / "lib" / platform_slug
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    for f in slice_src.glob("libkylinmask.*"):
+        dst = lib_dir / f.name
+        if dst.exists():
+            dst.chmod(0o600)
+        shutil.copy2(str(f), str(dst))
+        dst.chmod(0o644)
+    inc = km_root / "include"
+    if inc.is_dir():
+        shutil.copytree(str(inc), str(stage / "include"), dirs_exist_ok=True)
+    return stage
 
 
 def assemble_dart_package(root, version):
@@ -1169,17 +1341,36 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             return
         if phase != "build":
             return
-        # P0-3 (kylin-sdk-architecture refactor): iOS / Android / OHOS native
-        # cores are built PER-CONSUMER by their own toolchains (Xcode/SPM for
-        # iOS, Gradle for Android, ohpm/hvigor for OHOS) from the shared core
-        # source — they are NOT produced centrally here. This is a scoped,
-        # documented exception to the "publish only artifacts" rule. Skip the
-        # central native build for these slugs so we never publish a mislabeled
-        # host library under an ios/android/ohos name.
-        if platform_slug.startswith(("ios-", "android-", "ohos-")):
-            log("  cpp: %s native core is built per-consumer (SPM/Gradle/ohpm); "
-                "skipping central build" % platform_slug)
-            return
+        # P0-3 follow-up: the iOS / Android / OHOS native cores are NOW produced
+        # centrally here (cross-compiled from `core/local`) and consumed by the
+        # per-consumer wrappers under core/native/{ios,android,ohos}. The cross
+        # toolchain is resolved from the agent's NDK / OHOS SDK / Xcode; a missing
+        # toolchain is a hard failure under --strict (never a silently mislabeled
+        # host library under an ios/android/ohos name).
+        tc_args = []
+        if platform_slug in MOBILE_SLUGS:
+            tc_args, tc_err = cpp_mobile_toolchain(platform_slug)
+            if tc_err:
+                _missing_core_dep("cross toolchain for %s" % platform_slug, tc_err, strict)
+                return
+            # Mobile MUST link a target-specific ONNX Runtime, never the host
+            # /usr/local one (which would silently produce a host-lib core slice).
+            # Resolve it from explicit env OR the dev-tools default; bail only if
+            # neither is available (so a bare `build --platform ios-arm64
+            # --allow-cross` works once ONNX is installed under ~/dev-tools).
+            onnx = _resolve_onnx_opt(platform_slug)
+            if onnx is None:
+                if platform_slug == "ios-arm64":
+                    hint = ("set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR to the "
+                            "ios-arm64 ONNX Runtime (mobile) package, or install it "
+                            "under ~/dev-tools/onnxruntime-ios-<ver>")
+                else:
+                    hint = ("set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR to the "
+                            "%s ONNX Runtime (mobile) package" % platform_slug)
+                _missing_core_dep("ONNX Runtime (%s)" % platform_slug, hint, strict)
+                return
+            os.environ["ONNXRUNTIME_LIBDIR"] = onnx[0]
+            os.environ["ONNXRUNTIME_INCLUDE_DIR"] = onnx[1]
         # The native core needs two external C++ deps: the KylinMask SDK (pulled from
         # KylinArtifacts — see scripts/pull-kylinmask.py) and ONNX Runtime. When one is
         # absent the step follows ScriptContract §3.4's two tiers: `skip [lang]` for a
@@ -1192,6 +1383,16 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                 "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
                 "KYLINMASK_DIR / KYLINMASK_ROOT at a package root holding "
                 "include/kylinmask.hpp + lib/", strict)
+            return
+        # Scope the KylinMask slice to the requested ABI so the core CMake's
+        # `lib/*` glob cannot resolve a sibling slug (e.g. android-arm64 while
+        # building ios-arm64). No-op for host-native targets.
+        km = cpp_scope_kylinmask(platform_slug, km)
+        if platform_slug in MOBILE_SLUGS and not (km / "lib" / platform_slug).is_dir():
+            _missing_core_dep(
+                "KylinMask (%s)" % platform_slug,
+                "the %s KylinMask slice is missing (pull it via kyart / "
+                "scripts/pull-kylinmask.py)" % platform_slug, strict)
             return
         if not _onnx_present():
             _missing_core_dep(
@@ -1221,6 +1422,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             "-B", str(build_dir),
         ]
         configure += cmake_generator_args()
+        configure += tc_args  # mobile cross toolchain (empty for host-native)
         configure += [
             "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + str(root / "bin"),
@@ -1407,8 +1609,9 @@ def cmd_build(args):
     # native core.
     # That is exactly the failure mode `_missing_core_dep()` exists to prevent, so close
     # it here: under `--strict` the core tarball is mandatory for every real
-    # <os>-<arch> target (the per-consumer ios/android/ohos slugs and build-stage-only
-    # slugs never reach this point — the platform validator rejects them first).
+    # <os>-<arch> target (ios-arm64 / android-arm64 / ohos-arm64 are now real,
+    # producible targets and DO reach this point; only the build-stage-only
+    # slugs are excluded by the guard below).
     if args.strict and "cpp" in langs and platform_slug not in ("any",) + BUILD_STAGE_ONLY:
         core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
         if not core_tar.is_file():
