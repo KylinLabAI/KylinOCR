@@ -133,17 +133,5 @@ See `scripts/README.md` for the build-script contract and `core/local/README.md`
 
 Licensed under the KylinLab.tech Commercial License — see [LICENSE](LICENSE).
 
-## Local dev loop (`build.py dev`)
-
-The build script exposes an **optional** `dev` subcommand - the local dev / hot-reload
-loop, routed through the script so all toolchain output stays under `build/` (single
-artifact root; ScriptContract section 2.6). Prefer it over a bare `npm run dev` /
-`flutter run` / `cargo run`:
-
-```bash
-python3 scripts/build.py dev
-```
-
-Until a repo implements its real dev loop inside `scripts/build.py`'s `cmd_dev` /
-`run_step` dev phase, `build.py dev` fails loudly (it is a placeholder) rather than
-silently doing nothing.
+There is **no `dev` subcommand** in this repo: KylinOCR is a multi-language engine/SDK library (no runnable app), so no dev loop is detectable and the optional subcommand is omitted rather than shipped as a `fail()` placeholder (ScriptContract §2.6).
+A cheap daily check: `python3 scripts/build.py test --dry-run` (zero side effects).

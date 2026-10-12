@@ -290,6 +290,20 @@ mis-tagged asset) is fatal under `--strict` and a loud warning otherwise. This i
 Woodpecker rule that **every `*-any` binding has a single builder** (the macOS agent) — the Windows agent
 ships `cpp` cores only, so the two hosts never collide in `build/dist/`.
 
+
+### Lightweight switches (keep the single entry cheap enough to run daily)
+
+The entry point stays single — heavy steps are switched off by flags, never bypassed
+by hand-running the toolchain:
+
+| Switch | Effect | Controls |
+|--------|--------|----------|
+| `--dry-run` | print every command, execute nothing (zero side effects: no install/write/delete/network) | `run()` / `rmtree()` / `copy2()` / `ensure_layout()` / packaging staging |
+
+The per-language steps here have no separately addressable install/SDK/package phase
+in this script, so only the universally applicable switch is generated (skill plan B5:
+switches per B3 resolution; per-language switches can be added as those phases land).
+
 ### `--strict` two-tier semantics (ScriptContract §3.4)
 
 | Mode | When toolchain missing | Usage |

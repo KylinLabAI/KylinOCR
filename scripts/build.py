@@ -174,6 +174,10 @@ BINDING_SOURCE_EXTS = frozenset((
 # Leave empty when the languages are independent -- then LANGS declaration order is used.
 BUILD_ORDER = ["cpp"]
 
+# Runtime switches -- set from args in main(). Kept module-level so the thin
+# wrappers below stay signature-stable (ScriptContract §0: zero business logic).
+DRY_RUN = False      # --dry-run: print every command, execute nothing
+
 # OutputFolder §3.1: full set of platform slugs. `windows-arm64` is a valid
 # capability slug even though org policy does not select it for release; `android-x64`
 # is not registered anywhere in the Engine contract and must never be accepted.
@@ -421,8 +425,18 @@ def host_native():
 
 def rmtree(path):
     if path.exists():
+        if DRY_RUN:
+            log("  [dry-run] would remove " + str(path))
+            return
         shutil.rmtree(str(path))
         log("  removed " + str(path))
+
+
+def copy2(src, dst):
+    if DRY_RUN:
+        log("  [dry-run] would copy -> " + str(dst))
+        return
+    shutil.copy2(str(src), str(dst))
 
 
 def run(cmd, cwd=None, check=True, env=None, display=None):
@@ -454,13 +468,16 @@ def run(cmd, cwd=None, check=True, env=None, display=None):
             fail(msg)
         log("  skip: " + msg)
         return 1
-    argv[0] = exe
+    if exe:
+        argv[0] = exe
     child_env = None
     if env:
         child_env = dict(os.environ)
         child_env.update({str(k): str(v) for k, v in env.items()})
     shown = display if display is not None else argv
     log("  $ " + " ".join(shown))
+    if DRY_RUN:
+        return 0
     result = subprocess.run(argv, cwd=str(cwd) if cwd else None,
                             env=child_env, check=False)
     if check and result.returncode != 0:
@@ -867,6 +884,9 @@ def ensure_layout(platform_slug, config):
     plus build/host/<config>/{obj,bin} — the build-machine tools that exist only while
     cross-compiling. Both live under the SINGLE artifact root `build/`."""
     root = build_dir(platform_slug, config)
+    if DRY_RUN:
+        log("  [dry-run] would create layout under " + str(root))
+        return root
     for sub in ("gen", "obj", "lib", "bin", "stage", "test", "pkg"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     # `build/host/` is for tools that exist only while CROSS-compiling, so it is created
@@ -1307,14 +1327,6 @@ def _missing_core_dep(what, how, strict):
         "(best-effort tier; --strict makes this fatal)")
 
 
-def cmd_dev(args):
-    """ScriptContract section 2.6: local dev / hot-reload loop (optional). Placeholder.
-    Interactive / long-running; not a delivery producer. Implement the repo's dev
-    loop (flutter run / npm run dev / cargo run) here; until then it fails loudly."""
-    fail("dev subcommand is a placeholder - implement the local dev / hot-reload "
-         "loop (ScriptContract section 2.6) before using `build.py dev`.")
-
-
 def run_step(lang, phase, root, platform_slug, config, version, strict):
     """KylinOCR toolchain glue (ScriptContract §0: thin wrapper, zero business logic).
 
@@ -1327,14 +1339,6 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
              when the directory actually holds the native libs.
     `version` is the SAME v-prefixed version `package` / `publish` use (Engine §4.3).
     """
-    if phase == "dev":
-        # ScriptContract section 2.6 (optional dev subcommand) - placeholder.
-        # Each repo fills in its local dev / hot-reload loop (e.g. `flutter run` /
-        # `npm run dev` / `cargo run`) before `build.py dev` becomes usable; until
-        # then it fails loudly so CI / humans cannot silently skip it.
-        fail("dev subcommand is a placeholder - implement the local dev / hot-reload "
-             "loop (ScriptContract section 2.6) before using `build.py dev`.")
-
     if lang == "cpp":
         if phase == "test":
             log("  cpp: no unit-test suite — smoke = successful build")
@@ -1721,7 +1725,10 @@ def cmd_package(args):
     platform_slug = resolve_platform(args.platform, args.allow_cross)
     version = resolve_version(args.version, args.strict)
     root = ensure_layout(platform_slug, args.config)
-    DIST_ROOT.mkdir(parents=True, exist_ok=True)
+    if DRY_RUN:
+        log("  [dry-run] would ensure " + str(DIST_ROOT))
+    else:
+        DIST_ROOT.mkdir(parents=True, exist_ok=True)
     log("package %s %s %s" % (PRODUCT, version, platform_slug))
     collected = []
     # PACKAGE_SOURCES (above) decides WHICH subdirectories are delivery-ready.
@@ -2310,6 +2317,10 @@ def add_common(parser):
                         help="missing toolchain = failure (required for CI; local best-effort)")
     parser.add_argument("--allow-cross", action="store_true",
                         help="open non-host-native targets within the matrix (ScriptContract §3.2)")
+    # Lightweight-task switches: the entry point stays single, but heavy steps can be
+    # switched off so `build.py` is cheap enough to run every day (ScriptContract §0).
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print every command, execute nothing (zero side effects)")
     # --config is an option OF THE SUBCOMMAND, never a sixth top-level flag: the contract
     # is exactly five parameters, and a genuine extra belongs to the subcommand it serves.
     # Declaring it on the parent parser instead made BOTH natural spellings fail —
@@ -2352,18 +2363,18 @@ def main():
                                 "version whose note cannot be resolved warns LOUDLY and still "
                                 "publishes. A missing or empty file is a hard failure.")
 
-    p_dev = subparsers.add_parser("dev", help="local dev / hot-reload loop (optional; ScriptContract section 2.6)")
-    add_common(p_dev)
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
         return 1
+    global DRY_RUN
+    DRY_RUN = getattr(args, "dry_run", False)
     handlers = {
         "build": cmd_build,
         "test": cmd_test,
         "clean": cmd_clean,
         "package": cmd_package,
-        "publish": cmd_publish, "dev": cmd_dev,
+        "publish": cmd_publish,
     }
     return handlers[args.command](args)
 
