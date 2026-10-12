@@ -160,8 +160,9 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > i.e. `lib/macos/x86_64`, not `lib/<os>-<arch>`; `wrappers/python/kylin_ocr/__init__.py` reads
 > `KYLIN_OCR_LIB_DIR`): the bindings ship the wrapper **source** + the ONNX models and the native core
 > travels as its own per-platform asset (`<product>-<version>-<os>-<arch>.tar.gz`), which consumers
-> place under `lib/<os>/<arch>/` — the documented `scripts/fetch_kylin_ocr.py` flow implements exactly
-> that for the **Dart** loader — or, for **Python**, unpack the core asset and point
+> place under `lib/<os>/<arch>/` — the canonical consumer flow is `kyart install` (consume-kylin-sdk),
+> which materializes both the Dart wrapper and its native core from KylinArtifacts; for the **Dart** loader
+> that resolves to exactly this `lib/<os>/<arch>/` layout — or, for **Python**, unpack the core asset and point
 > `KYLIN_OCR_LIB_DIR` at it. Embedding the cores here would require changing the bindings' runtime
 > lookup layout — an
 > application-semantics change, not a build/orchestration one — so it is **not** done silently. This is
@@ -210,8 +211,8 @@ short-circuits on "build/dist already populated" and never re-runs the gate. It 
 | arch-only dirs (no OS word) | `lib/x64/`, `native/arm64-v8a/` |
 
 The arch word is matched on its **head**, so `x64`, `x86_64`, `x86`, `arm64`, `arm64-v8a` and
-`armeabi-v7a` all qualify — including the on-disk words this repo's loader and `fetch_kylin_ocr.py`
-actually use (`macos`, `x86_64`), which differ from the store slugs (`darwin`, `x64`). Matching is
+`armeabi-v7a` all qualify — including the on-disk words this repo's loader
+actually uses (`macos`, `x86_64`), which differ from the store slugs (`darwin`, `x64`). Matching is
 case-insensitive. The **extension** is always required, so a header or a README under the same
 directory does not trip it — one behaviour across every spelling.
 
@@ -382,9 +383,9 @@ bare scaffold). The KylinOCR-specific behaviour:
   the host has it, else CMake's platform default — forcing Ninja made the core unbuildable on a host
   without it, which `--strict` turns into a hard failure). Requires two external deps that are **not** in
   this repo — **ONNX Runtime** (via `ONNXRUNTIME_INCLUDE_DIR` / `ONNXRUNTIME_LIBDIR`) and the
-  **KylinMask SDK** (via `KYLINMASK_DIR`, the consume-kylin-sdk contract name, or its repo/CMake alias
-  `KYLINMASK_ROOT`, else the vendored `vendor/kylinmask` link materialized by
-  `scripts/pull-kylinmask.py`). When either is absent the step **skips locally and fails under
+  **KylinMask SDK** (via `KYLINMASK_DIR`, the consume-kylin-sdk contract name, else the vendored
+  `vendor/kylinmask` link materialized by `scripts/pull-kylinmask.py`). When it is absent the step
+  **skips locally and fails under
   `--strict`** (`_missing_core_dep()`): the core is a declared deliverable, so CI must not go green
   without it while a developer keeps the convenience skip. On a provisioned machine it produces
   `kylinocr-<version>-<platform>.tar.gz` (lib + include)
@@ -450,8 +451,7 @@ python3 scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock
 `kyart install` resolves the CLI itself (`--kylinartifacts-dir` > `KYLINARTIFACTS_DIR` >
 `$KYLIN_OPC_DIR/KylinArtifacts` > a one-off clone into `build/.cache/kylinartifacts`), sha256-verifies
 the package and links it at the gitignored `vendor/kylinmask/`; `build.py` then finds it through
-**`KYLINMASK_DIR`** (the consume-kylin-sdk contract name) or **`KYLINMASK_ROOT`** (this repo's CMake
-spelling / `core/local/README.md`) — either wins over the vendor link. Do **not** clone the
+**`KYLINMASK_DIR`** (the consume-kylin-sdk contract name) — this wins over the vendor link. Do **not** clone the
 KylinArtifacts git repo or hand-copy a binary.
 
 **The store is private, so the pull needs credentials — and that is a CI contract, not an
@@ -479,7 +479,7 @@ thin `-any` language wrappers. That is the WHOLE story on the Woodpecker fleet. 
 channel is `github-release` only (`kylin_app/apps/KylinOCR/config.yaml` — `channels: [github-release]`,
 **no** `gitee-release`: SDK rule B.3b forbids binary mirroring), which routes to the external release
 repo **`KylinLabAI/KylinOCR-SDK`** — created on demand by `.github/workflows/release.yml` on the GitHub
-mirror, and fetched by consumers through `scripts/fetch_kylin_ocr.py` (`DEFAULT_REPO`). The repo does not
+mirror, and consumed via `kyart install` (consume-kylin-sdk) from KylinArtifacts; the GitHub Release mirror is a fallback asset source. The repo does not
 exist until that workflow's first release creates it, so a `404` on it is expected, not a fault.
 
 > **Recorded inconsistency (pre-existing, not introduced here).** `config.yaml` declares no

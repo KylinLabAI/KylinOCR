@@ -906,14 +906,12 @@ def _resolve_kylinmask_opt():
     """Non-failing KylinMask resolver. Returns the SDK root Path or None.
 
     Order: the consume-kylin-sdk CONTRACT name `KYLINMASK_DIR` (the binary package
-    root) → `KYLINMASK_ROOT`, the repo/CMake spelling of the same thing (the repo's
-    own CMakeLists variable, and what `core/local/README.md` documents) → the
-    vendored link `vendor/kylinmask` populated by `scripts/pull-kylinmask.py`
-    (`kyart install`). The resolved root is handed to CMake as `-DKYLINMASK_ROOT=`.
+    root) → the vendored link `vendor/kylinmask` populated by `scripts/pull-kylinmask.py`
+    (`kyart install`). The resolved root is handed to CMake as `-DKYLINMASK_DIR=`.
     Does NOT auto-pull (network-dependent, belongs to an explicit caller) — the cpp
     step turns None into `skip [lang]` locally and a hard failure under `--strict`.
     """
-    for var in ("KYLINMASK_DIR", "KYLINMASK_ROOT"):
+    for var in ("KYLINMASK_DIR",):
         env = os.environ.get(var, "").strip()
         if env and Path(env).is_dir():
             root = Path(env)
@@ -1077,7 +1075,7 @@ def cpp_mobile_toolchain(platform_slug):
     # scope: the cross toolchains restrict find_library/find_path to their sysroot
     # (CMAKE_FIND_ROOT_PATH_MODE_*=ONLY), so the externally-provided ONNX Runtime /
     # KylinMask packages (outside the sysroot) would never resolve. BOTH lets the
-    # HINTS we pass (ONNXRUNTIME_LIBDIR / KYLINMASK_ROOT) be searched too. This is
+    # HINTS we pass (ONNXRUNTIME_LIBDIR / KYLINMASK_DIR) be searched too. This is
     # a mobile-wide requirement, not a single-branch pin (B7).
     find_mode = [
         "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH",
@@ -1128,11 +1126,11 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     """Stage a mobile KylinMask slice into an isolated root so the core CMake's
     `lib/*` glob can only resolve the requested ABI (never a sibling slug).
 
-    The shared CMakeLists globs `${KYLINMASK_ROOT}/lib/*`; pointing it at the
+    The shared CMakeLists globs `${KYLINMASK_DIR}/lib/*`; pointing it at the
     vendor tree would let find_library pick whichever slug dir lists first
     (e.g. android-arm64 while building ios-arm64). We copy ONLY
     `lib/<platform_slug>/` + `include/` into a fresh staging root and return its
-    path (the caller exports KYLINMASK_ROOT to it before configuring). Returns
+    path (the caller exports KYLINMASK_DIR to it before configuring). Returns
     `km_root` unchanged for host-native (non-mobile) targets.
     """
     if DRY_RUN:
@@ -1394,7 +1392,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             _missing_core_dep(
                 "KylinMask SDK",
                 "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
-                "KYLINMASK_DIR / KYLINMASK_ROOT at a package root holding "
+                "KYLINMASK_DIR at a package root holding "
                 "include/kylinmask.hpp + lib/", strict)
             return
         # Scope the KylinMask slice to the requested ABI so the core CMake's
@@ -1444,7 +1442,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             "-DCMAKE_INSTALL_PREFIX=" + str(stage_dir),
             "-DONNXRUNTIME_LIBDIR=" + onnx_libdir,
             "-DONNXRUNTIME_INCLUDE_DIR=" + onnx_incdir,
-            "-DKYLINMASK_ROOT=" + str(km),
+            "-DKYLINMASK_DIR=" + str(km),
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         ]
         if arch:
@@ -1985,7 +1983,7 @@ def _assert_thin(staged, strict):
         if s != "any" and "-" in s and s.rsplit("-", 1)[1] in ("x64", "arm64")
     )
     # The SEGMENTED forms need the directory words as they appear ON DISK, which are not
-    # always the store slugs: this repo's loader and fetch_kylin_ocr.py place a core under
+    # always the store slugs: this repo's loader places a core under
     # `lib/macos/x86_64/`, while the store slug is `darwin-x64`. Deriving the vocabulary only
     # from PLATFORM_SLUGS would miss exactly that shape — the legacy fat-wrapper layout this
     # gate exists to catch — so both spellings are recognised.

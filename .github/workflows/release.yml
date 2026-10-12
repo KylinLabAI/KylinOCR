@@ -186,11 +186,9 @@ jobs:
               --out "vendor-kylinmask-$PLAT"
             python3 -c "import glob, tarfile; fs = glob.glob('vendor-kylinmask-$PLAT/kylinmask-*-$PLAT.tar.gz'); tarfile.open(fs[0]).extractall('vendor-kylinmask-$PLAT/pkg')"
             echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor-kylinmask-$PLAT/pkg"  >> "$GITHUB_ENV"
-            echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor-kylinmask-$PLAT/pkg" >> "$GITHUB_ENV"
           else
             python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
             echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
-            echo "KYLINMASK_ROOT=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
           fi
       # NO `continue-on-error` ON PURPOSE: `--strict` exists so CI can never be
       # "green but missing pieces", and `build.py` makes a missing core dependency FATAL

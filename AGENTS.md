@@ -205,9 +205,9 @@ do NOT reintroduce local redaction key copies.
 - **Materialize** — `python3 scripts/pull-kylinmask.py` (dev) or the same script
   with `--frozen` (single-platform CI) → `kyart install` → the gitignored
   `vendor/kylinmask/`, sha256-verified by kyart.
-- **Load / build** — `KYLINMASK_DIR` (the consume-kylin-sdk contract name) or
-  `KYLINMASK_ROOT` (this repo's CMake spelling); `scripts/build.py` honours both.
-  This is core-only consumption: no language wrapper slot is declared.
+- **Load / build** — `KYLINMASK_DIR` (the consume-kylin-sdk contract name; `scripts/build.py`
+  reads it and forwards `-DKYLINMASK_DIR=` to CMake). This is core-only consumption:
+  no language wrapper slot is declared.
 
 Rules:
 

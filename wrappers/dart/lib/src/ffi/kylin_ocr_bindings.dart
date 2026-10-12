@@ -246,7 +246,7 @@ class KylinOcrBindings {
   /// `macos/x86_64`: the slot is materialized under the store name.
   ///
   /// Falls back to the legacy in-package staging (`<pkg>/lib/<os>/<arch>`, the
-  /// shape `scripts/fetch_kylin_ocr.py` produced) so a fat package still works,
+  /// shape the legacy Option-B vendored layout produced) so a fat package still works,
   /// and returns null when the package root cannot be resolved (the platform
   /// loader search path is then used).
   static Future<String?> resolveLibDir() async {
@@ -262,7 +262,7 @@ class KylinOcrBindings {
       final osKey = switch (Abi.current()) {
         Abi.macosX64 || Abi.macosArm64 || Abi.iosArm64 || Abi.iosX64 => 'macos',
         // Both desktop Linux and Android ship .so and are staged under `linux`
-        // by scripts/fetch_kylin_ocr.py (Python reports "Linux" on Android), so
+        // by the legacy Option-B staging step (Python reports "Linux" on Android), so
         // they share the same subdirectory to keep the staged path aligned.
         Abi.linuxX64 ||
         Abi.linuxArm64 ||

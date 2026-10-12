@@ -13,6 +13,9 @@ import Foundation
 #if canImport(OSLog)
 import OSLog
 #endif
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 public enum KylinLogLevel: String {
     case trace = "TRACE"
@@ -38,8 +41,13 @@ public final class KylinLogger {
 
     private init(service: String = "kylin-ocr-engine") {
         self.service = service
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let logsDir = home.appendingPathComponent(".kylin/logs")
+        #if canImport(UIKit)
+        let baseDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        #else
+        let baseDir = FileManager.default.homeDirectoryForCurrentUser
+        #endif
+        let logsDir = baseDir.appendingPathComponent(".kylin/logs")
         try? FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
         let date = KylinLogger.today()
         self.fileURL = logsDir.appendingPathComponent("\(service)-\(date).log")

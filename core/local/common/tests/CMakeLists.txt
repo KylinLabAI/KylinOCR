@@ -3,11 +3,11 @@
 # Runtime, so it can build and run in CI without model/inference deps.
 #
 # Usage:
-#   cmake -S core/local/common/tests -B build/redact-test -DKYLINMASK_ROOT=/path/to/kylinmask-sdk
+#   cmake -S core/local/common/tests -B build/redact-test -DKYLINMASK_DIR=/path/to/kylinmask-sdk
 #   cmake --build build/redact-test --config Release
 #   ctest --test-dir build/redact-test
 #
-# KYLINMASK_ROOT layout: include/kylinmask.h + include/kylinmask.hpp and
+# KYLINMASK_DIR layout: include/kylinmask.h + include/kylinmask.hpp and
 # lib/ with the kylinmask import/shared library. On Windows the test also
 # needs kylinmask.dll on PATH (or beside the test binary) at runtime.
 cmake_minimum_required(VERSION 3.22)  # ENVIRONMENT_MODIFICATION in set_tests_properties
@@ -17,12 +17,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_library(KYLINMASK_LIB kylinmask
-    HINTS ${KYLINMASK_ROOT}/lib ENV KYLINMASK_LIBDIR)
+    HINTS ${KYLINMASK_DIR}/lib ENV KYLINMASK_LIBDIR)
 find_path(KYLINMASK_INCLUDE kylinmask.hpp
-    HINTS ${KYLINMASK_ROOT}/include ENV KYLINMASK_INCLUDE_DIR)
+    HINTS ${KYLINMASK_DIR}/include ENV KYLINMASK_INCLUDE_DIR)
 if(NOT KYLINMASK_LIB OR NOT KYLINMASK_INCLUDE)
     message(FATAL_ERROR
-        "KylinMask not found; set KYLINMASK_ROOT (include/ + lib/).")
+        "KylinMask not found; set KYLINMASK_DIR (include/ + lib/).")
 endif()
 message(STATUS "KylinMask lib: ${KYLINMASK_LIB}")
 message(STATUS "KylinMask include: ${KYLINMASK_INCLUDE}")

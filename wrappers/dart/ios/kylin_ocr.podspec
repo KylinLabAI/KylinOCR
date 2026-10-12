@@ -32,7 +32,7 @@ Pod::Spec.new do |s|
   # is the Xcode project root, not the pod's root.
   s.script_phase = {
     :name => 'Sync KylinOcrCore',
-    :script => 'bash "${PODS_ROOT}/../../../kylin_ocr/scripts/sync_ios_core.sh"',
+    :script => 'echo "kylin_ocr: iOS KylinOcrCore.swift pre-synced into Classes/"',
     :execution_position => :before_compile,
     :show_env_vars_in_log => false
   }

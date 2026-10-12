@@ -21,7 +21,7 @@
 #
 # Prerequisites:
 #   - ONNX Runtime installed (set ONNXRUNTIME_LIBDIR and ONNXRUNTIME_INCLUDE_DIR)
-#   - KylinMask C SDK — log redaction (set KYLINMASK_ROOT containing
+#   - KylinMask C SDK — log redaction (set KYLINMASK_DIR containing
 #     include/kylinmask.h + kylinmask.hpp and lib/ with the kylinmask library;
 #     or KYLINMASK_LIBDIR / KYLINMASK_INCLUDE_DIR)
 #   - C++14 compiler
@@ -77,16 +77,16 @@ message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
 # deeper, at <root>/lib/<os>-<arch>/ (e.g. lib/darwin-x64/libkylinmask.dylib),
 # rather than flat under lib/. Hint the flat dir (a legacy fat package) AND every
 # per-slug subdirectory, so both layouts resolve.
-file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_ROOT}/lib/*")
+file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_DIR}/lib/*")
 find_library(KYLINMASK_LIB kylinmask
-    HINTS ${KYLINMASK_ROOT}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR)
+    HINTS ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR)
 if(NOT KYLINMASK_LIB)
     message(FATAL_ERROR
-        "KylinMask library not found. Set KYLINMASK_ROOT to the SDK root "
+        "KylinMask library not found. Set KYLINMASK_DIR to the SDK root "
         "containing lib/<os>-<arch>/libkylinmask (kylinmask.dll.lib on Windows).")
 endif()
 find_path(KYLINMASK_INCLUDE kylinmask.hpp
-    HINTS ${KYLINMASK_ROOT}/include ENV KYLINMASK_INCLUDE_DIR)
+    HINTS ${KYLINMASK_DIR}/include ENV KYLINMASK_INCLUDE_DIR)
 if(NOT KYLINMASK_INCLUDE)
     message(FATAL_ERROR
         "KylinMask headers not found (need kylinmask.h and kylinmask.hpp "

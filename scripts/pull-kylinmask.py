@@ -15,8 +15,7 @@ Run from anywhere (the repo root is derived from THIS file, then used as the CWD
 
 After a successful run the package is linked at `vendor/kylinmask/` and the build
 reads it through the `KYLINMASK_DIR` env contract (the consume-kylin-sdk name for the
-binary package root; `scripts/build.py` also accepts the repo/CMake spelling
-`KYLINMASK_ROOT` — see `core/local/README.md`). Absent package ⇒ the native core
+binary package root). Absent package ⇒ the native core
 cannot be built: `scripts/build.py` logs a skip locally and FAILS under `--strict`,
 because the core is a declared deliverable.
 
@@ -194,13 +193,9 @@ def main():
 
     link = Path(LINK_DIR)
     # The consume-kylin-sdk env contract for KylinMask is KYLINMASK_DIR (the binary
-    # package root); this repo's C++ build also accepts KYLINMASK_ROOT (its CMake
-    # variable, see core/local/README.md) and scripts/build.py honours both. Print
-    # both so either loader finds the package.
-    log("binary ready at %s — build against it via: export KYLINMASK_DIR=%s "
-        "(KYLINMASK_ROOT is the accepted alias)" % (link, link))
+    # package root); scripts/build.py reads it and forwards -DKYLINMASK_DIR= to CMake.
+    log("binary ready at %s — build against it via: export KYLINMASK_DIR=%s" % (link, link))
     print("export KYLINMASK_DIR=%s" % link.resolve())
-    print("export KYLINMASK_ROOT=%s" % link.resolve())
     return 0
 
 
