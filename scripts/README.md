@@ -14,7 +14,6 @@ Recommended path: `scripts/build.py`.
 | `python3 scripts/build.py clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
 | `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
-| `python3 scripts/build.py dev` | **optional** local dev / hot-reload loop (ScriptContract §2.6) — not a delivery producer | No |
 
 > There is **no `dev` subcommand** in this repo (multi-language engine/SDK library —
 > no runnable app, so no dev loop is detectable; ScriptContract §2.6 keeps dev optional).
