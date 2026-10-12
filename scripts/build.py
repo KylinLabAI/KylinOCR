@@ -1135,6 +1135,9 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     path (the caller exports KYLINMASK_ROOT to it before configuring). Returns
     `km_root` unchanged for host-native (non-mobile) targets.
     """
+    if DRY_RUN:
+        log("  [dry-run] would scope the vendored KylinMask native slice")
+        return None
     if platform_slug not in MOBILE_SLUGS:
         return km_root
     slice_src = km_root / "lib" / platform_slug
@@ -1172,6 +1175,9 @@ def assemble_dart_package(root, version):
     wrapper's own loader resolves (see scripts/README.md, "Recorded decision").
     Then validates with `flutter pub get` + `dart pub publish --dry-run`.
     """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the assemble_dart_package bundle")
+        return None
     pkg_src = REPO_ROOT / "wrappers" / "dart"
     stage = Path(tempfile.mkdtemp(prefix="kylinocr-pkg-"))
     try:
@@ -1240,6 +1246,9 @@ def assemble_python_package(root, version):
     Then validates the STAGED copy with `py_compile` + a module import (local,
     no network; the import performs no dlopen, so no native lib is required).
     """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the assemble_python_package bundle")
+        return None
     pkg_src = REPO_ROOT / "wrappers" / "python"
     stage = Path(tempfile.mkdtemp(prefix="kylinocr-py-"))
     try:
@@ -1766,7 +1775,7 @@ def cmd_package(args):
     # the gate advisory on the only path that ships.
     _assert_thin(staged, args.strict)
     for name, item in staged.items():
-        shutil.copy2(str(item), str(DIST_ROOT / name))
+        copy2(item, DIST_ROOT / name)
         log("  -> " + name)
     if not collected:
         # ScriptContract §3.4: `--strict` exists so CI can never be "green but
@@ -2082,6 +2091,9 @@ def provision_kyart():
     if not shutil.which("git"):
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if DRY_RUN:
+        log("  [dry-run] would clone the KylinArtifacts tooling")
+        return None
     log("  provisioning KylinArtifacts tooling @%s -> %s" % (KYLINARTIFACTS_VERSION, dest))
     result = subprocess.run(
         ["git", "clone", "--depth", "1", "--branch", KYLINARTIFACTS_VERSION,

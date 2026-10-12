@@ -16,10 +16,8 @@ Recommended path: `scripts/build.py`.
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
 | `python3 scripts/build.py dev` | **optional** local dev / hot-reload loop (ScriptContract §2.6) — not a delivery producer | No |
 
-> `dev` is registered but is an unfilled **placeholder**: it fails loudly rather than silently doing
-> nothing, so neither CI nor a human can mistake it for a working loop. Route the dev loop through it
-> rather than a bare `flutter run` / `npm run dev` / `cargo run` — every subcommand accepts `--config`,
-> so all toolchain output still lands under the single `build/` root.
+> There is **no `dev` subcommand** in this repo (multi-language engine/SDK library —
+> no runnable app, so no dev loop is detectable; ScriptContract §2.6 keeps dev optional).
 
 ## Parameters (ScriptContract §3)
 
