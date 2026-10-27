@@ -18,17 +18,15 @@
 name: KylinOCR Release
 
 on:
-  push:
-    # ONE filter; the exclusion is a NEGATIVE PATTERN inside the single `tags`
-    # filter (Pipeline §3). `tags` + `tags-ignore` together is an INVALID workflow
-    # and never runs. `v*' + `!v*-rc*' = "official only" (pre-releases go to ci.yml).
-    tags:
-      - 'v*'
-      - '!v*-rc*'
-  # A dispatch off a branch is a deliberate no-op (every job asserts the ref is not
-  # `-rc`, and a branch name never is); it exists to re-run the workflow against a
-  # `vX.Y.Z` tag ref from the UI.
+  # Manual trigger ONLY — tag auto-trigger is disabled (app-ci-workflow-creator).
+  # The tag is checked out via `ref:` in the build jobs; create it first:
+  #   git tag -a vX.Y.Z -m 'release notes' && git push origin vX.Y.Z
   workflow_dispatch:
+    inputs:
+      RELEASE_TAG:
+        description: 'Official release tag to build & publish, e.g. v1.2.0 (v*-rc* is rejected here)'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -36,6 +34,7 @@ permissions:
   actions: write
 
 env:
+  RELEASE_TAG: ${{ github.event.inputs.RELEASE_TAG }}
   # Pin the KylinArtifacts tooling checkout used by `publish --kylinartifacts-dir`.
   # Both the ref and the remote are repo VARIABLES (Rule 18) — never hard-coded into
   # the clone URL, so the fleet can point at the Gitee primary or the GitHub mirror
@@ -46,16 +45,18 @@ env:
 jobs:
   build-test-package:
     name: Build + package (dart-any + python-any)
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
       - name: Build + package (scripts/build.py)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           python3 scripts/build.py build --config release \
             --lang dart,python --platform any --version "$VERSION" --strict
@@ -69,7 +70,7 @@ jobs:
 
   build-native:
     name: Build native core (${{ matrix.platform }})
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -91,6 +92,8 @@ jobs:
             runner: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
       - name: Provision ONNX Runtime
         shell: bash
         run: |
@@ -196,7 +199,7 @@ jobs:
       # produce its native core goes red instead of uploading nothing behind a green run.
       - name: Build native core (scripts/build.py)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
         # trailing `\`, so the command would stop after `build`.
         shell: bash
@@ -214,7 +217,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     needs: build-test-package
     runs-on: ${{ matrix.os }}
     strategy:
@@ -226,6 +229,8 @@ jobs:
           - os: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -234,11 +239,11 @@ jobs:
         shell: bash
         run: |
           python3 scripts/build.py test --config release \
-            --lang dart,python --platform any --version "${{ github.ref_name }}" --strict
+            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict
 
   publish-release:
     name: Publish to KylinArtifacts (official)
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     needs: [build-test-package, build-native, test]
     runs-on: ubuntu-latest
     env:
@@ -248,6 +253,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
           # read_release_notes() resolves the annotated tag message that becomes the
           # KylinArtifacts release body (`git cat-file -t` / `git tag --list`). A shallow
           # clone carries no tag object, so publish would always take the "no release note"
@@ -272,7 +278,7 @@ jobs:
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
       - name: Publish (scripts/build.py publish)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           # No --platform / --release-type (Engine §4.4 / PackageConfig §8): the
           # script derives each asset's platform from its own filename and the
@@ -286,7 +292,7 @@ jobs:
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
       - name: Cut the SDK release (external <AppName>-SDK repo)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
           # B.4b: binary assets never land on the SOURCE repo — the external SDK
           # repo is the licensed-consumer channel.
           GITHUB_APP_REPO: ${{ vars.GITHUB_APP_REPO || 'KylinLabAI/KylinOCR-SDK' }}
@@ -330,7 +336,7 @@ jobs:
   # so this mirrors the finished GitHub release. Idempotent: skips if the Gitee
   # release already exists (e.g. produced by the Woodpecker fleet for the same tag).
   mirror-gitee:
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     needs: [publish-release]
     runs-on: ubuntu-latest
     env:
@@ -341,13 +347,13 @@ jobs:
     steps:
       - name: Assert official release (no -rcN)
         run: |
-          case "${{ github.ref_name }}" in
+          case "${{ github.event.inputs.RELEASE_TAG }}" in
             *-rc[0-9]*) echo "::error::pre-releases go only to KylinArtifacts; mirroring forbidden (Engine §5)"; exit 1 ;;
           esac
       - name: Check if Gitee release already exists
         id: mirror-check
         run: |
-          VERSION="${{ github.ref_name }}"
+          VERSION="${{ github.event.inputs.RELEASE_TAG }}"
           EXISTS="false"
           # The token travels in curl's STDIN config, never in argv or an on-disk file
           # (secret rule: pipe it, do not put it on a command line).
@@ -365,8 +371,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
         run: |
           mkdir -p /tmp/gitee-mirror
-          gh release download "${{ github.ref_name }}" --repo "${GITHUB_APP_REPO}" --dir /tmp/gitee-mirror
-          gh release view "${{ github.ref_name }}" --repo "${GITHUB_APP_REPO}" --json body -q '.body' > /tmp/gitee-mirror/release-notes.md
+          gh release download "${{ github.event.inputs.RELEASE_TAG }}" --repo "${GITHUB_APP_REPO}" --dir /tmp/gitee-mirror
+          gh release view "${{ github.event.inputs.RELEASE_TAG }}" --repo "${GITHUB_APP_REPO}" --json body -q '.body' > /tmp/gitee-mirror/release-notes.md
       - name: Ensure Gitee release repo exists
         if: steps.mirror-check.outputs.skip != 'true'
         run: |
@@ -383,7 +389,7 @@ jobs:
         id: gitee_release
         if: steps.mirror-check.outputs.skip != 'true'
         run: |
-          VERSION="${{ github.ref_name }}"
+          VERSION="${{ github.event.inputs.RELEASE_TAG }}"
           # Built in a shell variable and piped to curl: the release body carries the
           # token, so it must never be written to a (world-readable, never-deleted) file.
           BODY=$(jq -n --arg tag_name "$VERSION" --arg name "$VERSION" \
@@ -423,16 +429,16 @@ jobs:
       - name: Print Gitee release URL
         if: steps.mirror-check.outputs.skip != 'true'
         run: |
-          echo "  ✓ Gitee release: https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/tag/${{ github.ref_name }}"
+          echo "  ✓ Gitee release: https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/tag/${{ github.event.inputs.RELEASE_TAG }}"
 
   notify:
     name: Notify
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     needs: [build-test-package, build-native, test, publish-release, mirror-gitee]
     runs-on: ubuntu-latest
     steps:
       - name: Feishu/email notice
         run: |
-          echo "Released KylinOCR ${{ github.ref_name }} to KylinArtifacts (product kylinocr)."
-          echo "QA pulls: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"
+          echo "Released KylinOCR ${{ github.event.inputs.RELEASE_TAG }} to KylinArtifacts (product kylinocr)."
+          echo "QA pulls: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
           echo "         (or --platform python-any for the Python binding)"

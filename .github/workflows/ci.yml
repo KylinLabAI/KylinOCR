@@ -14,14 +14,15 @@
 name: KylinOCR Internal Test CI
 
 on:
-  push:
-    tags:
-      - 'v*-rc*'
-  # `workflow_dispatch` is a DELIBERATE no-op off a tag: every job is guarded by the
-  # `-rc` assertion below, and a manual dispatch off a branch reports a branch name
-  # (never `...-rc...`), so no job runs. It exists so the workflow can be re-run from
-  # the UI against a `vX.Y.Z-rcN` tag ref, which is the only dispatch that does work.
+  # Manual trigger ONLY — tag auto-trigger is disabled (app-ci-workflow-creator).
+  # The tag is checked out via `ref:` in the build jobs; create it first:
+  #   git tag -a vX.Y.Z -m 'release notes' && git push origin vX.Y.Z
   workflow_dispatch:
+    inputs:
+      RELEASE_TAG:
+        description: 'Pre-release tag to test & publish, e.g. v0.1.0-rc1 (must match v*-rc*)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -29,6 +30,7 @@ permissions:
   actions: write
 
 env:
+  RELEASE_TAG: ${{ github.event.inputs.RELEASE_TAG }}
   # Pin the KylinArtifacts tooling checkout used by `publish --kylinartifacts-dir`.
   # Both the ref and the remote are repo VARIABLES (Rule 18) — never hard-coded into
   # the clone URL, so the fleet can point at the Gitee primary or the GitHub mirror
@@ -40,10 +42,12 @@ jobs:
   # ── build + package the platform-independent SDK bindings ───────────────────
   build-test-package:
     name: Build + package (dart-any + python-any)
-    if: contains(github.ref_name, '-rc')
+    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
 
       - uses: subosito/flutter-action@v2
         with:
@@ -53,7 +57,7 @@ jobs:
       # tag == manifest version); the YAML only passes the tag verbatim.
       - name: Build + package (scripts/build.py — single source of truth)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           python3 scripts/build.py build --config release \
             --lang dart,python --platform any --version "$VERSION" --strict
@@ -77,7 +81,7 @@ jobs:
   # toolchain.
   build-native:
     name: Build native core (${{ matrix.platform }})
-    if: contains(github.ref_name, '-rc')
+    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -99,6 +103,8 @@ jobs:
             runner: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
 
       # ONNX Runtime is a HARD prerequisite of core/local/CMakeLists.txt.
       - name: Provision ONNX Runtime
@@ -218,7 +224,7 @@ jobs:
       # platform-independent `dart` / `python` packages are not substitutes for it.
       - name: Build native core (scripts/build.py)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
         # trailing `\`, so the command would stop after `build`.
         shell: bash
@@ -239,7 +245,7 @@ jobs:
   # ── quality gate: flutter analyze + flutter test (3-platform) ───────────
   test:
     name: Test (${{ matrix.os }})
-    if: contains(github.ref_name, '-rc')
+    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
     needs: build-test-package
     runs-on: ${{ matrix.os }}
     strategy:
@@ -251,6 +257,8 @@ jobs:
           - os: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
 
       - uses: subosito/flutter-action@v2
         with:
@@ -261,12 +269,12 @@ jobs:
         shell: bash
         run: |
           python3 scripts/build.py test --config release \
-            --lang dart,python --platform any --version "${{ github.ref_name }}" --strict
+            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict
 
   # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
   publish-test-package:
     name: Publish to KylinArtifacts (internal QA)
-    if: contains(github.ref_name, '-rc')
+    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
     needs: [build-test-package, build-native, test]
     runs-on: ubuntu-latest
     env:
@@ -276,6 +284,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
           # read_release_notes() resolves the annotated tag message that becomes the
           # KylinArtifacts release body (`git cat-file -t` / `git tag --list`). A shallow
           # clone carries no tag object, so publish would always take the "no release note"
@@ -303,7 +312,7 @@ jobs:
 
       - name: Publish (scripts/build.py publish)
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           # No --platform / --release-type: `publish` derives each asset's platform
           # from its own filename and attaches the release type from the version
@@ -320,9 +329,9 @@ jobs:
         run: |
           echo "Internal test SDK published to KylinArtifacts:"
           echo "  product  kylinocr"
-          echo "  version  ${{ github.ref_name }}  (non-official)"
+          echo "  version  ${{ github.event.inputs.RELEASE_TAG }}  (non-official)"
           echo "  assets   dart-any + python-any + per-platform native cores"
-          echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.ref_name }} --platform dart-any"
+          echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
           echo "           (or --platform python-any for the Python binding)"
 
       # Rule 1 / Rule 2: once the QA packages are in the store the per-run
