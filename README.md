@@ -16,7 +16,8 @@ integrate the binary/core artifact.
   detection (det, DB) → text recognition (rec, SVTR-LCNet), plus the combined
   `kylin_ocr` det+rec pipeline.
 - **Offline by default** — ONNX Runtime inference with no network dependency;
-  models are ~9 MB total and downloaded separately.
+  models are ~15.4 MB total (measured: 16,113,231 bytes for det+rec+cls;
+  16,139,481 bytes including the dictionary) and distributed separately.
 - **Thin wrappers only** — Dart/Python/Java/Swift wrappers just register a channel
   and delegate to the core; no OCR logic is reimplemented. (The ObjC wrapper was
   removed in favor of Swift; see `wrappers/README.md`.) Of these, Dart and Python
@@ -101,7 +102,7 @@ Pick an integration path from [Which integration path should I use?](#which-inte
 - **Flutter / Dart**: depend on `wrappers/dart` (`package:kylin_ocr`).
 - **Other languages**: use the matching `wrappers/<lang>/` (Python/Java/Swift) thin binding.
 
-Models (~9 MB) are downloaded separately and run fully offline via ONNX Runtime.
+Models (~15.4 MB, measured) are distributed separately and run fully offline via ONNX Runtime.
 
 ## Development
 

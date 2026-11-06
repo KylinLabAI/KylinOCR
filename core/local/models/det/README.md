@@ -6,7 +6,7 @@ Place these files in the app's assets or native library directory:
 
 | File | Source | Size |
 |------|--------|------|
-| `ch_PP-OCRv4_det_infer.onnx` | PaddleOCR model zoo (converted to ONNX) | ~4.5 MB |
+| `ch_PP-OCRv4_det_infer.onnx` | PaddleOCR model zoo (converted to ONNX) | ~4.7 MB (measured 4,729,474 B) |
 
 ## Download & conversion
 
@@ -29,7 +29,13 @@ paddle2onnx \
   --opset_version 11
 ```
 
-For a smaller model (mobile), use `ch_PP-OCRv4_det_slim_infer.tar`.
+The `ch_PP-OCRv4_det_slim_infer.tar` variant is **not registered** by the SDK
+today; this build only loads `ch_PP-OCRv4_det_infer.onnx` unless a new model
+profile is added.
+
+> Provenance note: the ONNX file on disk is a local Paddle2ONNX conversion of
+> the release archive above. Its SHA-256 has not been pinned or verified on any
+> platform yet (see `solution.md` D-3); pin the archive you actually convert.
 
 ## Input / output spec
 

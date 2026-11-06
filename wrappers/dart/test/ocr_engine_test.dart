@@ -40,6 +40,34 @@ void main() {
       expect(config.cloudEndpoint, isNull);
     });
 
+    test('default config is privacy-first: no cloud/local-AI fallback', () {
+      const config = OcrConfig();
+      expect(config.preferred, OcrEngineType.system);
+      expect(config.fallback, isEmpty);
+      expect(config.cloudEndpoint, isNull);
+      expect(config.cloudApiKey, isNull);
+    });
+
+    test('default config never attempts cloud when not opted in', () async {
+      var cloudCalls = 0;
+      final engine = OcrEngine(
+        config: const OcrConfig(), // default: privacy-first
+        providers: {
+          OcrEngineType.system: _FakeProvider(OcrEngineType.system, () {
+            throw Exception('system OCR failed');
+          }),
+          OcrEngineType.cloud: _FakeProvider(OcrEngineType.cloud, () {
+            cloudCalls++;
+            return [];
+          }),
+        },
+      );
+
+      final blocks = await engine.recognize('/x.png');
+      expect(blocks, isEmpty);
+      expect(cloudCalls, 0);
+    });
+
     test('copyWith preserves unmodified fields', () {
       const base = OcrConfig(cloudEndpoint: 'https://ocr.example.com');
       final updated = base.copyWith(preferred: OcrEngineType.cloud);

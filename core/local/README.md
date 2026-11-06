@@ -159,16 +159,20 @@ calls the C API via P/Invoke (`[DllImport("kylin_cls")]`).
 
 ## Model files
 
-Model assets are NOT committed to git (too large). Download from the
+Model binaries **ARE committed to this repository** (git tracks the four files
+below; the whole set measures 16,139,481 B) and are also distributed separately
+from the SDK core. The earlier "NOT committed / too large" note was wrong: each
+file is single-digit MB. To regenerate them, download from the
 [PaddleOCR model zoo](https://github.com/PaddlePaddle/PaddleOCR/blob/main/doc/doc_ch/PP-OCRv4/PP-OCRv4_introduction.md)
-and convert to ONNX format. See:
-- [models/cls/README.md](models/cls/README.md) — cls model (~1.2 MB)
-- [models/det/README.md](models/det/README.md) — det model (~4.5 MB)
-- [models/rec/README.md](models/rec/README.md) — rec model + dictionary (~5.5 MB + 80 KB)
+and convert to ONNX, pinning the release archive you actually convert. See:
+- [models/cls/README.md](models/cls/README.md) — cls model (~0.6 MB; measured 571,423 B)
+- [models/det/README.md](models/det/README.md) — det model (~4.7 MB; measured 4,729,474 B)
+- [models/rec/README.md](models/rec/README.md) — rec model (~10.8 MB; measured 10,812,334 B) + dictionary (~26 KB; measured 26,250 B)
 
-Total quantized size for the minimal free-tier fallback (cls + det + rec) is
-~9 MB, dynamically downloaded instead of being built into the initial
-installation package.
+The det + rec + cls set measures 16,113,231 B (~15.4 MB); including the
+dictionary it is 16,139,481 B. It is distributed separately from the SDK core
+rather than built into the initial installation package. SHA-256 pinning is a
+design intent (solution.md D-3) and has not been verified on any platform yet.
 
 ## Engine parameters
 
@@ -182,7 +186,7 @@ installation package.
 | Normalization mean | [0.5, 0.5, 0.5] |
 | Normalization std | [0.5, 0.5, 0.5] |
 | Output mapping | 0 = 0° (upright), 1 = 180° (upside-down) |
-| Model size | ~1.2 MB |
+| Model size | ~0.6 MB (measured 571,423 B) |
 
 ### det (text detection, DB)
 
@@ -196,7 +200,7 @@ installation package.
 | Threshold | 0.3 (sigmoid output) |
 | Unclip ratio | 1.6 |
 | Min box area | 16 px |
-| Model size | ~4.5 MB |
+| Model size | ~4.7 MB (measured 4,729,474 B) |
 
 ### rec (text recognition, SVTR-LCNet)
 
@@ -209,7 +213,7 @@ installation package.
 | Normalization mean | [0.5, 0.5, 0.5] |
 | Normalization std | [0.5, 0.5, 0.5] |
 | Decoding | CTC greedy (skip blanks + consecutive duplicates) |
-| Model size | ~5.5 MB |
+| Model size | ~10.8 MB (measured 10,812,334 B) |
 
 ## Integration with native cores
 

@@ -36,18 +36,23 @@ wrappers/{dart,java,swift}/  ← language bindings (HTTP client)
         ▼
 core/cloud/                   ← language-agnostic HTTP contract
 ├── api_spec.yaml             ← OpenAPI spec for /recognize endpoint
-├── providers/                ← per-provider adapter implementations
-│   ├── kylin.go           ← self-hosted adapter (reference impl in Go)
-│   ├── azure.go
-│   ├── google.go
-│   └── tencent.go
 └── README.md
+
+Vendor adapters (DeepSeek, GLM-OCR, …) first ship in the language wrapper
+layer (Dart today). A shared `core/cloud/providers/` adapter layer
+(e.g. Go programs) remains an open decision gate and is NOT implemented.
 ```
 
 ## HTTP contract (canonical)
 
-All cloud providers conform to a unified request/response shape so the
-wrapper layer is provider-agnostic:
+Kylin Cloud `/recognize` endpoints use the canonical shape below, so the
+wrapper layer can stay provider-agnostic. Vendor APIs are mapped into it by
+adapter profiles:
+
+> This shape is canonical for **Kylin Cloud (`/recognize`) endpoints only**.
+> Vendor APIs (DeepSeek, GLM-OCR, Azure, Google, Tencent, Baidu) have their own
+> request/response schemas; they are mapped into this shape by adapter profiles
+> (see `docs/engineering/module/cloud.md`), not assumed to conform.
 
 ```http
 POST {endpoint}/recognize
