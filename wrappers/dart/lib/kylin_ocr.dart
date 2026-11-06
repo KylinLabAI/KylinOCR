@@ -52,3 +52,6 @@ export 'src/providers/local_ai_ocr_provider.dart';
 export 'src/providers/cloud_ocr_provider.dart';
 export 'src/kylin_ocr_models.dart';
 export 'src/model_profile.dart';
+export 'src/cloud/vendor_profile.dart';
+export 'src/cloud/deepseek_vision_profile.dart';
+export 'src/cloud/glm_ocr_profile.dart';

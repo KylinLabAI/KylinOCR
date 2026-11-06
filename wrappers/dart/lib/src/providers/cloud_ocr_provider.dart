@@ -3,50 +3,123 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../cloud/vendor_profile.dart';
 import '../ocr_config.dart';
 import '../ocr_provider.dart';
 import '../ocr_text_block.dart';
 
-/// Cloud OCR provider — sends the image to a remote OCR service via HTTP.
+/// Cloud OCR provider — dispatches to a selected [VendorProfile] (case #1).
 ///
-/// **PRIVACY WARNING**: This provider uploads the original image to a cloud
-/// server. Only use when the user explicitly opts in. Medical images should
-/// typically NOT use this provider — use [SystemOcrProvider] or
-/// [LocalAiOcrProvider] instead.
+/// **PRIVACY WARNING**: this provider uploads the original image to a third
+/// party. Callers must opt in explicitly and must only send allow-listed
+/// synthetic fixtures (see [SyntheticFixtureGuard] and [auditSink]).
 ///
-/// HTTP contract (configurable endpoint):
-/// ```
-/// POST {cloudEndpoint}/recognize
-/// Headers: Authorization: Bearer {cloudApiKey}
-/// Body (multipart): image file
-/// Response JSON: { "blocks": [{ "text", "bbox": [x1,y1,x2,y2], "confidence" }] }
-/// ```
+/// `POST {endpoint}/recognize` belongs to a future self-hosted service and is
+/// intentionally not implemented here. Each vendor gets its own REST contract
+/// (DeepSeek `/chat/completions`, GLM-OCR `/api/paas/v4/layout_parsing`).
 class CloudOcrProvider implements OcrProvider {
   final String? endpoint;
   final String? apiKey;
+  final VendorProfile? vendorProfile;
 
-  CloudOcrProvider({this.endpoint, this.apiKey});
+  /// Written before every upload; the harness wires a local audit log.
+  final CloudAuditSink? auditSink;
+
+  /// When a [vendorProfile] is selected this guard is **required**, so nothing
+  /// outside the synthetic allow-list can ever leave the device.
+  final SyntheticFixtureGuard? fixtureGuard;
+
+  /// Page count for PDF inputs. The facade does not parse PDFs, so the caller
+  /// declares it; without it PDF input is refused before any upload.
+  final int? pdfPageCount;
+
+  /// Injectable for tests; the default is a real client.
+  final http.Client? httpClient;
+
+  /// Injectable environment lookup; defaults to the process environment.
+  /// Used to resolve [VendorProfile.credentialEnvVar] at runtime.
+  final String? Function(String name)? envReader;
+
+  CloudOcrProvider({
+    this.endpoint,
+    this.apiKey,
+    this.vendorProfile,
+    this.auditSink,
+    this.fixtureGuard,
+    this.pdfPageCount,
+    this.httpClient,
+    this.envReader,
+  });
 
   @override
   OcrEngineType get type => OcrEngineType.cloud;
 
+  String get _endpointOverride {
+    final value = endpoint?.trim() ?? '';
+    return value.isEmpty ? '' : value.replaceAll(RegExp(r'/+$'), '');
+  }
+
+  String get _baseEndpoint =>
+      _endpointOverride.isNotEmpty
+          ? _endpointOverride
+          : vendorProfile?.endpoint ?? '';
+
+  /// Explicit key first, then the profile's env var at runtime. Never argv.
+  String? get _resolvedApiKey {
+    final provided = apiKey?.trim();
+    if (provided != null && provided.isNotEmpty) return provided;
+    final profile = vendorProfile;
+    if (profile == null) return null;
+    final value = (envReader ?? _processEnvironment)(profile.credentialEnvVar);
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  static String? _processEnvironment(String name) =>
+      Platform.environment[name];
+
   @override
   Future<bool> isAvailable() async {
-    if (endpoint == null || endpoint!.isEmpty) return false;
-    try {
-      final response = await http
-          .get(Uri.parse('$endpoint/health'))
-          .timeout(const Duration(seconds: 3));
-      return response.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
+    return _baseEndpoint.isNotEmpty &&
+        vendorProfile != null &&
+        _resolvedApiKey != null &&
+        fixtureGuard != null &&
+        auditSink != null;
   }
 
   @override
   Future<List<OcrTextBlock>> recognize(String imagePath) async {
-    if (endpoint == null || endpoint!.isEmpty) {
+    if (_baseEndpoint.isEmpty) {
       throw StateError('CloudOcrProvider: endpoint is not configured');
+    }
+
+    final profile = vendorProfile;
+    if (profile == null) {
+      throw StateError(
+        'CloudOcrProvider: no VendorProfile selected; the self-hosted '
+        '/recognize contract is not implemented',
+      );
+    }
+    final key = _resolvedApiKey;
+    if (key == null) {
+      throw StateError(
+        'CloudOcrProvider: no API key; pass one or set '
+        '${profile.credentialEnvVar} in the process environment',
+      );
+    }
+    final guard = fixtureGuard;
+    if (guard == null) {
+      throw StateError(
+        'CloudOcrProvider: a SyntheticFixtureGuard is required; cloud images '
+        'must come from an allow-listed synthetic fixture',
+      );
+    }
+    final sink = auditSink;
+    if (sink == null) {
+      throw StateError(
+        'CloudOcrProvider: an auditSink is required; every upload must be '
+        'recorded locally before it leaves the device',
+      );
     }
 
     final file = File(imagePath);
@@ -54,32 +127,58 @@ class CloudOcrProvider implements OcrProvider {
       throw FileSystemException('Image not found', imagePath);
     }
 
-    final request = http.MultipartRequest(
-      'POST',
-      Uri.parse('$endpoint/recognize'),
+    guard.check(imagePath);
+
+    final mimeType = mimeTypeForPath(imagePath);
+    final input = CloudInput(
+      sourcePath: imagePath,
+      bytes: await file.readAsBytes(),
+      mimeType: mimeType,
+      pageCount: mimeType == 'application/pdf' ? pdfPageCount : null,
+    );
+    profile.validateInput(input);
+
+    sink(
+      CloudAuditEntry(
+        providerId: profile.id,
+        timestamp: DateTime.now().toUtc(),
+        sourcePath: imagePath,
+      ),
     );
 
-    if (apiKey != null && apiKey!.isNotEmpty) {
-      request.headers['Authorization'] = 'Bearer $apiKey';
+    final request = profile.buildRequest(input);
+    final uri = _endpointOverride.isEmpty
+        ? request.uri
+        : Uri.parse('$_endpointOverride${request.uri.path}');
+    final headers = <String, String>{
+      ...profile.authHeaders(key),
+      ...request.headers,
+    };
+
+    final client = httpClient ?? http.Client();
+    final ownsClient = httpClient == null;
+    http.Response response;
+    try {
+      response = await client
+          .post(uri, headers: headers, body: request.jsonBody)
+          .timeout(const Duration(seconds: 60));
+    } finally {
+      if (ownsClient) client.close();
     }
 
-    request.files.add(await http.MultipartFile.fromPath('image', imagePath));
-
-    final streamedResponse = await request.send().timeout(
-      const Duration(seconds: 30),
-    );
-    final response = await http.Response.fromStream(streamedResponse);
-
     if (response.statusCode != 200) {
+      // Deliberately excludes the body: vendor output may contain the image's
+      // text, and callers may log exception messages.
       throw Exception(
-        'Cloud OCR failed: ${response.statusCode} ${response.body}',
+        'Cloud OCR failed: HTTP ${response.statusCode} '
+        '(${response.bodyBytes.length} bytes received)',
       );
     }
 
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
-    final blocks = json['blocks'] as List? ?? [];
-    return blocks
-        .map((b) => OcrTextBlock.fromJson(Map<String, dynamic>.from(b as Map)))
-        .toList();
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Cloud OCR response is not a JSON object');
+    }
+    return profile.parseResponse(decoded);
   }
 }
