@@ -157,7 +157,15 @@ steps:
       - set "ONNXRUNTIME_LIBDIR=%ORT_OHOS%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_OHOS%\include"
       - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
-      - python -c "import glob, tarfile, sys; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; tarfile.open(fs[0]).extractall('vendor-kylinmask-ohos/pkg')"
+      # The per-platform KylinMask asset is tarred FLAT — `lib/libkylinmask.so`
+      # + `include/` at the archive root (KylinMask scripts/package.py stage()).
+      # build.py resolves a MOBILE slug from `lib/<slug>/` (build.py:1402 with
+      # cpp_scope_kylinmask), so normalize the pulled slice into the store layout
+      # `kyart install` produces (`lib/ohos-arm64/`) BEFORE exporting KYLINMASK_DIR.
+      # The guard makes a wrong layout fail HERE instead of surfacing later as a
+      # bare "KylinMask (ohos-arm64) not found".
+      - python -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-ohos/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'ohos-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
+      - if not exist "vendor-kylinmask-ohos\pkg\lib\ohos-arm64\libkylinmask.so" cmd /c "echo kylinmask ohos-arm64 slice not normalized into lib\ohos-arm64 & exit /b 1"
       - set "KYLINMASK_DIR=%CD%\vendor-kylinmask-ohos\pkg"
       - python scripts/build.py build --platform ohos-arm64 --lang cpp --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
