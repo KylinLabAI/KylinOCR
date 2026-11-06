@@ -278,7 +278,7 @@ steps:
       # produces (`lib/android-arm64/`) BEFORE exporting KYLINMASK_DIR. The guard
       # makes a wrong layout fail HERE instead of later as a bare
       # "KylinMask (android-arm64) not found".
-      - python -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz'); sys.exit('android kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-android/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'android-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
+      - python3 -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz'); sys.exit('android kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-android/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'android-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
       - test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR - kylinmask android-arm64 slice not normalized into lib/android-arm64"; exit 1; }
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
       - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
@@ -306,7 +306,7 @@ steps:
       # Same flat-archive normalization as the android-arm64 row above: a MOBILE
       # slug must live at `lib/<slug>/` for build.py:1402, while the published
       # slice keeps `lib/libkylinmask.dylib|.a` at the root.
-      - python -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz'); sys.exit('ios kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-ios/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'ios-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
+      - python3 -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz'); sys.exit('ios kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-ios/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'ios-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
       - test -f vendor-kylinmask-ios/pkg/lib/ios-arm64/libkylinmask.dylib || { echo "ERROR - kylinmask ios-arm64 slice not normalized into lib/ios-arm64"; exit 1; }
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-ios/pkg"
       - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
