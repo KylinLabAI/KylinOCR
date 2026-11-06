@@ -6,13 +6,13 @@ Place these files in the app's assets or native library directory:
 
 | File | Source | Size |
 |------|--------|------|
-| `ch_ppocr_mobile_v2.0_cls.onnx` | PaddleOCR model zoo (converted to ONNX) | ~1.2 MB |
+| `ch_ppocr_mobile_v2.0_cls.onnx` | PaddleOCR model zoo (converted to ONNX) | ~0.6 MB (measured 571,423 B) |
 
 ## Download & conversion
 
-### Option 1: Pre-converted ONNX (recommended)
+### Option 1: PaddleOCR inference model (converted locally)
 
-Download from PaddleOCR's ONNX model release:
+Download the PaddleOCR cls inference archive:
 ```
 https://paddleocr.bj.bcebos.com/PP-OCRv4/chinese/ch_PP-OCRv4_cls_infer.tar
 ```
@@ -31,6 +31,10 @@ paddle2onnx \
 ### Option 2: Direct ONNX export
 
 See [PaddleOCR export instructions](https://github.com/PaddlePaddle/PaddleOCR/blob/main/doc/doc_ch/PP-OCRv4/PP-OCRv4_introduction.md).
+
+> Provenance note: the ONNX file on disk is a local Paddle2ONNX conversion of
+> the release archive above. Its SHA-256 has not been pinned or verified on any
+> platform yet (see `solution.md` D-3); pin the archive you actually convert.
 
 ## Input / output spec
 

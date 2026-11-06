@@ -196,7 +196,7 @@ def compile_runner():
 
     elif sys.platform == "linux":
         print("Linux: no system OCR available in core/native/.", file=sys.stderr)
-        print("Use core/local (PP-OCRv6, phase 2) when implemented.", file=sys.stderr)
+        print("Use core/local (PP-OCR v4 baseline) instead.", file=sys.stderr)
         sys.exit(2)
 
     else:

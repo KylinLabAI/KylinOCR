@@ -42,15 +42,18 @@ class OcrConfig {
   /// common in real medical records.
   final double minConfidence;
 
+  /// Default config: system OCR first, no cloud/local-AI fallback
+  /// (privacy-first, matching [OcrConfig.privacyFirst]). The app can override
+  /// to add a fallback chain when the user opts in.
   const OcrConfig({
     this.preferred = OcrEngineType.system,
-    this.fallback = const [OcrEngineType.cloud, OcrEngineType.localAi],
+    this.fallback = const [],
     this.cloudEndpoint,
     this.cloudApiKey,
     this.minConfidence = 0.2,
   });
 
-  /// Default config: system OCR first, no cloud/local-AI fallback (privacy-first).
+  /// Explicit privacy-first config: system OCR only, no fallback.
   /// The app can override to add fallback when the user opts in.
   const OcrConfig.privacyFirst()
       : preferred = OcrEngineType.system,
