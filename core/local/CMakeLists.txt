@@ -54,8 +54,14 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # --- ONNX Runtime discovery ---
+# Both dependency roots below are absolute HOST paths handed in by the caller.
+# They must not be re-rooted into the TARGET sysroot: the OHOS SDK toolchain sets
+# CMAKE_FIND_ROOT_PATH_MODE_{LIBRARY,INCLUDE} to ONLY *after* the caller's
+# -D...=BOTH, so the toolchain value wins and a plain HINTS lookup silently
+# misses the host path. NO_CMAKE_FIND_ROOT_PATH opt-outs are therefore explicit.
 find_library(ONNXRUNTIME_LIB onnxruntime
-    HINTS ${ONNXRUNTIME_LIBDIR} ENV ONNXRUNTIME_LIBDIR)
+    HINTS ${ONNXRUNTIME_LIBDIR} ENV ONNXRUNTIME_LIBDIR
+    NO_CMAKE_FIND_ROOT_PATH)
 # A cross toolchain whose target system ships no Platform/<name>.cmake (OHOS in
 # CMake 3.28) keeps the HOST library suffix list, so on a Windows host the
 # search above only tries `.lib`/`.dll` and cannot see a target-ABI `.so`.
@@ -77,7 +83,8 @@ endif()
 
 find_path(ONNXRUNTIME_INCLUDE onnxruntime_cxx_api.h
     HINTS ${ONNXRUNTIME_INCLUDE_DIR} ENV ONNXRUNTIME_INCLUDE_DIR
-          ${ONNXRUNTIME_LIBDIR}/../include)
+          ${ONNXRUNTIME_LIBDIR}/../include
+    NO_CMAKE_FIND_ROOT_PATH)
 if(NOT ONNXRUNTIME_INCLUDE)
     message(FATAL_ERROR "ONNX Runtime headers not found.")
 endif()
@@ -92,14 +99,32 @@ message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
 # per-slug subdirectory, so both layouts resolve.
 file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_DIR}/lib/*")
 find_library(KYLINMASK_LIB kylinmask
-    HINTS ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR)
+    HINTS ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR
+    NO_CMAKE_FIND_ROOT_PATH)
+if(NOT KYLINMASK_LIB)
+    # Same two cross-build effects as ONNXRUNTIME above (sysroot re-rooting +
+    # host suffix list). Take the first explicit file in the slice slots; a
+    # shared object wins so the OHOS/android rows keep normal .so linkage.
+    foreach(_km_dir ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots})
+        foreach(_km_name libkylinmask.so libkylinmask.a libkylinmask.dylib kylinmask.lib)
+            if(EXISTS "${_km_dir}/${_km_name}")
+                set(KYLINMASK_LIB "${_km_dir}/${_km_name}")
+                break()
+            endif()
+        endforeach()
+        if(KYLINMASK_LIB)
+            break()
+        endif()
+    endforeach()
+endif()
 if(NOT KYLINMASK_LIB)
     message(FATAL_ERROR
         "KylinMask library not found. Set KYLINMASK_DIR to the SDK root "
         "containing lib/<os>-<arch>/libkylinmask (kylinmask.dll.lib on Windows).")
 endif()
 find_path(KYLINMASK_INCLUDE kylinmask.hpp
-    HINTS ${KYLINMASK_DIR}/include ENV KYLINMASK_INCLUDE_DIR)
+    HINTS ${KYLINMASK_DIR}/include ENV KYLINMASK_INCLUDE_DIR
+    NO_CMAKE_FIND_ROOT_PATH)
 if(NOT KYLINMASK_INCLUDE)
     message(FATAL_ERROR
         "KylinMask headers not found (need kylinmask.h and kylinmask.hpp "
