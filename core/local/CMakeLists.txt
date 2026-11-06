@@ -56,6 +56,19 @@ endif()
 # --- ONNX Runtime discovery ---
 find_library(ONNXRUNTIME_LIB onnxruntime
     HINTS ${ONNXRUNTIME_LIBDIR} ENV ONNXRUNTIME_LIBDIR)
+# A cross toolchain whose target system ships no Platform/<name>.cmake (OHOS in
+# CMake 3.28) keeps the HOST library suffix list, so on a Windows host the
+# search above only tries `.lib`/`.dll` and cannot see a target-ABI `.so`.
+# Fall back to the explicit file in the same directory: the extension is
+# authoritative, and any ABI mismatch then fails at link time, loudly.
+if(NOT ONNXRUNTIME_LIB AND ONNXRUNTIME_LIBDIR)
+    foreach(_ort_name libonnxruntime.so libonnxruntime.dylib onnxruntime.dll)
+        if(EXISTS "${ONNXRUNTIME_LIBDIR}/${_ort_name}")
+            set(ONNXRUNTIME_LIB "${ONNXRUNTIME_LIBDIR}/${_ort_name}")
+            break()
+        endif()
+    endforeach()
+endif()
 if(NOT ONNXRUNTIME_LIB)
     message(FATAL_ERROR
         "ONNX Runtime library not found. Set ONNXRUNTIME_LIBDIR to the "
