@@ -51,3 +51,4 @@ export 'src/providers/system_ocr_provider.dart';
 export 'src/providers/local_ai_ocr_provider.dart';
 export 'src/providers/cloud_ocr_provider.dart';
 export 'src/kylin_ocr_models.dart';
+export 'src/model_profile.dart';
