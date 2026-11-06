@@ -52,6 +52,10 @@ class OcrEngine {
           OcrEngineType.cloud: CloudOcrProvider(
             endpoint: config.cloudEndpoint,
             apiKey: config.cloudApiKey,
+            vendorProfile: config.cloudVendorProfile,
+            fixtureGuard: config.cloudFixtureGuard,
+            auditSink: config.cloudAuditSink,
+            pdfPageCount: config.cloudPdfPageCount,
           ),
         };
     return OcrEngine._(config, p);
@@ -90,7 +94,9 @@ class OcrEngine {
   /// Recognize text from an image. **The black box entry point.**
   ///
   /// Returns a list of [OcrTextBlock] sorted by reading order. Blocks below
-  /// [OcrConfig.minConfidence] are filtered out as noise.
+  /// [OcrConfig.minConfidence] are filtered out as noise. The `0.0` sentinel
+  /// declared by providers without a confidence capability is kept: it means
+  /// "unmeasured", not "very low confidence".
   ///
   /// If the preferred provider fails, the engine tries [OcrConfig.fallback]
   /// in order. If all providers fail, returns an empty list.
@@ -111,9 +117,17 @@ class OcrEngine {
       }
     }
 
-    // Apply confidence filter (part of the black-box contract).
+    // Apply confidence filter (part of the black-box contract). Vendors that
+    // cannot measure confidence emit the documented 0.0 sentinel; treat that
+    // as "unknown" so a VLM channel is not silently filtered to nothing.
     if (blocks.isNotEmpty) {
-      blocks = blocks.where((b) => b.confidence >= _config.minConfidence).toList();
+      blocks = blocks
+          .where(
+            (b) =>
+                b.confidence == 0.0 ||
+                b.confidence >= _config.minConfidence,
+          )
+          .toList();
     }
 
     return blocks;

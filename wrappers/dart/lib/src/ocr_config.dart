@@ -1,3 +1,5 @@
+import 'cloud/vendor_profile.dart';
+
 /// OCR engine type — identifies which strategy the engine uses internally.
 ///
 /// The caller should NOT need to know which type is active — [OcrEngine] is
@@ -37,6 +39,24 @@ class OcrConfig {
   /// Cloud OCR API key (sent as `Authorization: Bearer <key>`).
   final String? cloudApiKey;
 
+  /// Vendor adapter used by the cloud channel (case #1). Without it the
+  /// cloud provider refuses to run; the self-hosted `/recognize` contract is
+  /// deferred. The adapter reads no credential itself — [cloudApiKey] is
+  /// passed to it, and the key should come from the process environment.
+  final VendorProfile? cloudVendorProfile;
+
+  /// Synthetic-fixture allow-list enforced by the cloud channel. Required
+  /// whenever [cloudVendorProfile] is set.
+  final SyntheticFixtureGuard? cloudFixtureGuard;
+
+  /// Local audit sink written before every upload. Required whenever
+  /// [cloudVendorProfile] is set.
+  final CloudAuditSink? cloudAuditSink;
+
+  /// Caller-declared page count for PDF input (the engine does not parse
+  /// PDFs). Applies only when the selected vendor profile supports PDF.
+  final int? cloudPdfPageCount;
+
   /// Hard minimum per-block confidence. Blocks below this are dropped as
   /// obvious noise. Default 0.2 — keeps garbled-but-useful 0.3-0.5 blocks
   /// common in real medical records.
@@ -50,6 +70,10 @@ class OcrConfig {
     this.fallback = const [],
     this.cloudEndpoint,
     this.cloudApiKey,
+    this.cloudVendorProfile,
+    this.cloudFixtureGuard,
+    this.cloudAuditSink,
+    this.cloudPdfPageCount,
     this.minConfidence = 0.2,
   });
 
@@ -60,6 +84,10 @@ class OcrConfig {
         fallback = const [],
         cloudEndpoint = null,
         cloudApiKey = null,
+        cloudVendorProfile = null,
+        cloudFixtureGuard = null,
+        cloudAuditSink = null,
+        cloudPdfPageCount = null,
         minConfidence = 0.2;
 
   OcrConfig copyWith({
@@ -67,6 +95,10 @@ class OcrConfig {
     List<OcrEngineType>? fallback,
     String? cloudEndpoint,
     String? cloudApiKey,
+    VendorProfile? cloudVendorProfile,
+    SyntheticFixtureGuard? cloudFixtureGuard,
+    CloudAuditSink? cloudAuditSink,
+    int? cloudPdfPageCount,
     double? minConfidence,
   }) {
     return OcrConfig(
@@ -74,6 +106,10 @@ class OcrConfig {
       fallback: fallback ?? this.fallback,
       cloudEndpoint: cloudEndpoint ?? this.cloudEndpoint,
       cloudApiKey: cloudApiKey ?? this.cloudApiKey,
+      cloudVendorProfile: cloudVendorProfile ?? this.cloudVendorProfile,
+      cloudFixtureGuard: cloudFixtureGuard ?? this.cloudFixtureGuard,
+      cloudAuditSink: cloudAuditSink ?? this.cloudAuditSink,
+      cloudPdfPageCount: cloudPdfPageCount ?? this.cloudPdfPageCount,
       minConfidence: minConfidence ?? this.minConfidence,
     );
   }
