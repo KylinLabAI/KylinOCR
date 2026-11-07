@@ -10,13 +10,13 @@
 //      test module's source set (or reference via ohpm dependency)
 //   2. Add this file to the test module's ets Pages
 //   3. Add test images to the test module's resources/rawfile/
-//      (copy from test/testfiles/)
+//      (copy from test/core/testfiles/)
 //   4. Run: hvigorw assembleHap + hdc install + hdc test
 //
 // The JSON output schema is identical to other platforms
 // (platform/engine/latency_ms/blocks/text/etc.).
 
-import { KylinOcrCore } from '../../core/native/ohos/src/main/ets/KylinOcrCore';
+import { KylinOcrCore } from '../../../../core/native/ohos/src/main/ets/KylinOcrCore';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 

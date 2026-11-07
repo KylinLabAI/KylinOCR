@@ -126,13 +126,13 @@ comments in each file for setup instructions.
 
 ## Adding test cases
 
-1. Add `<name>.jpg` (or `.png`/`.jpeg`/`.pdf`) to `test/testfiles/`
+1. Add `<name>.jpg` (or `.png`/`.jpeg`/`.pdf`) to `test/core/testfiles/`
 2. Add `<name>.txt` with the exact text shown in the image (one line per block)
 3. Add `<name>` to `case_lists/benchmark.txt`
 4. If it's a critical regression case, also add to `case_lists/regression.txt`
 5. Run `python3 test/run_test.py <name>` to verify
 
-**Do NOT add `.expected.json` files** to `test/testfiles/` — structured
+**Do NOT add `.expected.json` files** to `test/core/testfiles/` — structured
 extraction ground truth belongs in `kylin_field_extractor/test/testfiles/`.
 
 ## CI/CD integration

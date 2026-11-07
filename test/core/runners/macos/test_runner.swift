@@ -25,7 +25,7 @@
 // Compile (run_test.py does this automatically):
 //   swiftc -O -parse-as-library \
 //     -framework Foundation -framework AppKit -framework Vision \
-//     ../../core/native/macos/KylinOcrCore.swift \
+//     ../../../../core/native/macos/KylinOcrCore.swift \
 //     test_runner.swift \
 //     -o /tmp/kylin_test_runner_macos
 //

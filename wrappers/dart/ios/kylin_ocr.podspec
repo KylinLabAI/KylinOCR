@@ -28,11 +28,19 @@ Pod::Spec.new do |s|
 
   # Sync KylinOcrCore.swift from core/native/ios/ into Classes/ before
   # every compile. Runs on each xcodebuild — guarantees the copy is fresh.
-  # Uses ${PODS_ROOT} (absolute) because the script_phase working directory
-  # is the Xcode project root, not the pod's root.
+  # ${PODS_TARGET_SRCROOT} is the pod's own directory (wrappers/dart/ios),
+  # so three levels up is the SDK repo root that owns scripts/.
   s.script_phase = {
     :name => 'Sync KylinOcrCore',
-    :script => 'echo "kylin_ocr: iOS KylinOcrCore.swift pre-synced into Classes/"',
+    :script => <<-SH,
+set -e
+SYNC="${PODS_TARGET_SRCROOT}/../../../scripts/sync_ios_core.sh"
+if [ -f "$SYNC" ]; then
+  /bin/sh "$SYNC"
+else
+  echo "warning: kylin_ocr: $SYNC not found; run scripts/sync_ios_core.sh manually"
+fi
+    SH
     :execution_position => :before_compile,
     :show_env_vars_in_log => false
   }
