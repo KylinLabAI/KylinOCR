@@ -1,213 +1,573 @@
 #!/usr/bin/env python3
-"""Cross-language conformance harness (kylin-sdk-architecture.md §6).
+"""Cross-channel conformance harness (benchmark doc §8, §12 AC-3/6/7/18).
 
-Goal: run a *fixed* case set through every available wrapper and verify they
-produce the same OCR result (within tolerance). This guards the iron rule that
-"all computation lives in core" — a wrapper must not diverge in behavior.
+One harness for every channel, not one runner per platform. The matrix is
+enumerated in full and every cell gets an explicit result:
 
-The harness is a SCAFFOLD: the C++ core runner is wired via ctypes (the C ABI is
-stable and loader-friendly). Other-language runners (dart/python/java/swift) are
-registered and invoked best-effort; when their toolchain or staged native lib is
-absent the runner reports SKIP rather than failing, so the harness stays green in
-any checkout.
+    system              -> 1 cell per fixture
+    localAi             -> 3 v6-tier cells per fixture
+    cloud               -> 1 cell per vendor per fixture
+
+A cell is `PASS` only when the channel really ran, the driver attributed the
+call to that channel with `fallback_used=false`, and the output matches the
+recorded golden. An unavailable tool, artifact, credential, tier, vendor or
+golden is `SKIP-with-reason`; nothing is silently dropped and a skip never
+counts as a pass.
+
+Prompts, fixture rules and the memory budget are shared with
+`device_harness.py` so both harnesses ship the same case set.
 
 Usage:
-  python3 test/runners/conformance.py \
-      --lib-dir build/<slug>/release/stage/lib \
-      --models models \
-      --image test/assets/sample.png \
-      --golden test/runners/golden.json
-
-With --write-golden the first available runner's output is captured as the
-reference (do this once on a provisioned machine).
+  python3 test/runners/conformance.py --cases benchmark \
+      --report "$TMPDIR/KylinOCR/conformance/run1.json"
+  python3 test/runners/conformance.py --write-golden     # provision once
 """
 from __future__ import annotations
 
 import argparse
-import ctypes
+import hashlib
 import json
+import os
+import shlex
+import struct
+import subprocess
 import sys
-from dataclasses import dataclass, asdict
+import time
+import urllib.request
+import uuid
+import zlib
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+
+HERE = Path(__file__).resolve().parent
+SDK_ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+
+import device_harness  # noqa: E402  (sibling module, shared fixture rules)
+
+DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles"
+DEFAULT_GOLDEN = HERE / "golden.json"
+TIERS = ("v6Tiny", "v6Small", "v6Medium")
+VENDORS = ("deepseek", "glm")
+
+STATUS_PASS = "PASS"
+STATUS_FAIL = "FAIL"
+STATUS_SKIP = "SKIP"
+
+IMG_WIDTH = 640
+
+
+class UnsupportedImage(RuntimeError):
+    """The fixture cannot be decoded with the stdlib-only decoder."""
 
 
 @dataclass
-class OcrResult:
-    box: list[float]
-    text: str
-    confidence: float
+class Observation:
+    status: str
+    reason: str = ""
+    selected_channel: str = ""
+    fallback_used: bool = False
+    blocks: int = 0
+    text: str = ""
+    latency_ms: int = 0
+    orientation: str | None = None
+
+    def as_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "reason": self.reason,
+            "selected_channel": self.selected_channel,
+            "fallback_used": self.fallback_used,
+            "blocks": self.blocks,
+            "text": self.text,
+            "latency_ms": self.latency_ms,
+            "orientation": self.orientation,
+        }
 
 
-# Fixed case set. Each case exercises one code path; the SAME inputs go to every
-# wrapper so results are comparable.
-CASES = [
-    {"id": "cls_upright",   "kind": "cls", "expect_dir": 0},
-    {"id": "cls_flipped",   "kind": "cls", "expect_dir": 1},
-    {"id": "det_single",    "kind": "det", "min_boxes": 1},
-    {"id": "rec_line",      "kind": "rec", "min_text_len": 1},
-    {"id": "ocr_combined",  "kind": "ocr", "min_blocks": 1},
-]
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-class Runner:
-    """A wrapper-language runner. Implement `run_case` for each language."""
-    name = "abstract"
-
-    def available(self) -> bool:
-        raise NotImplementedError
-
-    def run_case(self, case: dict, ctx: dict) -> Optional[dict]:
-        raise NotImplementedError
-
-
-class CppRunner(Runner):
-    name = "cpp"
-
-    def __init__(self, lib_dir: Path):
-        self.lib_dir = lib_dir
-        self._lib = None
-
-    def available(self) -> bool:
-        if self._lib is not None:
-            return True
-        for ext in ("dll", "dylib", "so"):
-            p = self.lib_dir / f"libkylin_ocr.{ext}"
-            if p.exists():
-                try:
-                    self._lib = ctypes.CDLL(str(p))
-                except OSError:
-                    return False
-                # Explicit FFI prototypes — without these, ctypes defaults to
-                # c_int for the return and pointer args, truncating 64-bit
-                # handles on LP64 platforms (crashes / garbage reads).
-                self._lib.kylin_ocr_create.restype = ctypes.c_void_p
-                self._lib.kylin_ocr_create.argtypes = [
-                    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
-                self._lib.kylin_ocr_recognize.restype = ctypes.c_int
-                self._lib.kylin_ocr_recognize.argtypes = [
-                    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-                    ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
-                self._lib.kylin_ocr_destroy.restype = None
-                self._lib.kylin_ocr_destroy.argtypes = [ctypes.c_void_p]
-                return True
-        return False
-
-    def run_case(self, case: dict, ctx: dict) -> Optional[dict]:
-        if not self.available():
-            return None
-        # The C ABI is stable; load + call kylin_ocr_recognize on the RGB buffer.
-        # (cls/det/rec are exercised analogously — elided for the scaffold.)
-        lib = self._lib
-        handle = lib.kylin_ocr_create(
-            ctypes.c_char_p(str(ctx["det"]).encode()),
-            ctypes.c_char_p(str(ctx["rec"]).encode()),
-            ctypes.c_char_p(str(ctx["dict"]).encode()),
-        )
-        if not handle:
-            return None
-        try:
-            rgb = ctx["rgb"]
-            n = ctypes.c_int(0)
-            out = (ctypes.c_uint8 * (1064 * 256))()
-            ret = lib.kylin_ocr_recognize(
-                handle, rgb, ctx["w"], ctx["h"], out, 256, ctypes.byref(n))
-            if ret != 0:
-                return None
-            blocks = []
-            for i in range(n.value):
-                base = ctypes.addressof(out) + i * 1064
-                # box[8], text_len @32, text @36, confidence @1060
-                box = [ctypes.cast(base + b * 4, ctypes.POINTER(ctypes.c_float)).contents.value
-                       for b in range(8)]
-                text_len = ctypes.cast(base + 32, ctypes.POINTER(ctypes.c_int)).contents.value
-                # Defensive clamp: trust the contract (text_len <= 1023) but never
-                # read past the 1024-byte text buffer into the neighbouring struct.
-                safe_len = text_len if 0 < text_len <= 1024 else 0
-                text = ctypes.string_at(base + 36, safe_len).decode("utf-8", "replace") if safe_len else ""
-                conf = ctypes.cast(base + 1060, ctypes.POINTER(ctypes.c_float)).contents.value
-                blocks.append(asdict(OcrResult(box, text, conf)))
-            return {"blocks": blocks}
-        finally:
-            lib.kylin_ocr_destroy(handle)
-
-
-def discover_runners(lib_dir: Path) -> list[Runner]:
-    # Add dart/python/java/swift runners here as they land; each reports SKIP when its
-    # toolchain/lib is absent. Only cpp is wired for now.
-    return [CppRunner(lib_dir)]
-
-
-def load_image_rgba(path: Path) -> tuple[bytes, int, int]:
-    # Minimal: callers should pass an RGB HWC uint8 buffer. This scaffold reads
-    # a raw .rgb file (width/height in the filename) or defers to a helper.
-    import struct
+def decode_png(path: Path) -> tuple[bytes, int, int]:
+    """Minimal PNG decoder: 8-bit RGB/RGBA, non-interlaced, all 5 filters."""
     data = path.read_bytes()
-    # Assume <w>_<h>.rgb naming; replace with your decoder (stb/PIL) as needed.
-    name = path.stem
-    w, h = (int(x) for x in name.split("_")[:2])
-    return data, w, h
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise UnsupportedImage(f"{path.name}: not a PNG")
+    pos, idat = 8, b""
+    width = height = depth = color = interlace = None
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        ctype = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        if ctype == b"IHDR":
+            width, height, depth, color, _comp, _filt, interlace = struct.unpack(
+                ">IIBBBBB", chunk)
+        elif ctype == b"IDAT":
+            idat += chunk
+        elif ctype == b"IEND":
+            break
+        pos += 12 + length
+    if depth != 8 or color not in (2, 6) or interlace != 0:
+        raise UnsupportedImage(
+            f"{path.name}: unsupported PNG (bit_depth={depth}, color_type={color}, "
+            f"interlace={interlace}); export 8-bit non-interlaced RGB/RGBA")
+    channels = 3 if color == 2 else 4
+    stride = width * channels
+    raw = zlib.decompress(idat)
+    pixels = bytearray(height * stride)
+    prior = bytearray(stride)
+    cursor = 0
+    for row in range(height):
+        filter_type = raw[cursor]
+        cursor += 1
+        line = bytearray(raw[cursor:cursor + stride])
+        cursor += stride
+        if filter_type == 1:
+            for i in range(channels, stride):
+                line[i] = (line[i] + line[i - channels]) & 0xFF
+        elif filter_type == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prior[i]) & 0xFF
+        elif filter_type == 3:
+            for i in range(stride):
+                left = line[i - channels] if i >= channels else 0
+                line[i] = (line[i] + ((left + prior[i]) >> 1)) & 0xFF
+        elif filter_type == 4:
+            for i in range(stride):
+                left = line[i - channels] if i >= channels else 0
+                up = prior[i]
+                upleft = prior[i - channels] if i >= channels else 0
+                estimate = left + up - upleft
+                pa, pb, pc = abs(estimate - left), abs(estimate - up), abs(estimate - upleft)
+                predictor = left if pa <= pb and pa <= pc else (up if pb <= pc else upleft)
+                line[i] = (line[i] + predictor) & 0xFF
+        elif filter_type != 0:
+            raise UnsupportedImage(f"{path.name}: unknown PNG filter {filter_type}")
+        pixels[row * stride:(row + 1) * stride] = line
+        prior = line
+    if channels == 4:
+        rgb = bytearray(width * height * 3)
+        for i in range(width * height):
+            rgb[i * 3:i * 3 + 3] = pixels[i * 4:i * 4 + 3]
+        return bytes(rgb), width, height
+    return bytes(pixels), width, height
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--lib-dir", required=True, type=Path)
-    ap.add_argument("--models", required=True, type=Path)
-    ap.add_argument("--image", required=True, type=Path)
-    ap.add_argument("--golden", type=Path)
-    ap.add_argument("--write-golden", action="store_true")
-    args = ap.parse_args()
+def decode_ppm(path: Path) -> tuple[bytes, int, int]:
+    data = path.read_bytes()
+    if not data.startswith(b"P6"):
+        raise UnsupportedImage(f"{path.name}: only binary PPM (P6) is supported")
+    fields, cursor = [], 2
+    while len(fields) < 3:
+        while cursor < len(data) and data[cursor:cursor + 1].isspace():
+            cursor += 1
+        end = cursor
+        while end < len(data) and not data[end:end + 1].isspace():
+            end += 1
+        fields.append(int(data[cursor:end]))
+        cursor = end
+    cursor += 1
+    width, height, peak = fields
+    if peak != 255:
+        raise UnsupportedImage(f"{path.name}: only 8-bit PPM is supported")
+    pixels = data[cursor:]
+    if len(pixels) != width * height * 3:
+        raise UnsupportedImage(f"{path.name}: PPM payload is truncated")
+    return pixels, width, height
 
-    runners = [r for r in discover_runners(args.lib_dir) if r.available()]
-    if not runners:
-        print("No wrapper runners available (need a staged native lib). SKIP.")
-        return 0
 
-    rgb, w, h = load_image_rgba(args.image)
-    ctx = {
-        "rgb": (ctypes.c_uint8 * len(rgb)).from_buffer_copy(rgb),
-        "w": w, "h": h,
-        "det": args.models / "det.onnx",
-        "rec": args.models / "rec.onnx",
-        "dict": args.models / "ppocr_keys_v1.txt",
-    }
+def decode_image(path: Path) -> tuple[bytes, int, int]:
+    suffix = path.suffix.lower()
+    if suffix == ".png":
+        return decode_png(path)
+    if suffix == ".ppm":
+        return decode_ppm(path)
+    raise UnsupportedImage(
+        f"{path.name}: no stdlib decoder for {suffix}; export a PNG/PPM copy")
+
+
+class ChannelRunner:
+    """One channel of the matrix. `keys()` are tiers (localAi) or vendors (cloud)."""
+
+    channel = "abstract"
+
+    def keys(self) -> list[str]:
+        return ["default"]
+
+    def probe(self, key: str) -> tuple[bool, str]:
+        return False, "channel runner not implemented"
+
+    def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
+        raise NotImplementedError
+
+    def check_attribution(self, observation: Observation) -> str:
+        if observation.selected_channel != self.channel:
+            return (f"selected_channel={observation.selected_channel!r} "
+                    f"!= {self.channel!r}")
+        if observation.fallback_used:
+            return "fallback_used=true; the conformance chain must be empty"
+        return ""
+
+
+class SystemRunner(ChannelRunner):
+    """Host OS OCR through an explicitly configured bridge command."""
+
+    channel = "system"
+
+    def probe(self, key: str) -> tuple[bool, str]:
+        command = os.environ.get("KYLIN_SYSTEM_OCR_CMD", "").strip()
+        if not command:
+            return False, ("no host system-OCR bridge configured; set "
+                           "KYLIN_SYSTEM_OCR_CMD to a program taking <image> and "
+                           "printing {\"blocks\":[{\"text\":...}]}")
+        if not Path(shlex.split(command)[0]).exists():
+            return False, f"KYLIN_SYSTEM_OCR_CMD not found: {command}"
+        return True, ""
+
+    def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
+        started = time.monotonic()
+        proc = subprocess.run(
+            shlex.split(os.environ["KYLIN_SYSTEM_OCR_CMD"]) + [str(fixture.image)],
+            capture_output=True, text=True, timeout=300,
+        )
+        latency = int((time.monotonic() - started) * 1000)
+        if proc.returncode != 0:
+            raise RuntimeError(f"system bridge exited {proc.returncode}: "
+                               f"{(proc.stderr or proc.stdout).strip()}")
+        payload = json.loads(proc.stdout)
+        blocks = payload.get("blocks", [])
+        return Observation(
+            status=STATUS_PASS,
+            selected_channel=self.channel,
+            blocks=len(blocks),
+            text="\n".join(str(block.get("text", "")) for block in blocks),
+            latency_ms=latency,
+            orientation=payload.get("orientation"),
+        )
+
+
+class LocalAiRunner(ChannelRunner):
+    """The on-device core through the Python binding, one cell per v6 tier."""
+
+    channel = "localAi"
+
+    def __init__(self, lib_dir: Path | None, models: Path):
+        self.lib_dir = lib_dir
+        self.models = models
+        self._engines: dict[str, object] = {}
+
+    def keys(self) -> list[str]:
+        return list(TIERS)
+
+    def _profiles(self) -> tuple[dict, str]:
+        manifest = self.models / "models.manifest"
+        if not manifest.is_file():
+            return {}, f"{manifest} not found"
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return {}, f"{manifest} is not valid JSON: {exc}"
+        profiles = payload.get("profiles")
+        if not isinstance(profiles, dict):
+            return {}, f"{manifest} has no 'profiles' map"
+        return profiles, ""
+
+    def _lib_ok(self) -> tuple[bool, str]:
+        if self.lib_dir is None:
+            return False, "no --lib-dir given"
+        for name in ("libkylin_ocr.dylib", "libkylin_ocr.so", "kylin_ocr.dll"):
+            if (self.lib_dir / name).is_file():
+                return True, ""
+        return False, f"no libkylin_ocr.[dylib|so|dll] in {self.lib_dir}"
+
+    def probe(self, key: str) -> tuple[bool, str]:
+        lib_ok, lib_reason = self._lib_ok()
+        if not lib_ok:
+            return False, lib_reason
+        profiles, manifest_reason = self._profiles()
+        if manifest_reason:
+            return False, f"{manifest_reason}; tier {key} is SKIP-with-reason (no pinned assets)"
+        profile = profiles.get(key)
+        if not isinstance(profile, dict):
+            return False, f"tier {key} is not registered in models.manifest"
+        if profile.get("status") not in (None, "ready"):
+            return False, f"tier {key}: {profile.get('status') or profile.get('reason')}"
+        missing = [name for name in ("det", "rec", "dict")
+                   if not (self.models / str(profile.get(name, ""))).is_file()]
+        if missing:
+            return False, f"tier {key}: missing model files {missing}"
+        return True, ""
+
+    def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
+        try:
+            rgb, width, height = decode_image(fixture.image)
+        except UnsupportedImage as exc:
+            raise RuntimeError(f"SKIP-with-reason: {exc}") from exc
+        if self.lib_dir is not None:
+            os.environ["KYLIN_OCR_LIB_DIR"] = str(self.lib_dir)
+        sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))
+        from kylin_ocr import KylinOcr  # noqa: PLC0415 - optional dependency
+
+        engine = self._engines.get(key)
+        if engine is None:
+            profiles, reason = self._profiles()
+            if reason:
+                raise RuntimeError(f"SKIP-with-reason: {reason}")
+            profile = profiles[key]
+            engine = KylinOcr(self.models / profile["det"], self.models / profile["rec"],
+                             self.models / profile["dict"])
+            self._engines[key] = engine
+        started = time.monotonic()
+        results = engine.recognize(rgb, width, height)
+        latency = int((time.monotonic() - started) * 1000)
+        return Observation(
+            status=STATUS_PASS,
+            selected_channel=self.channel,
+            blocks=len(results),
+            text="\n".join(str(item["text"]) for item in results),
+            latency_ms=latency,
+        )
+
+
+class CloudRunner(ChannelRunner):
+    """The cloud lane, one cell per vendor. Synthetic fixtures only."""
+
+    channel = "cloud"
+
+    def keys(self) -> list[str]:
+        return list(VENDORS)
+
+    def __init__(self, synthetic_root: Path):
+        self.synthetic_root = synthetic_root
+
+    def probe(self, key: str) -> tuple[bool, str]:
+        if not os.environ.get("KYLIN_CLOUD_ENDPOINT"):
+            return False, "KYLIN_CLOUD_ENDPOINT is not set"
+        if not os.environ.get("KYLIN_CLOUD_TOKEN"):
+            return False, "KYLIN_CLOUD_TOKEN is not set"
+        if not os.environ.get(f"KYLIN_CLOUD_PROFILE_{key.upper()}"):
+            return False, f"no vendor profile for {key}; set KYLIN_CLOUD_PROFILE_{key.upper()}"
+        return True, ""
+
+    def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
+        try:
+            fixture.image.resolve().relative_to(self.synthetic_root.resolve())
+        except ValueError as exc:
+            raise RuntimeError(
+                "SKIP-with-reason: fixture is not synthetic; the cloud lane refuses "
+                "real images (privacy allow-list)") from exc
+        if not os.environ.get(f"KYLIN_CLOUD_PROFILE_{key.upper()}"):
+            raise RuntimeError(f"no vendor profile for {key}")
+        boundary = uuid.uuid4().hex
+        image = fixture.image.read_bytes()
+        body = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; "
+            f"filename=\"{fixture.image.name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        ).encode() + image + f"\r\n--{boundary}--\r\n".encode()
+        request = urllib.request.Request(
+            os.environ["KYLIN_CLOUD_ENDPOINT"].rstrip("/") + "/recognize",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {os.environ['KYLIN_CLOUD_TOKEN']}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
+        )
+        started = time.monotonic()
+        with urllib.request.urlopen(request, timeout=300) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        latency = int((time.monotonic() - started) * 1000)
+        blocks = payload.get("blocks", [])
+        return Observation(
+            status=STATUS_PASS,
+            selected_channel=self.channel,
+            blocks=len(blocks),
+            text="\n".join(str(block.get("text", "")) for block in blocks),
+            latency_ms=latency,
+        )
+
+
+def _normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _orientation_from_name(name: str) -> str:
+    upper = name.upper()
+    for token in ("CCW90", "CW90", "CW180", "CW0"):
+        if token in upper:
+            return token
+    return "CW0"
+
+
+def compare_with_golden(observation: Observation, golden: dict | None) -> Observation:
+    """Turn a raw observation into PASS/FAIL/SKIP against the recorded golden."""
+    if golden is None:
+        observation.status = STATUS_SKIP
+        observation.reason = "SKIP-with-reason: no golden recorded for this cell"
+        return observation
+    expected_blocks = golden.get("blocks")
+    expected_text = golden.get("text", "")
+    if expected_blocks is None:
+        observation.status = STATUS_SKIP
+        observation.reason = "SKIP-with-reason: golden has no blocks field"
+        return observation
+    if observation.blocks != expected_blocks:
+        observation.status = STATUS_FAIL
+        observation.reason = f"block count {observation.blocks} != golden {expected_blocks}"
+        return observation
+    if _normalise(observation.text) != _normalise(expected_text):
+        observation.status = STATUS_FAIL
+        observation.reason = "text differs from golden"
+        return observation
+    observation.status = STATUS_PASS
+    return observation
+
+
+def golden_lookup(golden: dict, channel: str, key: str, fixture_name: str) -> dict | None:
+    section = golden.get(channel)
+    if not isinstance(section, dict):
+        return None
+    bucket = section if channel == "system" else section.get(key)
+    if not isinstance(bucket, dict):
+        return None
+    entry = bucket.get(fixture_name)
+    return entry if isinstance(entry, dict) else None
+
+
+def _runners(args: argparse.Namespace) -> list[ChannelRunner]:
+    synthetic = Path(os.environ.get("KYLIN_CLOUD_SYNTHETIC_DIR",
+                                    SDK_ROOT / "test" / "fixtures" / "synthetic"))
+    return [
+        SystemRunner(),
+        LocalAiRunner(args.lib_dir, args.models),
+        CloudRunner(synthetic),
+    ]
+
+
+def _row_observation(runner: ChannelRunner, key: str,
+                     fixture: device_harness.Fixture) -> Observation:
+    available, reason = runner.probe(key)
+    if not available:
+        return Observation(status=STATUS_SKIP, reason=f"SKIP-with-reason: {reason}")
+    try:
+        observation = runner.run(key, fixture)
+    except Exception as exc:  # noqa: BLE001 - a failed cell is a FAIL with a reason
+        text = str(exc)
+        skip = text.startswith("SKIP-with-reason:")
+        return Observation(status=STATUS_SKIP if skip else STATUS_FAIL, reason=text)
+    attribution = runner.check_attribution(observation)
+    if attribution:
+        observation.status = STATUS_FAIL
+        observation.reason = attribution
+        return observation
+    expected_orientation = _orientation_from_name(fixture.name)
+    if observation.orientation and observation.orientation.upper() != expected_orientation:
+        observation.status = STATUS_FAIL
+        observation.reason = (f"orientation {observation.orientation} != "
+                              f"{expected_orientation} from the fixture name")
+        return observation
+    return observation
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
+    parser.add_argument("--cases", default="benchmark")
+    parser.add_argument("--models", type=Path, default=SDK_ROOT / "models")
+    parser.add_argument("--lib-dir", type=Path,
+                        default=Path(os.environ["KYLIN_OCR_LIB_DIR"])
+                        if os.environ.get("KYLIN_OCR_LIB_DIR") else None)
+    parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
+    parser.add_argument("--write-golden", action="store_true")
+    parser.add_argument("--report", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    try:
+        bundle = device_harness.scan_fixtures(args.fixtures, cases=args.cases)
+    except device_harness.FixtureBundleError as exc:
+        print(f"fixture error: {exc}", file=sys.stderr)
+        return 1
+    if not bundle.fixtures:
+        print("no fixtures selected", file=sys.stderr)
+        return 1
 
     golden = None
-    if args.golden and args.golden.exists():
-        golden = json.loads(args.golden.read_text())
+    if args.golden.is_file():
+        golden = json.loads(args.golden.read_text(encoding="utf-8"))
+    runners = _runners(args)
 
-    results: dict[str, dict] = {}
-    for r in runners:
-        out = {c["id"]: r.run_case(c, ctx) for c in CASES}
-        results[r.name] = out
+    records: list[dict] = []
+    for runner in runners:
+        for key in runner.keys():
+            for fixture in bundle.fixtures:
+                observation = _row_observation(runner, key, fixture)
+                if not args.write_golden and observation.status == STATUS_PASS:
+                    observation = compare_with_golden(
+                        observation,
+                        golden_lookup(golden, runner.channel, key, fixture.name)
+                        if golden else None,
+                    )
+                prefix = "PASS" if observation.status == STATUS_PASS else observation.status
+                print(f"{prefix} {runner.channel}/{key}/{fixture.name}"
+                      + (f" ({observation.reason})" if observation.reason else ""))
+                records.append({
+                    "channel": runner.channel,
+                    "tier_or_vendor": key,
+                    "fixture": fixture.name,
+                    "image_sha256": fixture.sha256,
+                    "fallback_chain": [],
+                    **observation.as_dict(),
+                })
 
     if args.write_golden:
-        (args.golden or Path("test/runners/golden.json")).write_text(json.dumps(results, indent=2))
-        print("Wrote golden.")
-        return 0
-
-    if golden is None:
-        print("No golden provided; reporting outputs only.")
-        print(json.dumps(results, indent=2))
-        return 0
-
-    # Compare each runner against the golden within tolerance.
-    tol = 1e-3
-    failures = 0
-    for r in runners:
-        for cid, got in results[r.name].items():
-            ref = golden.get(r.name, {}).get(cid)
-            if ref is None:
+        if golden is None:
+            golden = {}
+        for record in records:
+            if record["status"] != STATUS_PASS:
                 continue
-            if got is None:
-                print(f"FAIL {r.name}/{cid}: missing output"); failures += 1; continue
-            # Compare block texts + confidences (boxes may differ by < 1px).
-            g_blocks = got.get("blocks", [])
-            r_blocks = ref.get("blocks", [])
-            if len(g_blocks) != len(r_blocks):
-                print(f"FAIL {r.name}/{cid}: block count {len(g_blocks)} != {len(r_blocks)}")
-                failures += 1
-    return 1 if failures else 0
+            section = golden.setdefault(record["channel"], {})
+            bucket = section if record["channel"] == "system" else section.setdefault(
+                record["tier_or_vendor"], {})
+            bucket[record["fixture"]] = {
+                "blocks": record["blocks"],
+                "text": record["text"],
+            }
+        args.golden.write_text(json.dumps(golden, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8")
+        print(f"golden written: {args.golden}")
+
+    report = {
+        "run_id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        "cases": args.cases,
+        "fixtures": [{"name": f.name, "sha256": f.sha256} for f in bundle.fixtures],
+        "performance_only": bundle.performance_only,
+        "cells": records,
+        "summary": {
+            "PASS": sum(1 for r in records if r["status"] == STATUS_PASS),
+            "FAIL": sum(1 for r in records if r["status"] == STATUS_FAIL),
+            "SKIP": sum(1 for r in records if r["status"] == STATUS_SKIP),
+        },
+    }
+    if args.report is not None:
+        if device_harness_path_inside_repo(args.report):
+            print(f"refusing to write runtime artifacts inside the repo: {args.report}",
+                  file=sys.stderr)
+            return 1
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                               encoding="utf-8")
+    else:
+        print(json.dumps(report["summary"]))
+
+    return 1 if report["summary"]["FAIL"] else 0
+
+
+def device_harness_path_inside_repo(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(SDK_ROOT.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 if __name__ == "__main__":
