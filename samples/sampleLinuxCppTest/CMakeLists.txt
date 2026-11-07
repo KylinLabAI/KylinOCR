@@ -13,6 +13,20 @@ project(sampleLinuxCppTest CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The sample is instrumented alongside the core under `--config asan`
+# (plan §5.3): the caller buffers C12/C18 assert on live in this process, so the
+# executable must carry the same sanitizer.
+if(KYLIN_SANITIZE)
+    if(MSVC)
+        # Compile-time only: cl.exe adds the ASan runtime default-library itself,
+        # while link.exe rejects /fsanitize (LNK4044).
+        add_compile_options(/fsanitize=address)
+    else()
+        add_compile_options(-fsanitize=${KYLIN_SANITIZE} -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=${KYLIN_SANITIZE})
+    endif()
+endif()
+
 if(NOT KYLIN_OCR_STAGE)
     message(FATAL_ERROR
         "KYLIN_OCR_STAGE must point at the staged core (build/<slug>/<config>/stage).")

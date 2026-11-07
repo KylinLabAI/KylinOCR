@@ -77,6 +77,11 @@ wrappers/python/*.egg-info/
 wrappers/python/.venv/
 wrappers/python/venv/
 
+# SwiftPM per-package build cache created by `swift build` / `swift run`
+# (wrappers/swift and samples/sampleMacSwiftTest). Toolchain entity, never a
+# deliverable — the SDK's single artifact root is `/build/` above.
+.build/
+
 # iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
 # commit this copy — always edit core/native/ios/KylinOcrCore.swift.

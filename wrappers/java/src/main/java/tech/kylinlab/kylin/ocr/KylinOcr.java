@@ -3,6 +3,7 @@ package tech.kylinlab.kylin.ocr;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
@@ -12,7 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Thin JVM binding over {@code libkylin_ocr} / {@code libkylin_cls} (C ABI).
+ * Thin JVM binding over {@code libkylin_ocr} / {@code libkylin_cls} /
+ * {@code libkylin_det} / {@code libkylin_rec} (C ABI).
  *
  * <p>It performs NO OCR computation — it only loads the prebuilt native library,
  * marshals Java types to/from C, and surfaces the core's {@code kylin_*} API.
@@ -20,7 +22,7 @@ import java.util.List;
  *
  * <p>Requires a JDK with the Foreign Function & Memory API (Java 22+, Panama).
  *
- * <p>Layout of the C {@code KylinOcrResult} (keep in sync with kylin_ocr.h):
+ * <p>Layout of the C {@code KylinOcrResult} (derived from kylin_ocr.h):
  * <pre>
  *   box[8]    : offset 0    (32 bytes)
  *   text_len  : offset 32   (4 bytes, authoritative UTF-8 length)
@@ -30,11 +32,53 @@ import java.util.List;
  */
 public final class KylinOcr implements AutoCloseable {
 
-    private static final long STRUCT_SIZE = 1064;
+    /** C {@code KylinOcrResult}: float box[8]; int text_len; char text[1024]; float confidence. */
+    static final MemoryLayout OCR_RESULT_LAYOUT = MemoryLayout.structLayout(
+            MemoryLayout.sequenceLayout(8, ValueLayout.JAVA_FLOAT).withName("box"),
+            ValueLayout.JAVA_INT.withName("text_len"),
+            MemoryLayout.sequenceLayout(1024, ValueLayout.JAVA_BYTE).withName("text"),
+            ValueLayout.JAVA_FLOAT.withName("confidence"));
+
+    /** C {@code KylinTextBox}: float x[4]; float y[4]; float score. */
+    static final MemoryLayout TEXT_BOX_LAYOUT = MemoryLayout.structLayout(
+            MemoryLayout.sequenceLayout(4, ValueLayout.JAVA_FLOAT).withName("x"),
+            MemoryLayout.sequenceLayout(4, ValueLayout.JAVA_FLOAT).withName("y"),
+            ValueLayout.JAVA_FLOAT.withName("score"));
+
+    private static final long OCR_RESULT_SIZE = OCR_RESULT_LAYOUT.byteSize();
+    private static final long BOX_OFFSET = OCR_RESULT_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("box"));
+    private static final long TEXT_LEN_OFFSET = OCR_RESULT_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("text_len"));
+    private static final long TEXT_OFFSET = OCR_RESULT_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("text"));
+    private static final long TEXT_CAPACITY = OCR_RESULT_LAYOUT
+            .select(MemoryLayout.PathElement.groupElement("text")).byteSize();
+    private static final long CONFIDENCE_OFFSET = OCR_RESULT_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("confidence"));
+
+    private static final long TEXT_BOX_SIZE = TEXT_BOX_LAYOUT.byteSize();
+    private static final long TEXT_BOX_X_OFFSET = TEXT_BOX_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("x"));
+    private static final long TEXT_BOX_Y_OFFSET = TEXT_BOX_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("y"));
+    private static final long TEXT_BOX_SCORE_OFFSET = TEXT_BOX_LAYOUT.byteOffset(
+            MemoryLayout.PathElement.groupElement("score"));
+
+    static {
+        // ABI drift must fail loudly: 8*4 + 4 + 1024 + 4 = 1064; 4*4 + 4*4 + 4 = 36.
+        if (OCR_RESULT_SIZE != 1064 || TEXT_BOX_SIZE != 36) {
+            throw new IllegalStateException(
+                    "KylinOCR C ABI layout drift: KylinOcrResult=" + OCR_RESULT_SIZE
+                            + " bytes, KylinTextBox=" + TEXT_BOX_SIZE + " bytes");
+        }
+    }
 
     private final Arena arena;
     private final SymbolLookup ocrLib;
     private final SymbolLookup clsLib; // nullable
+    private final SymbolLookup detLib;
+    private final SymbolLookup recLib;
 
     private final Linker linker = Linker.nativeLinker();
 
@@ -49,18 +93,34 @@ public final class KylinOcr implements AutoCloseable {
     private final MethodHandle hClsCreate;
     private final MethodHandle hClsClassify;
     private final MethodHandle hClsDestroy;
+    private final MethodHandle hClsLastError;
+
+    // Downcall handles for the det module.
+    private final MethodHandle hDetCreate;
+    private final MethodHandle hDetDetect;
+    private final MethodHandle hDetDestroy;
+    private final MethodHandle hDetLastError;
+
+    // Downcall handles for the rec module.
+    private final MethodHandle hRecCreate;
+    private final MethodHandle hRecRecognize;
+    private final MethodHandle hRecDestroy;
+    private final MethodHandle hRecLastError;
 
     /** Opens the native libraries from {@code libDir} (or the loader search path). */
     public KylinOcr(String libDir) {
         this.arena = Arena.ofShared();
-        this.ocrLib = SymbolLookup.libraryLookup(findLib("libkylin_ocr", libDir), arena);
+        this.ocrLib = SymbolLookup.libraryLookup(findLib("kylin_ocr", libDir), arena);
         SymbolLookup cls = null;
         try {
-            cls = SymbolLookup.libraryLookup(findLib("libkylin_cls", libDir), arena);
+            cls = SymbolLookup.libraryLookup(findLib("kylin_cls", libDir), arena);
         } catch (RuntimeException ignore) {
             // Rotation disabled — graceful, like the other wrappers.
         }
         this.clsLib = cls;
+        // det/rec are required modules: a missing library must fail loudly.
+        this.detLib = SymbolLookup.libraryLookup(findLib("kylin_det", libDir), arena);
+        this.recLib = SymbolLookup.libraryLookup(findLib("kylin_rec", libDir), arena);
 
         hCreate = downcall("kylin_ocr_create",
                 FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS,
@@ -85,9 +145,34 @@ public final class KylinOcr implements AutoCloseable {
                             ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
             hClsDestroy = downcall(clsLib, "kylin_cls_destroy",
                     FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+            hClsLastError = downcall(clsLib, "kylin_cls_last_error_message",
+                    FunctionDescriptor.of(ValueLayout.ADDRESS));
         } else {
-            hClsCreate = hClsClassify = hClsDestroy = null;
+            hClsCreate = hClsClassify = hClsDestroy = hClsLastError = null;
         }
+
+        hDetCreate = downcall(detLib, "kylin_det_create",
+                FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        hDetDetect = downcall(detLib, "kylin_det_detect",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        hDetDestroy = downcall(detLib, "kylin_det_destroy",
+                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+        hDetLastError = downcall(detLib, "kylin_det_last_error_message",
+                FunctionDescriptor.of(ValueLayout.ADDRESS));
+
+        hRecCreate = downcall(recLib, "kylin_rec_create",
+                FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                        ValueLayout.ADDRESS));
+        hRecRecognize = downcall(recLib, "kylin_rec_recognize",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        hRecDestroy = downcall(recLib, "kylin_rec_destroy",
+                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+        hRecLastError = downcall(recLib, "kylin_rec_last_error_message",
+                FunctionDescriptor.of(ValueLayout.ADDRESS));
     }
 
     private MethodHandle downcall(String name, FunctionDescriptor f) {
@@ -100,12 +185,30 @@ public final class KylinOcr implements AutoCloseable {
         return linker.downcallHandle(sym, f);
     }
 
-    private static java.nio.file.Path findLib(String name, String dir) {
-        if (dir != null) {
-            java.nio.file.Path p = java.nio.file.Path.of(dir, name);
-            if (java.nio.file.Files.exists(p)) return p;
+    private static final String OS_NAME =
+            System.getProperty("os.name", "").toLowerCase();
+
+    /** Platform spellings for a logical library name, e.g. {@code kylin_ocr}. */
+    private static String[] libFileNames(String base) {
+        if (OS_NAME.contains("win")) {
+            // Windows artifacts have no `lib` prefix: kylin_ocr.dll.
+            return new String[] { base + ".dll", "lib" + base + ".dll" };
         }
-        return java.nio.file.Path.of(name);
+        String ext = OS_NAME.contains("mac") ? ".dylib" : ".so";
+        return new String[] { "lib" + base + ext, base + ext };
+    }
+
+    private static java.nio.file.Path findLib(String base, String dir) {
+        String[] names = libFileNames(base);
+        if (dir != null) {
+            for (String name : names) {
+                java.nio.file.Path p = java.nio.file.Path.of(dir, name);
+                if (java.nio.file.Files.exists(p)) return p;
+            }
+        }
+        // Not staged locally: hand the loader the platform filename so it can
+        // search its own path (PATH / DYLD_LIBRARY_PATH / LD_LIBRARY_PATH).
+        return java.nio.file.Path.of(names[0]);
     }
 
     /** Invoke a downcall handle, unwrapping checked exceptions. */
@@ -118,11 +221,31 @@ public final class KylinOcr implements AutoCloseable {
         }
     }
 
-    /** Last error message from the native ocr module (thread-local). */
-    public String lastError() {
-        MemorySegment s = call(hLastError);
+    private String readError(MethodHandle h) {
+        if (h == null) return null;
+        MemorySegment s = call(h);
         if (s == null || s.equals(MemorySegment.NULL)) return null;
         return s.reinterpret(Long.MAX_VALUE).getString(0L, StandardCharsets.UTF_8);
+    }
+
+    /** Last error message from the native ocr module (thread-local). */
+    public String lastError() {
+        return readError(hLastError);
+    }
+
+    /** Last error message from the native cls module (thread-local). */
+    public String lastClsError() {
+        return readError(hClsLastError);
+    }
+
+    /** Last error message from the native det module (thread-local). */
+    public String lastDetError() {
+        return readError(hDetLastError);
+    }
+
+    /** Last error message from the native rec module (thread-local). */
+    public String lastRecError() {
+        return readError(hRecLastError);
     }
 
     /** A live cls (rotation) engine handle. */
@@ -151,6 +274,134 @@ public final class KylinOcr implements AutoCloseable {
         MemorySegment h = call(hClsCreate, cstr);
         if (h == null || h.equals(MemorySegment.NULL)) return null;
         return new ClsEngine(h);
+    }
+
+    /** A single detected text box — mirror of the C {@code KylinTextBox}. */
+    public static final class TextBox {
+        public final float[] x;   // 4 corner x coordinates
+        public final float[] y;   // 4 corner y coordinates
+        public final float score;
+        TextBox(float[] x, float[] y, float score) {
+            this.x = x;
+            this.y = y;
+            this.score = score;
+        }
+    }
+
+    /** A single recognition result — text + average confidence. */
+    public static final class RecResult {
+        public final String text;
+        public final float confidence;
+        RecResult(String text, float confidence) {
+            this.text = text;
+            this.confidence = confidence;
+        }
+    }
+
+    /** A live det (text detection) engine handle. */
+    public final class DetEngine implements AutoCloseable {
+        private final MemorySegment handle;
+
+        DetEngine(MemorySegment handle) { this.handle = handle; }
+
+        /** Detect text boxes in an RGB HWC uint8 buffer. */
+        public List<TextBox> detect(byte[] rgb, int width, int height, int maxBoxes) {
+            MemorySegment src = arena.allocateFrom(ValueLayout.JAVA_BYTE, rgb);
+            MemorySegment outBuf = arena.allocate(TEXT_BOX_SIZE * maxBoxes);
+            MemorySegment countSeg = arena.allocate(ValueLayout.JAVA_INT);
+            int ret = call(hDetDetect, handle, src, width, height,
+                    outBuf, maxBoxes, countSeg);
+            if (ret != 0) {
+                throw new IllegalStateException("kylin_det_detect failed: "
+                        + lastDetError());
+            }
+            int count = countSeg.get(ValueLayout.JAVA_INT, 0L);
+            List<TextBox> out = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                long base = i * TEXT_BOX_SIZE;
+                float[] x = new float[4];
+                float[] y = new float[4];
+                for (int j = 0; j < 4; j++) {
+                    x[j] = outBuf.get(ValueLayout.JAVA_FLOAT,
+                            base + TEXT_BOX_X_OFFSET + j * 4L);
+                    y[j] = outBuf.get(ValueLayout.JAVA_FLOAT,
+                            base + TEXT_BOX_Y_OFFSET + j * 4L);
+                }
+                float score = outBuf.get(ValueLayout.JAVA_FLOAT,
+                        base + TEXT_BOX_SCORE_OFFSET);
+                out.add(new TextBox(x, y, score));
+            }
+            return out;
+        }
+
+        @Override
+        public void close() {
+            call(hDetDestroy, handle);
+        }
+    }
+
+    /** A live rec (text recognition) engine handle. */
+    public final class RecEngine implements AutoCloseable {
+        private final MemorySegment handle;
+
+        RecEngine(MemorySegment handle) { this.handle = handle; }
+
+        /** Recognize one line of text in an RGB HWC uint8 buffer. */
+        public RecResult recognize(byte[] rgb, int width, int height, int outTextSize) {
+            MemorySegment src = arena.allocateFrom(ValueLayout.JAVA_BYTE, rgb);
+            MemorySegment outText = arena.allocate(outTextSize);
+            MemorySegment confidence = arena.allocate(ValueLayout.JAVA_FLOAT);
+            int ret = call(hRecRecognize, handle, src, width, height,
+                    outText, outTextSize, confidence);
+            if (ret != 0) {
+                throw new IllegalStateException("kylin_rec_recognize failed: "
+                        + lastRecError());
+            }
+            // rec has no text_len: the buffer is NUL-terminated UTF-8.
+            int len = 0;
+            while (len < outTextSize
+                    && outText.get(ValueLayout.JAVA_BYTE, (long) len) != 0) {
+                len++;
+            }
+            byte[] bytes = new byte[len];
+            MemorySegment.copy(outText, ValueLayout.JAVA_BYTE, 0L, bytes, 0, len);
+            return new RecResult(new String(bytes, StandardCharsets.UTF_8),
+                    confidence.get(ValueLayout.JAVA_FLOAT, 0L));
+        }
+
+        @Override
+        public void close() {
+            call(hRecDestroy, handle);
+        }
+    }
+
+    /**
+     * Build a det engine from a model path. det is a required module: a
+     * construction failure throws {@link IllegalStateException} carrying
+     * {@link #lastDetError()} (never returns null).
+     */
+    public DetEngine makeDetEngine(String modelPath) {
+        MemorySegment cstr = arena.allocateFrom(modelPath);
+        MemorySegment h = call(hDetCreate, cstr);
+        if (h == null || h.equals(MemorySegment.NULL)) {
+            throw new IllegalStateException("det engine unavailable: " + lastDetError());
+        }
+        return new DetEngine(h);
+    }
+
+    /**
+     * Build a rec engine from a model + dictionary path. rec is a required
+     * module: a construction failure throws {@link IllegalStateException}
+     * carrying {@link #lastRecError()} (never returns null).
+     */
+    public RecEngine makeRecEngine(String modelPath, String dictPath) {
+        MemorySegment model = arena.allocateFrom(modelPath);
+        MemorySegment dict = arena.allocateFrom(dictPath);
+        MemorySegment h = call(hRecCreate, model, dict);
+        if (h == null || h.equals(MemorySegment.NULL)) {
+            throw new IllegalStateException("rec engine unavailable: " + lastRecError());
+        }
+        return new RecEngine(h);
     }
 
     /** Rotate an RGB HWC image 180° using the native core (all compute in core). */
@@ -182,37 +433,48 @@ public final class KylinOcr implements AutoCloseable {
         MemorySegment rec = arena.allocateFrom(recModel);
         MemorySegment dict = arena.allocateFrom(dictPath);
         MemorySegment handle = call(hCreate, det, rec, dict);
-        if (handle == null || handle.equals(MemorySegment.NULL)) return List.of();
+        if (handle == null || handle.equals(MemorySegment.NULL)) {
+            // Never a silent empty list: an OCR failure must be distinguishable
+            // from "the image contained no text" (plan C08/C12).
+            throw new IllegalStateException("kylin_ocr_create failed: " + lastError());
+        }
         try {
             MemorySegment src = arena.allocateFrom(ValueLayout.JAVA_BYTE, rgb);
-            MemorySegment outBuf = arena.allocate(STRUCT_SIZE * maxResults);
+            MemorySegment outBuf = arena.allocate(OCR_RESULT_SIZE * maxResults);
             MemorySegment countSeg = arena.allocate(ValueLayout.JAVA_INT);
             int ret = call(hRecognize, handle, src, width, height,
                     outBuf, maxResults, countSeg);
-            if (ret != 0) return List.of();
+            if (ret != 0) {
+                throw new IllegalStateException("kylin_ocr_recognize failed: "
+                        + lastError());
+            }
             int count = countSeg.get(ValueLayout.JAVA_INT, 0L);
             List<OcrResult> out = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                long base = i * STRUCT_SIZE;
+                long base = i * OCR_RESULT_SIZE;
                 float[] box = new float[8];
                 for (int b = 0; b < 8; b++) {
-                    box[b] = outBuf.get(ValueLayout.JAVA_FLOAT, base + b * 4L);
+                    box[b] = outBuf.get(ValueLayout.JAVA_FLOAT,
+                            base + BOX_OFFSET + b * 4L);
                 }
-                int textLen = outBuf.get(ValueLayout.JAVA_INT, base + 32L);
+                int textLen = outBuf.get(ValueLayout.JAVA_INT,
+                        base + TEXT_LEN_OFFSET);
                 String text;
                 // Defensive clamp: trust the contract (text_len <= 1023) but never
-                // read past the 1024-byte text buffer into the neighbouring struct.
-                int len = textLen > 0 ? Math.min(textLen, 1024) : 0;
+                // read past the text buffer into the neighbouring struct.
+                int len = textLen > 0 ? Math.min(textLen, (int) TEXT_CAPACITY) : 0;
                 if (len > 0) {
                     byte[] bytes = new byte[len];
                     for (int t = 0; t < len; t++) {
-                        bytes[t] = outBuf.get(ValueLayout.JAVA_BYTE, base + 36L + t);
+                        bytes[t] = outBuf.get(ValueLayout.JAVA_BYTE,
+                                base + TEXT_OFFSET + t);
                     }
                     text = new String(bytes, StandardCharsets.UTF_8);
                 } else {
                     text = "";
                 }
-                float conf = outBuf.get(ValueLayout.JAVA_FLOAT, base + 1060L);
+                float conf = outBuf.get(ValueLayout.JAVA_FLOAT,
+                        base + CONFIDENCE_OFFSET);
                 out.add(new OcrResult(box, text, conf));
             }
             return out;

@@ -158,10 +158,33 @@ steps:
       # E2E fixtures are DERIVED (test/core/testfiles -> raw RGB in $TMPDIR), so
       # the harness needs Pillow/numpy; neither is part of the core test tier.
       - python3 -m pip install --user --quiet pillow numpy
+      # ── JDK 22 for the java sample (plan §7 P1.4) ──────────────────────────
+      # `wrappers/java` uses the FINAL Panama API (`java.lang.foreign`, JEP 454),
+      # standard only in JDK 22+; this agent carries JDK 21. Provisioned into
+      # ~/dev-tools so the system JDK stays untouched. Maven is deliberately not
+      # installed: the wrapper has no Maven test target and the sample compiles it
+      # with `javac --release 22`.
+      - export JAVA22_HOME="/Users/kylin/dev-tools/jdk-22"
+      - |
+        if [ ! -x "$JAVA22_HOME/bin/javac" ]; then
+          mkdir -p "/Users/kylin/dev-tools"
+          JDK_OK=""
+          for attempt in 1 2 3; do
+            if curl -fsSL -o /tmp/jdk22.tar.gz "https://api.adoptium.net/v3/binary/latest/22/ga/mac/x64/jdk/hotspot/normal/eclipse"; then JDK_OK=1; break; fi
+            echo "jdk22 download attempt $attempt failed; retrying in 10s"; sleep 10
+          done
+          if [ -z "$JDK_OK" ]; then echo "ERROR: JDK 22 not downloadable (see the log above)"; exit 1; fi
+          rm -rf "$JAVA22_HOME" && mkdir -p "$JAVA22_HOME" && tar -xzf /tmp/jdk22.tar.gz -C "$JAVA22_HOME" --strip-components=1
+        fi
+      - export JAVA_HOME="$JAVA22_HOME"
+      - export PATH="$JAVA_HOME/bin:$PATH"
+      - javac -version
       - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
       # `test --strict` runs AFTER the build: the e2e gate requires the sample
       # built above (R-12 makes "nothing ran" a failure, not a skip).
-      - python3 "$SCRIPT" test --lang cpp,dart,python --version "$TAG" --strict
+      # `--e2e-langs` adds the java and swift samples, which are source-consumed
+      # bindings rather than deliverable `--lang` values.
+      - python3 "$SCRIPT" test --lang cpp,dart,python --e2e-langs cpp,python,dart,java,swift --version "$TAG" --strict
       # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` and
       # `python-any` bindings. One host per `-any` (Rule 15/20): the bindings are
       # platform-independent, so ci-macos and release-macos never collide in build/dist/.

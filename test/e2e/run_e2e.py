@@ -20,6 +20,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +60,25 @@ def _loader_env(lib_dir, extra_dirs=()):
     return env
 
 
+def _runner_command(sample):
+    """Return the argv prefix that launches ONE sample (plan §4.2).
+
+    `--sample` is the language's entry point, so it may be a compiled binary, a
+    Python module (launched with the active interpreter) or the sample's own
+    `run.cmd` / `run.sh` wrapper. Every shape is launched the same way by the
+    caller; nothing about the case contract depends on which one is used.
+    """
+    path = Path(sample)
+    suffix = path.suffix.lower()
+    if suffix == ".py":
+        return [sys.executable, str(path)]
+    if suffix in (".cmd", ".bat"):
+        return [os.environ.get("COMSPEC", "cmd.exe"), "/c", str(path)]
+    if suffix == ".sh":
+        return ["sh", str(path)]
+    return [str(path)]
+
+
 def _run_sample(args):
     if not os.path.isfile(args.sample):
         print("e2e: no runner at %s (the sample is the runner; run "
@@ -74,8 +94,7 @@ def _run_sample(args):
     # reusing the previous JSON would turn a broken load into a green verdict.
     if out_path.exists():
         out_path.unlink()
-    command = [
-        args.sample,
+    command = _runner_command(args.sample) + [
         "--fixtures", str(args.fixtures),
         "--models", str(args.models),
         "--lib-dir", str(args.lib_dir),
@@ -94,7 +113,8 @@ def _run_sample(args):
               "failure, not a case result" % completed.returncode, file=sys.stderr)
         return None, EXIT_FAIL
     if not out_path.is_file():
-        print("e2e: the runner wrote no JSON at %s" % out_path, file=sys.stderr)
+        print("e2e: the runner wrote no JSON at %s (exit %d)"
+              % (out_path, completed.returncode), file=sys.stderr)
         return None, EXIT_FAIL
     try:
         return json.loads(out_path.read_text(encoding="utf-8")), EXIT_OK
@@ -103,18 +123,214 @@ def _run_sample(args):
         return None, EXIT_FAIL
 
 
-def _validate_inventory(raw):
+def _validate_inventory(raw, expected_lang=None):
     """Reject a runner that omits required cases or invents unknown ones."""
+    lang = raw.get("lang")
+    if expected_lang and lang != expected_lang:
+        # The runner declares its language; the gate must not let it declare a
+        # language with weaker obligations than the one it is actually grading.
+        return ["runner reported lang=%r but %r was requested"
+                % (lang, expected_lang)]
     reported = [case.get("id") for case in raw.get("cases", [])]
     if len(reported) != len(set(reported)):
         return ["duplicate case id in the runner output"]
     unknown = [case_id for case_id in reported if case_id not in cases.case_ids()]
     if unknown:
         return ["runner reported unknown case id(s): %s" % unknown]
-    missing = [case_id for case_id in cases.PHASE0_REQUIRED if case_id not in reported]
+    # Plan §5.2: cpp owns C09 (lifecycle/leak); wrapper languages own the shared
+    # set plus the det/rec-dependent cases. Requiredness is per-language, never
+    # narrowed by what the runner chose to report.
+    missing = [case_id for case_id in cases.required_for(lang)
+               if case_id not in reported]
     if missing:
         return ["runner omitted required case(s): %s" % ", ".join(missing)]
     return []
+
+
+def _compare_with_peers(raw, peers):
+    """C13 — cross-language agreement (plan §5.2).
+
+    Every language must produce the SAME observable result as its peers, so the
+    comparison is against the runner's own siblings, not only against the golden:
+    two languages can both drift while each still "passes" its own tolerance.
+    A peer that did not report a required case is a failure, not a silent skip —
+    otherwise a truncated capture would make C13 vacuously green.
+    """
+    actual = {case.get("id"): (case.get("detail") or {})
+              for case in raw.get("cases", [])}
+    problems = []
+    for peer_path, peer in peers:
+        peer_lang = peer.get("lang")
+        if not peer_lang or peer_lang == raw.get("lang"):
+            problems.append("%s: peer is not a different language (%r)"
+                            % (peer_path, peer_lang))
+            continue
+        peer_cases = {case.get("id"): (case.get("detail") or {})
+                      for case in peer.get("cases", [])}
+        missing = [case_id for case_id in cases.required_for(peer_lang)
+                   if case_id not in peer_cases]
+        if missing:
+            problems.append("%s: peer %s did not report %s"
+                            % (peer_path, peer_lang, ", ".join(missing)))
+            continue
+        problems.extend(_compare_pair(actual, peer_cases, peer_lang))
+    return problems
+
+
+def _compare_pair(actual, peer_cases, peer_lang):
+    problems = []
+
+    def note(case_id, message):
+        problems.append("C13 vs %s %s: %s" % (peer_lang, case_id, message))
+
+    def value(case_id, key):
+        """A key the peer reported must exist on both sides to be compared."""
+        peer_detail = peer_cases.get(case_id, {})
+        own_detail = actual.get(case_id, {})
+        if key not in peer_detail:
+            note(case_id, "'%s' missing from the peer's detail" % key)
+            return None
+        if key not in own_detail:
+            note(case_id, "'%s' missing from this language's detail" % key)
+            return None
+        return own_detail[key], peer_detail[key]
+
+    for case_id, key in (("C02", "orientation"), ("C03", "orientation"),
+                         ("C07", "bytes"), ("C04", "count"), ("C04", "inBounds"),
+                         ("C05", "text"), ("C17", "text")):
+        pair = value(case_id, key)
+        if pair and pair[0] != pair[1]:
+            note(case_id, "%s differs (%r vs %r)" % (key, pair[0], pair[1]))
+    for case_id, key, tolerance in (("C05", "confidence", 1e-3),
+                                    ("C04", "minScore", 1e-3)):
+        pair = value(case_id, key)
+        if pair and abs(float(pair[0]) - float(pair[1])) > tolerance:
+            note(case_id, "%s differs by more than %g" % (key, tolerance))
+    peer_c06 = {item.get("name"): (item.get("result") or {})
+                for item in peer_cases.get("C06", {}).get("fixtures", [])}
+    own_c06 = {item.get("name"): (item.get("result") or {})
+               for item in actual.get("C06", {}).get("fixtures", [])}
+    if not peer_c06:
+        note("C06", "the peer reported no fixture results")
+    own_only = sorted(set(own_c06) - set(peer_c06))
+    if own_only:
+        note("C06", "fixtures missing from the peer: %s" % ", ".join(own_only))
+    for name in sorted(peer_c06):
+        peer_result = peer_c06[name]
+        own_result = own_c06.get(name)
+        if own_result is None:
+            note("C06", "fixture '%s' missing from this language" % name)
+            continue
+        if own_result.get("text") != peer_result.get("text"):
+            note("C06", "fixture '%s' text differs" % name)
+        if own_result.get("blocks") != peer_result.get("blocks"):
+            note("C06", "fixture '%s' block count differs (%s vs %s)"
+                 % (name, own_result.get("blocks"), peer_result.get("blocks")))
+        if abs(float(own_result.get("avgConfidence", 0.0))
+               - float(peer_result.get("avgConfidence", 0.0))) > 1e-3:
+            note("C06", "fixture '%s' confidence differs by > 1e-3" % name)
+    return problems
+
+
+def _probe_missing_core(args):
+    """C14 — an empty lib dir must be a loud failure, never a language fallback.
+
+    The probe invokes the SAME runner with an empty `--lib-dir` on ONE cheap case
+    (C01). A sample may write a report here (a load failure is legitimately case
+    C01's failure), so the assertion is on the CONTENT: nothing may pass, no OCR
+    text may be produced, and the exit code must be non-zero. That is exactly the
+    "no pure-language fallback" property — a sample that silently reimplemented
+    decoding in its own language would report passes here.
+    """
+    with tempfile.TemporaryDirectory(prefix="kylinocr-c14-") as empty:
+        # Control first: the SAME runner, the SAME case, the REAL lib dir. If the
+        # control does not pass, a later failure cannot be attributed to the
+        # missing core — that would let an unrelated crash (bad fixture path,
+        # missing runtime DLL) masquerade as "no fallback".
+        control_code, control_report, control_message = _probe_run(
+            args, args.lib_dir, Path(empty) / "control.json",
+            loader_lib_dir=args.lib_dir)
+        if control_code != 0 or not control_report:
+            return (False, "control run with the real core failed (exit %d: %s)"
+                    % (control_code, control_message or "no report"), "")
+        control_passed = [case.get("id") for case in control_report.get("cases", [])
+                          if case.get("status") == "pass"]
+        if "C01" not in control_passed:
+            return (False, "control run did not pass C01, so C14 cannot be attributed",
+                    control_message)
+        probe_code, _, last_line = _probe_run(args, empty,
+                                             Path(empty) / "missing-core.json")
+        if probe_code == 0:
+            return False, "the runner exited 0 with no core present", last_line
+        if not (Path(empty) / "missing-core.json").is_file():
+            # The loudest possible failure: the process could not even run.
+            return (True, "", "the runner could not start without the core (%s)"
+                    % (last_line or "no output"))
+        try:
+            probe = json.loads((Path(empty) / "missing-core.json")
+                               .read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            return False, "the runner wrote an unreadable report: %s" % error, last_line
+        passed = [case.get("id") for case in probe.get("cases", [])
+                  if case.get("status") == "pass"]
+        if passed:
+            return (False, "the runner passed %s with no core present"
+                    % ", ".join(passed), last_line)
+        produced = [case.get("id") for case in probe.get("cases", [])
+                    if _detail_has_text(case.get("detail"))]
+        if produced:
+            return (False, "the runner produced OCR text with no core present (%s)"
+                    % ", ".join(produced), last_line)
+        return (True, "", "no case passed and no text was produced (%s)"
+                % (last_line or "no case passed"))
+
+
+def _detail_has_text(detail):
+    """True when any OCR text (including nested C06 fixture results) was produced."""
+    if isinstance(detail, dict):
+        for key, item in detail.items():
+            if key in ("text", "firstText") and isinstance(item, str) and item.strip():
+                return True
+            if _detail_has_text(item):
+                return True
+    elif isinstance(detail, list):
+        return any(_detail_has_text(item) for item in detail)
+    return False
+
+
+def _probe_run(args, lib_dir, out_path, loader_lib_dir=None):
+    """Run the sample once with `lib_dir`; return (exit code, report, last line).
+
+    `lib_dir` is the value handed to the sample via `--lib-dir`. `loader_lib_dir`
+    is what goes on the loader path: the control run needs the REAL stage there
+    (otherwise a statically imported core DLL fails at process start and the
+    control fails for the wrong reason), while the missing-core probe leaves it
+    empty so that "refuses to start" is a genuine observation.
+    """
+    command = _runner_command(args.sample) + [
+        "--fixtures", str(args.fixtures),
+        "--models", str(args.models),
+        "--lib-dir", str(lib_dir),
+        "--out", str(out_path),
+        "--threads", "1",
+        "--case", "C01",
+    ]
+    try:
+        completed = subprocess.run(command,
+                                   env=_loader_env(loader_lib_dir, args.loader_dir),
+                                   check=False, capture_output=True, text=True,
+                                   timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, None, "probe could not run: %s" % error
+    message = (completed.stderr or completed.stdout or "").strip()
+    last_line = message.splitlines()[-1][:200] if message else ""
+    report = None
+    if out_path.is_file():
+        try:
+            report = json.loads(out_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            report = None
+    return completed.returncode, report, last_line
 
 
 def _golden_case(golden, case_id):
@@ -252,6 +468,14 @@ def main(argv=None):
     parser.add_argument("--golden", default=str(HERE / "golden.json"))
     parser.add_argument("--out", required=True, help="report path")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--expect-lang", default=None, metavar="LANG",
+                        help="language the runner must declare; the gate then "
+                             "enforces that language's case set instead of "
+                             "trusting the runner's self-declaration")
+    parser.add_argument("--compare-with", action="append", default=[],
+                        metavar="RAW_JSON",
+                        help="another language's raw capture; enables C13 "
+                             "(cross-language agreement). Repeatable.")
     parser.add_argument("--strict", action="store_true",
                         help="turn SKIP into FAIL (R-12)")
     parser.add_argument("--update-golden", action="store_true",
@@ -289,7 +513,7 @@ def main(argv=None):
     if raw.get("schema") != SCHEMA:
         issues.append("runner schema is %r, expected %r"
                       % (raw.get("schema"), SCHEMA))
-    issues.extend(_validate_inventory(raw))
+    issues.extend(_validate_inventory(raw, args.expect_lang))
 
     golden_path = Path(args.golden)
     golden = {"cases": {}}
@@ -307,9 +531,43 @@ def main(argv=None):
                       "then commit it)" % golden_path)
 
     reported = {case.get("id"): case for case in raw.get("cases", [])}
+    peers = []
+    for peer_path in args.compare_with:
+        try:
+            peer_raw = json.loads(Path(peer_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            issues.append("C13 peer report unreadable at %s: %s" % (peer_path, error))
+            continue
+        peers.append((peer_path, peer_raw))
     results = []
     for case in cases.CASES:
         case_id = case["id"]
+        if case_id == "C13":
+            # Plan §5.2 C13: cross-language agreement is a pipeline gate, so it is
+            # evaluated only when a peer capture is supplied — never assumed green.
+            if not peers:
+                results.append({
+                    "id": case_id, "name": case["name"], "scope": "pipeline",
+                    "status": "na",
+                    "reason": cases.PIPELINE_REASONS.get(case_id, "no peer report"),
+                })
+                continue
+            problems = _compare_with_peers(raw, peers)
+            results.append({
+                "id": case_id, "name": case["name"], "scope": "pipeline",
+                "status": "pass" if not problems else "fail",
+                "reason": "; ".join(problems),
+            })
+            continue
+        if case_id == "C14":
+            # Plan §5.2 C14: the probe re-invokes the runner with an empty lib dir.
+            passed, reason, message = _probe_missing_core(args)
+            results.append({
+                "id": case_id, "name": case["name"], "scope": "pipeline",
+                "status": "pass" if passed else "fail",
+                "reason": reason if not passed else message,
+            })
+            continue
         if case["scope"] == "pipeline":
             results.append({
                 "id": case_id, "name": case["name"], "scope": "pipeline",
@@ -319,6 +577,15 @@ def main(argv=None):
             continue
         raw_case = reported.get(case_id)
         if raw_case is None:
+            # Plan §5.2: C09 (lifecycle/leak) is owned by cpp; a wrapper sample
+            # is not required to repeat it, so its absence is "not applicable"
+            # for that language rather than a failure.
+            if case_id not in cases.required_for(raw.get("lang")):
+                results.append({"id": case_id, "name": case["name"],
+                                "scope": "sample", "status": "na",
+                                "reason": "not required for %s samples"
+                                          % raw.get("lang")})
+                continue
             results.append({"id": case_id, "name": case["name"], "scope": "sample",
                             "status": "fail", "reason": "case not reported by runner"})
             continue

@@ -2,14 +2,17 @@
 
 Iron rule (kylin-sdk-architecture.md): zero OCR logic. This package only
 marshals native types and bridges lifecycle over ``libkylin_ocr`` /
-``libkylin_cls`` — the C ABI declared in
-``core/local/OCR/PaddleOCR/include/kylin_ocr.h`` and
+``libkylin_cls`` / ``libkylin_det`` / ``libkylin_rec`` — the C ABI declared in
+``core/local/OCR/PaddleOCR/include/kylin_ocr.h``,
+``core/local/OCR/PaddleOCR/det/include/kylin_det.h``,
+``core/local/OCR/PaddleOCR/rec/include/kylin_rec.h`` and
 ``core/local/RotationDetect/PaddleDetect/cls/include/kylin_cls.h``.
 
 The native libraries are platform-specific and published as separate
 per-platform assets (``kylinocr-<ver>-<os>-<arch>.tar.gz``). Set
-``KYLIN_OCR_LIB_DIR`` to the directory holding ``libkylin_ocr.{so,dylib,dll}``
-and ``libkylin_cls.{so,dylib,dll}`` before calling the API, or drop the libs
+``KYLIN_OCR_LIB_DIR`` to the directory holding ``libkylin_ocr.{so,dylib,dll}``,
+``libkylin_cls.{so,dylib,dll}``, ``libkylin_det.{so,dylib,dll}`` and
+``libkylin_rec.{so,dylib,dll}`` before calling the API, or drop the libs
 next to this package / under a ``lib/`` subdir.
 """
 
@@ -18,12 +21,15 @@ import os
 import platform
 
 __all__ = [
-    "KylinOcr", "KylinCls", "KylinOcrResult", "rotate180",
-    "last_ocr_error", "last_cls_error", "set_lib_dir",
+    "KylinOcr", "KylinCls", "KylinDet", "KylinRec",
+    "KylinOcrResult", "KylinTextBox", "rotate180",
+    "last_ocr_error", "last_cls_error", "last_det_error", "last_rec_error",
+    "set_lib_dir",
 ]
 
 _LIB_DIR = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
-_libs = {"kylin_ocr": None, "kylin_cls": None}
+_libs = {"kylin_ocr": None, "kylin_cls": None,
+         "kylin_det": None, "kylin_rec": None}
 
 
 def set_lib_dir(path):
@@ -157,6 +163,15 @@ class KylinOcrResult(ctypes.Structure):
         ("text_len", ctypes.c_int),
         ("text", ctypes.c_char * 1024),
         ("confidence", ctypes.c_float),
+    ]
+
+
+class KylinTextBox(ctypes.Structure):
+    # Mirror of `struct KylinTextBox` in kylin_det.h (16 + 16 + 4 = 36 bytes).
+    _fields_ = [
+        ("x", ctypes.c_float * 4),
+        ("y", ctypes.c_float * 4),
+        ("score", ctypes.c_float),
     ]
 
 
@@ -300,3 +315,136 @@ class KylinCls:
 
 def last_cls_error():
     return _cls_lib().kylin_cls_last_error_message().decode("utf-8", "replace")
+
+
+# --- text detection (kylin_det.h) ---
+
+def _det_lib():
+    lib = _load("kylin_det")
+    if not hasattr(lib, "_wrapped"):
+        lib.kylin_det_create.restype = ctypes.c_void_p
+        lib.kylin_det_create.argtypes = [ctypes.c_char_p]
+        lib.kylin_det_detect.restype = ctypes.c_int
+        lib.kylin_det_detect.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int,
+            ctypes.c_int, ctypes.POINTER(KylinTextBox), ctypes.c_int,
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        lib.kylin_det_destroy.restype = None
+        lib.kylin_det_destroy.argtypes = [ctypes.c_void_p]
+        lib.kylin_det_last_error_message.restype = ctypes.c_char_p
+        lib.kylin_det_last_error_message.argtypes = []
+        lib._wrapped = True
+    return lib
+
+
+class KylinDet:
+    """Text detector (wraps ``KylinDet*`` from kylin_det.h)."""
+
+    def __init__(self, model_path):
+        lib = _det_lib()
+        self._handle = lib.kylin_det_create(_enc(model_path))
+        if not self._handle:
+            raise RuntimeError("kylin_det_create failed: %s" % last_det_error())
+
+    def detect(self, rgb_data, width, height, max_boxes=256):
+        """Detect text boxes on RGB HWC uint8 data.
+
+        Returns a list of dicts ``{"x": [4 floats], "y": [4 floats],
+        "score": float}``. `rgb_data` must be exactly ``width * height * 3``
+        bytes.
+        """
+        lib = _det_lib()
+        out = (KylinTextBox * max_boxes)()
+        count = ctypes.c_int(0)
+        rc = lib.kylin_det_detect(
+            self._handle, _buf(rgb_data, width * height * 3), width, height,
+            out, max_boxes, ctypes.byref(count))
+        if rc != 0:
+            raise RuntimeError("kylin_det_detect failed: %s" % last_det_error())
+        results = []
+        for i in range(count.value):
+            b = out[i]
+            results.append({
+                "x": [b.x[j] for j in range(4)],
+                "y": [b.y[j] for j in range(4)],
+                "score": b.score,
+            })
+        return results
+
+    def __del__(self):
+        handle = getattr(self, "_handle", None)
+        if handle:
+            try:
+                _det_lib().kylin_det_destroy(handle)
+            except Exception:
+                pass
+
+
+def last_det_error():
+    return _det_lib().kylin_det_last_error_message().decode("utf-8", "replace")
+
+
+# --- text recognition (kylin_rec.h) ---
+
+def _rec_lib():
+    lib = _load("kylin_rec")
+    if not hasattr(lib, "_wrapped"):
+        lib.kylin_rec_create.restype = ctypes.c_void_p
+        lib.kylin_rec_create.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        lib.kylin_rec_recognize.restype = ctypes.c_int
+        lib.kylin_rec_recognize.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int,
+            ctypes.c_int, ctypes.POINTER(ctypes.c_char), ctypes.c_int,
+            ctypes.POINTER(ctypes.c_float),
+        ]
+        lib.kylin_rec_destroy.restype = None
+        lib.kylin_rec_destroy.argtypes = [ctypes.c_void_p]
+        lib.kylin_rec_last_error_message.restype = ctypes.c_char_p
+        lib.kylin_rec_last_error_message.argtypes = []
+        lib._wrapped = True
+    return lib
+
+
+class KylinRec:
+    """Single-line text recognizer (wraps ``KylinRec*`` from kylin_rec.h)."""
+
+    def __init__(self, model_path, dict_path):
+        lib = _rec_lib()
+        self._handle = lib.kylin_rec_create(_enc(model_path), _enc(dict_path))
+        if not self._handle:
+            raise RuntimeError("kylin_rec_create failed: %s" % last_rec_error())
+
+    def recognize(self, rgb_data, width, height, out_text_size=1024):
+        """Recognize one line of text in RGB HWC uint8 data.
+
+        Returns ``{"text": str, "confidence": float}``. The rec API has no
+        ``text_len``: the caller buffer is NUL-terminated UTF-8, and the text
+        is decoded exactly as native wrote it (no padding). `rgb_data` must be
+        exactly ``width * height * 3`` bytes.
+        """
+        lib = _rec_lib()
+        out_text = ctypes.create_string_buffer(out_text_size)
+        confidence = ctypes.c_float(0.0)
+        rc = lib.kylin_rec_recognize(
+            self._handle, _buf(rgb_data, width * height * 3), width, height,
+            out_text, out_text_size, ctypes.byref(confidence))
+        if rc != 0:
+            raise RuntimeError("kylin_rec_recognize failed: %s"
+                               % last_rec_error())
+        return {
+            "text": out_text.value.decode("utf-8", "replace"),
+            "confidence": confidence.value,
+        }
+
+    def __del__(self):
+        handle = getattr(self, "_handle", None)
+        if handle:
+            try:
+                _rec_lib().kylin_rec_destroy(handle)
+            except Exception:
+                pass
+
+
+def last_rec_error():
+    return _rec_lib().kylin_rec_last_error_message().decode("utf-8", "replace")
