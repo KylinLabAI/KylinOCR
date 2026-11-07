@@ -142,8 +142,13 @@ steps:
       - set "ONNXRUNTIME_LIBDIR=%ORT_HOME%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_HOME%\include"
       - set "PATH=%ORT_HOME%\lib;%PATH%"
-      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
+      # E2E fixtures are DERIVED (test/core/testfiles -> raw RGB in %TEMP%), so
+      # the harness needs Pillow/numpy; neither is part of the core test tier.
+      - python -m pip install --disable-pip-version-check --quiet pillow numpy
       - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict
+      # `test --strict` runs AFTER the build: the e2e gate requires the sample
+      # built above, and R-12 makes "nothing ran" a failure, not a skip.
+      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
       # ── ohos-arm64 (cross via the OHOS SDK — P0-3 follow-up) ──
       # OHOS_SDK_ROOT is exported in the workflow env below; the OHOS NDK
@@ -208,7 +213,7 @@ steps:
       # So the PATH below is spelled out in full and the Windows entries are deliberately
       # dropped — they are host-side tools a Linux build never invokes, and they are the only
       # source of the spaces/parentheses. cmake comes from ~/dev-tools, the rest from /usr.
-      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export KYLINMASK_DIR=$(wslpath -u '%CD%')/vendor-kylinmask-linux/pkg; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; python3 -m ensurepip --user || true; python3 -m pip install --user --break-system-packages --quiet pillow numpy || true; python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       # ── hand-off to the hub: run-time-built UNC + robocopy ───────────────────
       - set "BS=\"

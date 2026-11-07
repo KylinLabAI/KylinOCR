@@ -46,7 +46,7 @@ static constexpr float DET_THRESHOLD = 0.3f;      // binarization threshold
 static constexpr int   DET_MAX_SIDE  = 960;       // max image side after resize
 static constexpr int   DET_MIN_AREA  = 16;        // min component area (pixels)
 static constexpr float DET_UNCLIP_RATIO = 1.6f;   // box expansion ratio
-static constexpr float DET_BOX_MIN_SCORE = 0.3f;  // min box score to keep
+static constexpr float DET_BOX_MIN_SCORE = 0.5f;  // min mean-probability to keep
 
 // ImageNet normalization (standard for PaddleOCR det)
 static constexpr float MEAN[3] = {0.485f, 0.456f, 0.406f};
@@ -133,18 +133,20 @@ static int find_connected_components(
     return current_label;
 }
 
-/// Collect all pixel coordinates belonging to a given label.
-static std::vector<kylin::Point> collect_component_pixels(
-    const std::vector<int>& labels, int width, int height, int target_label) {
-    std::vector<kylin::Point> pixels;
+/// Collect the pixels of every component in a single pass.
+static void collect_component_pixels(
+    const std::vector<int>& labels, int width, int height, int num_components,
+    std::vector<std::vector<kylin::Point>>& pixels) {
+    pixels.assign(static_cast<size_t>(num_components) + 1, {});
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            if (labels[y * width + x] == target_label) {
-                pixels.push_back({static_cast<float>(x), static_cast<float>(y)});
+            const int label = labels[y * width + x];
+            if (label > 0) {
+                pixels[static_cast<size_t>(label)].push_back(
+                    {static_cast<float>(x), static_cast<float>(y)});
             }
         }
     }
-    return pixels;
 }
 
 int kylin_det_detect(KylinDet* handle,
@@ -235,22 +237,34 @@ int kylin_det_detect(KylinDet* handle,
 
     // --- Postprocessing ---
 
-    // Step 1: Sigmoid + threshold → binary map at output resolution
-    std::vector<uint8_t> bin_map(static_cast<size_t>(out_w) * out_h, 0);
+    // Step 1: the segmentation map is expected as probabilities. The pinned
+    // PP-OCRv4 export already ends in Sigmoid (`sigmoid_0.tmp_0`), so its
+    // output *is* a probability map — applying Sigmoid a second time maps
+    // every background pixel to ~0.5 and merges the whole page into one blob.
+    // Older exports stop at logits, so decide from the tensor range once.
+    bool output_is_probability = true;
     for (int i = 0; i < out_w * out_h; ++i) {
-        // Sigmoid
-        const float prob = 1.0f / (1.0f + std::exp(-seg_data[i]));
-        bin_map[i] = (prob > DET_THRESHOLD) ? 1 : 0;
+        if (seg_data[i] < 0.0f || seg_data[i] > 1.0f) {
+            output_is_probability = false;
+            break;
+        }
     }
 
-    // Step 2: Upsample binary map to original image size using nearest neighbor.
-    // We scale directly from (out_w, out_h) to (width, height).
+    // Step 2: upsample to the original image size (nearest neighbour),
+    // keeping the probability so each box can be scored, then binarize.
+    std::vector<float> full_prob(static_cast<size_t>(width) * height, 0.0f);
     std::vector<uint8_t> full_bin(static_cast<size_t>(width) * height, 0);
     for (int y = 0; y < height; ++y) {
         const int sy = std::min(y * out_h / height, out_h - 1);
         for (int x = 0; x < width; ++x) {
             const int sx = std::min(x * out_w / width, out_w - 1);
-            full_bin[y * width + x] = bin_map[sy * out_w + sx];
+            const float raw = seg_data[sy * out_w + sx];
+            const float prob = output_is_probability
+                                   ? raw
+                                   : 1.0f / (1.0f + std::exp(-raw));
+            const size_t index = static_cast<size_t>(y) * width + x;
+            full_prob[index] = prob;
+            full_bin[index] = (prob > DET_THRESHOLD) ? 1 : 0;
         }
     }
 
@@ -258,19 +272,27 @@ int kylin_det_detect(KylinDet* handle,
     std::vector<int> labels;
     const int num_components = find_connected_components(full_bin, width, height, labels);
 
+    std::vector<std::vector<kylin::Point>> component_pixels;
+    collect_component_pixels(labels, width, height, num_components, component_pixels);
+
     // Step 4: For each component, compute minAreaRect + unclip
     int box_count = 0;
     for (int label = 1; label <= num_components && box_count < max_boxes; ++label) {
-        auto pixels = collect_component_pixels(labels, width, height, label);
+        const auto& pixels = component_pixels[static_cast<size_t>(label)];
         if (static_cast<int>(pixels.size()) < DET_MIN_AREA) continue;
 
         // Compute minAreaRect
         kylin::RotatedRect rect = kylin::min_area_rect(pixels);
 
-        // Compute box score: average segmentation probability inside the box
-        // (simplified: use the component size / total image area as a proxy)
-        float score = static_cast<float>(pixels.size()) / (width * height);
-        score = std::min(score, 1.0f);
+        // Box score: mean segmentation probability over the component, which
+        // is what "how sure is the model that this is text" means for DB.
+        float score_sum = 0.0f;
+        for (const auto& pixel : pixels) {
+            score_sum += full_prob[static_cast<size_t>(pixel.y) * width +
+                                   static_cast<size_t>(pixel.x)];
+        }
+        const float score = score_sum / static_cast<float>(pixels.size());
+        if (score < DET_BOX_MIN_SCORE) continue;
 
         // Unclip (expand) the box
         kylin::Point corners[4];

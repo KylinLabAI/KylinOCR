@@ -39,6 +39,20 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# iOS ships a STATIC core (F-03). A dylib inside an app bundle has no stable
+# @rpath slot and dynamic loading of downloaded code is forbidden, so consumers
+# (SwiftPM binary target / XCFramework) link the archive into the app. Every
+# other target keeps the shared-library deliverable the wrappers dlopen.
+# `build.py` drives the iOS slice with `-DCMAKE_OSX_SYSROOT=iphoneos` without a
+# toolchain file, so CMAKE_SYSTEM_NAME stays "Darwin"; testing the system name
+# alone would leave the iOS slice shared. Match either signal.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_OSX_SYSROOT MATCHES "iphone")
+    set(KYLIN_CORE_LIB_TYPE STATIC)
+else()
+    set(KYLIN_CORE_LIB_TYPE SHARED)
+endif()
+message(STATUS "Kylin core library type: ${KYLIN_CORE_LIB_TYPE}")
+
 # Windows/MSVC does not export symbols from a DLL unless they are marked
 # __declspec(dllexport) or a .def file is supplied. Without exports, MSVC
 # generates NO import library (.lib) for kylin_det / kylin_rec, and linking
@@ -146,7 +160,7 @@ set(DET_DIR       ${OCR_DIR}/det)
 set(REC_DIR       ${OCR_DIR}/rec)
 
 # --- cls library (direction classification, RotationDetect) ---
-add_library(kylin_cls SHARED
+add_library(kylin_cls ${KYLIN_CORE_LIB_TYPE}
     ${CLS_DIR}/src/kylin_cls.cpp
 )
 target_include_directories(kylin_cls PRIVATE
@@ -157,7 +171,7 @@ target_include_directories(kylin_cls PRIVATE
 target_link_libraries(kylin_cls ${ONNXRUNTIME_LIB})
 
 # --- det library (text detection, DB) ---
-add_library(kylin_det SHARED
+add_library(kylin_det ${KYLIN_CORE_LIB_TYPE}
     ${DET_DIR}/src/kylin_det.cpp
 )
 target_include_directories(kylin_det PRIVATE
@@ -168,7 +182,7 @@ target_include_directories(kylin_det PRIVATE
 target_link_libraries(kylin_det ${ONNXRUNTIME_LIB})
 
 # --- rec library (text recognition, SVTR-LCNet) ---
-add_library(kylin_rec SHARED
+add_library(kylin_rec ${KYLIN_CORE_LIB_TYPE}
     ${REC_DIR}/src/kylin_rec.cpp
 )
 target_include_directories(kylin_rec PRIVATE
@@ -181,7 +195,7 @@ target_link_libraries(kylin_rec ${ONNXRUNTIME_LIB})
 # --- ocr library (combined det + rec pipeline) ---
 # Static link against det + rec objects so the combined lib is self-contained
 # and consumers only need to link libkylin_ocr (plus cls separately).
-add_library(kylin_ocr SHARED
+add_library(kylin_ocr ${KYLIN_CORE_LIB_TYPE}
     ${OCR_DIR}/src/kylin_ocr.cpp
     ${COMMON_SRC}
 )
@@ -211,6 +225,19 @@ if(APPLE)
     find_library(FOUNDATION_LIB Foundation)
     foreach(_t kylin_cls kylin_det kylin_rec kylin_ocr)
         target_link_libraries(${_t} ${FOUNDATION_LIB})
+        # F-04: the published slice must load on a consumer machine. Every
+        # inter-library reference resolves through @loader_path (the same lib/
+        # directory), never through a build-machine path or a Homebrew prefix.
+        # INSTALL_RPATH_USE_LINK_PATH is OFF so `cmake --install` does not
+        # re-add the dependency directories it linked from; scripts/build.py
+        # additionally rewrites any absolute LC_ID_DYLIB / LC_LOAD_DYLIB entry
+        # left by a pre-built dependency (see _fix_darwin_rpaths).
+        set_target_properties(${_t} PROPERTIES
+            INSTALL_RPATH "@loader_path"
+            INSTALL_RPATH_USE_LINK_PATH FALSE
+            BUILD_WITH_INSTALL_RPATH FALSE
+            MACOSX_RPATH ON
+        )
     endforeach()
 endif()
 # KylinMask's windows-x64 slice is a RUST STATIC LIB (rustc codegen units), so

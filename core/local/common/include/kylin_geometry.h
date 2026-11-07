@@ -181,13 +181,31 @@ inline RotatedRect min_area_rect(const std::vector<Point>& points) {
     return best;
 }
 
-/// Expand a 4-point box outward from its center by a given ratio.
-/// Used to unclip text regions detected by DB (text often extends slightly
-/// beyond the segmentation mask).
-/// @param corners 4 corner points (modified in place).
-/// @param ratio Expansion ratio (e.g. 1.5 = 50% larger).
+/// Expand a 4-point box outward by a given ratio, DB-style.
+/// Used to unclip text regions detected by DB: the segmentation map is the
+/// shrunk text kernel, so every edge moves outward by the same distance
+/// `area × ratio / perimeter` (PaddleOCR's unclip semantics). Scaling each
+/// corner away from the centre instead would leave long lines far too thin.
+/// @param corners 4 corners of a rectangle, clockwise (modified in place).
+/// @param ratio Expansion ratio (1.5 = PaddleOCR's default).
 inline void unclip_box(Point corners[4], float ratio) {
-    // Compute center
+    // Twice the polygon area (shoelace) and the perimeter.
+    const float twice_area = std::fabs(
+        (corners[0].x * corners[1].y - corners[1].x * corners[0].y) +
+        (corners[1].x * corners[2].y - corners[2].x * corners[1].y) +
+        (corners[2].x * corners[3].y - corners[3].x * corners[2].y) +
+        (corners[3].x * corners[0].y - corners[0].x * corners[3].y));
+    float perimeter = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4;
+        const float dx = corners[j].x - corners[i].x;
+        const float dy = corners[j].y - corners[i].y;
+        perimeter += std::sqrt(dx * dx + dy * dy);
+    }
+    if (perimeter <= 1e-6f) return;
+
+    const float distance = (twice_area / 2.0f) * ratio / perimeter;
+
     Point center{0, 0};
     for (int i = 0; i < 4; ++i) {
         center.x += corners[i].x;
@@ -196,10 +214,35 @@ inline void unclip_box(Point corners[4], float ratio) {
     center.x /= 4;
     center.y /= 4;
 
-    // Expand each corner away from center
+    // Rectangle axes taken from the first edge (u) and its normal (v).
+    const float ux_len = std::sqrt(
+        (corners[1].x - corners[0].x) * (corners[1].x - corners[0].x) +
+        (corners[1].y - corners[0].y) * (corners[1].y - corners[0].y));
+    if (ux_len <= 1e-6f) return;
+    const float ux = (corners[1].x - corners[0].x) / ux_len;
+    const float uy = (corners[1].y - corners[0].y) / ux_len;
+    const float vx = -uy;
+    const float vy = ux;
+
+    float half_u = 0.0f;
+    float half_v = 0.0f;
     for (int i = 0; i < 4; ++i) {
-        corners[i].x = center.x + (corners[i].x - center.x) * ratio;
-        corners[i].y = center.y + (corners[i].y - center.y) * ratio;
+        const float du = (corners[i].x - center.x) * ux +
+                         (corners[i].y - center.y) * uy;
+        const float dv = (corners[i].x - center.x) * vx +
+                         (corners[i].y - center.y) * vy;
+        half_u = std::max(half_u, std::fabs(du));
+        half_v = std::max(half_v, std::fabs(dv));
+    }
+    half_u += distance;
+    half_v += distance;
+
+    // Rebuild clockwise from the top-left corner in (u, v) space.
+    const float su[4] = {-half_u, half_u, half_u, -half_u};
+    const float sv[4] = {-half_v, -half_v, half_v, half_v};
+    for (int i = 0; i < 4; ++i) {
+        corners[i].x = center.x + su[i] * ux + sv[i] * vx;
+        corners[i].y = center.y + su[i] * uy + sv[i] * vy;
     }
 }
 

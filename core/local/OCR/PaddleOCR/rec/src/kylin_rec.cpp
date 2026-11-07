@@ -39,7 +39,11 @@ struct KylinRec {
 
 // PaddleOCR rec standard parameters
 static constexpr int REC_HEIGHT = 48;
-static constexpr int REC_MAX_WIDTH = 320;  // max input width
+// Input width follows the crop's aspect ratio (the exported graph has a
+// dynamic width axis). The cap only exists to bound latency; capping it
+// aggressively — PaddleOCR's 320 — squeezes a full-width document line
+// (≈800 px wide, 48 UTF-8 bytes per block) into unreadable glyphs.
+static constexpr int REC_MAX_WIDTH = 1600;
 static constexpr float MEAN[3] = {0.5f, 0.5f, 0.5f};
 static constexpr float STD[3]  = {0.5f, 0.5f, 0.5f};
 
@@ -61,8 +65,22 @@ static bool load_dict(const char* path, std::vector<std::string>& dict) {
     return true;
 }
 
-/// Compute softmax of a row and return the argmax index + its probability.
+/// True when a row already holds a probability distribution. The pinned
+/// PP-OCRv4 rec export ends in Softmax, so its output *is* post-softmax; other
+/// exports stop at logits. Applying softmax twice collapses every
+/// per-character probability to ~1/num_classes (observed 0.0004 vs ~0.9).
+static bool row_is_probability(const float* row, int num_classes) {
+    float sum = 0.0f;
+    for (int i = 0; i < num_classes; ++i) {
+        if (row[i] < 0.0f || row[i] > 1.0f) return false;
+        sum += row[i];
+    }
+    return std::fabs(sum - 1.0f) <= 0.05f;
+}
+
+/// Return the argmax index of one timestep and its probability.
 static void softmax_argmax(const float* row, int num_classes,
+                           bool already_probability,
                            int& out_idx, float& out_prob) {
     // Numerical stability: subtract max
     float max_val = row[0];
@@ -73,7 +91,7 @@ static void softmax_argmax(const float* row, int num_classes,
     float sum = 0.0f;
     std::vector<float> probs(num_classes);
     for (int i = 0; i < num_classes; ++i) {
-        probs[i] = std::exp(row[i] - max_val);
+        probs[i] = already_probability ? row[i] : std::exp(row[i] - max_val);
         sum += probs[i];
     }
 
@@ -222,6 +240,9 @@ int kylin_rec_recognize(KylinRec* handle,
 
     float* out_data = out_tensor.GetTensorMutableData<float>();
 
+    // Decided once from the first timestep: the pinned export is post-softmax.
+    const bool output_is_probability = row_is_probability(out_data, num_classes);
+
     // --- CTC greedy decode ---
     std::string result;
     float total_conf = 0.0f;
@@ -233,7 +254,7 @@ int kylin_rec_recognize(KylinRec* handle,
 
         int max_idx = 0;
         float max_prob = 0.0f;
-        softmax_argmax(row, num_classes, max_idx, max_prob);
+        softmax_argmax(row, num_classes, output_is_probability, max_idx, max_prob);
 
         // CTC: skip blank (index 0) and consecutive duplicates
         if (max_idx != 0 && max_idx != prev_idx) {

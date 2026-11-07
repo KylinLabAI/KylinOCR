@@ -1450,6 +1450,10 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
         run(configure, cwd=REPO_ROOT)
         run(["cmake", "--build", str(build_dir), "--config", cmake_cfg])
         run(["cmake", "--install", str(build_dir), "--config", cmake_cfg])
+        # F-04: rewrite the install tree before metadata/tar so the published
+        # slice is self-contained (relative ids, bundled runtime deps).
+        if platform_slug in ("darwin-x64", "darwin-arm64"):
+            _fix_darwin_rpaths(stage_dir, km, onnx_libdir)
         log("%s=%s" % (ENVVAR, root / "lib"))
         # Package the platform-specific native core as a deliverable asset
         # (kylinocr-<version>-<platform>.tar.gz): libs + public headers. The
@@ -1589,6 +1593,305 @@ def asset_name(version, platform_slug, ext, language=None):
     return "-".join(parts) + ext
 
 
+DESKTOP_SLUGS = ("darwin-x64", "darwin-arm64", "windows-x64",
+                 "windows-arm64", "linux-x64", "linux-arm64")
+
+# A dependency entry that already resolves relative to the loader, or a system
+# library, needs no rewrite. Everything else — a Homebrew prefix, a build
+# machine's $HOME, an absolute path from the packaging agent — is the F-04
+# load defect: the slice cannot be opened on any other machine.
+_DARWIN_ALLOWED_DEP_PREFIXES = (
+    "@rpath/", "@loader_path/", "@executable_path/",
+    "/usr/lib/", "/System/Library/", "/System/iOSSupport/",
+)
+
+
+def darwin_dep_needs_rewrite(dep_path):
+    """True when `dep_path` is a baked-in absolute path that must become `@rpath/<name>`."""
+    return not str(dep_path).strip().startswith(_DARWIN_ALLOWED_DEP_PREFIXES)
+
+
+def parse_otool_listing(output):
+    """Parse `otool -L` output into `(own_id, [dependency, ...])`.
+
+    `otool -L` prints `<library>:` then one line per load command, the FIRST of
+    which is the library's own LC_ID_DYLIB (not a dependency). Splitting on
+    " (" strips the version/offset suffix so the comparison is path-only.
+    """
+    entries = []
+    for line in output.splitlines():
+        line = line.strip()
+        if not line or line.endswith(":"):
+            continue
+        path = line.split(" (", 1)[0].strip()
+        if path:
+            entries.append(path)
+    if not entries:
+        return None, []
+    return entries[0], entries[1:]
+
+
+def parse_otool_rpaths(output):
+    """Parse `otool -l` output into the LC_RPATH paths it declares."""
+    rpaths = []
+    lines = output.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip().endswith("cmd LC_RPATH"):
+            for follow in lines[index + 1:index + 6]:
+                entry = follow.strip()
+                if entry.startswith("path "):
+                    rpaths.append(entry[len("path "):].split(" (offset", 1)[0].strip())
+                    break
+    return rpaths
+
+
+def _darwin_tool(tool, args):
+    """Run otool / install_name_tool and return stdout ('' under --dry-run)."""
+    if DRY_RUN:
+        log("  [dry-run] would run " + tool + " " + " ".join(args))
+        return ""
+    result = subprocess.run([tool] + args, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        fail("%s %s failed: %s" % (tool, " ".join(args),
+                                   (result.stderr or result.stdout or "").strip()))
+    return result.stdout
+
+
+def _find_dep_file(name, search_dirs):
+    """Locate the file a rewritten dependency name refers to, in a fixed search order."""
+    for base in search_dirs:
+        if base is None:
+            continue
+        candidate = Path(base) / name
+        if candidate.is_file():
+            return candidate
+    for base in search_dirs:
+        if base is None or not Path(base).is_dir():
+            continue
+        hits = sorted(Path(base).rglob(name))
+        if hits:
+            return hits[0]
+    return None
+
+
+def _fix_darwin_rpaths(stage_dir, km_root, onnx_libdir):
+    """Make the darwin slice loadable on a machine that never built it (F-04).
+
+    `cmake --install` copies OUR dylibs but not their runtime dependencies, and
+    the linked dependency files carry whatever LC_ID_DYLIB their producer baked
+    in (a KylinMask / ONNX Runtime install path). So:
+
+      * every `libkylin_*` ID becomes `@rpath/<name>`,
+      * every absolute dependency becomes `@rpath/<name>` (system libraries are
+        left alone),
+      * each rewritten dependency is copied next to the core libs,
+      * `@loader_path` is added as the sole rpath,
+      * the result is re-read and a still-absolute entry fails the build.
+
+    Runs on the packaging host only; a non-darwin host never reaches here.
+    """
+    lib_dir = stage_dir / "lib"
+    if DRY_RUN:
+        # `--dry-run` never installed anything, so there is no slice to rewrite.
+        return
+    core_libs = sorted(lib_dir.glob("libkylin_*.dylib"))
+    if not core_libs:
+        fail("darwin: no libkylin_*.dylib installed at %s — the slice would be empty"
+             % lib_dir)
+    search_dirs = [lib_dir, km_root, Path(onnx_libdir) if onnx_libdir else None]
+    pending = list(core_libs)
+    processed = set()
+    bundled = []
+    while pending:
+        lib = pending.pop(0)
+        if lib in processed:
+            continue
+        processed.add(lib)
+        own_id, deps = parse_otool_listing(_darwin_tool("otool", ["-L", str(lib)]))
+        if own_id and own_id != "@rpath/" + lib.name:
+            _darwin_tool("install_name_tool", ["-id", "@rpath/" + lib.name, str(lib)])
+        for dep_path in deps:
+            if not darwin_dep_needs_rewrite(dep_path):
+                continue
+            name = Path(dep_path).name
+            _darwin_tool("install_name_tool",
+                         ["-change", dep_path, "@rpath/" + name, str(lib)])
+            dest = lib_dir / name
+            if dest.exists():
+                continue
+            source = _find_dep_file(name, search_dirs)
+            if source is None:
+                fail("darwin: dependency '%s' (of %s) was not found in %s — bundle it "
+                     "or declare it, but never leave a build-machine path"
+                     % (dep_path, lib.name, [str(d) for d in search_dirs if d]))
+            copy2(source, dest)
+            os.chmod(str(dest), 0o644)
+            bundled.append(name)
+            pending.append(dest)
+        if "@loader_path" not in parse_otool_rpaths(
+                _darwin_tool("otool", ["-l", str(lib)])):
+            _darwin_tool("install_name_tool", ["-add_rpath", "@loader_path", str(lib)])
+    # Re-read every shipped library: a remaining absolute dependency is the exact
+    # defect this step exists to remove, so it fails rather than ships.
+    for lib in sorted(lib_dir.glob("*.dylib")):
+        _own_id, deps = parse_otool_listing(_darwin_tool("otool", ["-L", str(lib)]))
+        bad = [dep for dep in deps if darwin_dep_needs_rewrite(dep)]
+        if bad:
+            fail("darwin: %s still carries non-relocatable dependencies: %s"
+                 % (lib.name, bad))
+    # install_name_tool invalidates the linker's ad-hoc signature. On Apple
+    # Silicon an unsigned rewritten slice can be refused by the loader, so
+    # re-sign every shipped dylib after the rewrite (F-04).
+    for lib in sorted(lib_dir.glob("*.dylib")):
+        _darwin_tool("codesign", ["--force", "--sign", "-", str(lib)])
+    log("  darwin rpath fix: @loader_path on %d core libs, bundled %s"
+        % (len(core_libs), bundled or "nothing"))
+
+
+SAMPLE_CPP_DIR = "sampleLinuxCppTest"
+
+
+def _windows_msvc_crt_dir():
+    """Locate the MSVC x64 CRT redist directory (msvcp140/vcruntime140).
+
+    Every Windows consumer of the core needs these DLLs, so the local gate adds
+    them to the runner's loader path instead of relying on a global install.
+    """
+    if not sys.platform.startswith("win"):
+        return None
+    candidates = []
+    redist = os.environ.get("VCToolsRedistDir")
+    if redist:
+        candidates.extend(sorted(Path(redist).glob("x64/Microsoft.VC*.CRT")))
+    vswhere = (Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+               / "Microsoft Visual Studio" / "Installer" / "vswhere.exe")
+    if vswhere.is_file():
+        try:
+            found = subprocess.run(
+                [str(vswhere), "-latest", "-products", "*",
+                 "-property", "installationPath"],
+                check=False, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            found = ""
+        if found:
+            candidates.extend(sorted((Path(found) / "VC" / "Redist" / "MSVC")
+                                     .glob("*/x64/Microsoft.VC*.CRT")))
+    for candidate in candidates:
+        if (candidate / "msvcp140.dll").is_file():
+            return candidate
+    return None
+
+
+def build_cpp_sample(root, platform_slug, config, strict):
+    """Build `samples/sampleLinuxCppTest` against the ALREADY-STAGED core (Phase 0).
+
+    Plan §4.5: samples are compiled only through this entry point, against
+    `build/<slug>/<config>/stage`, never by an ad-hoc command. Returns the
+    directory holding the runner binary, or None when it was skipped.
+    """
+    if platform_slug not in DESKTOP_SLUGS:
+        return None
+    source_dir = REPO_ROOT / "samples" / SAMPLE_CPP_DIR
+    if not source_dir.is_dir():
+        if strict:
+            fail("samples: %s is missing but is required for %s"
+                 % (source_dir, platform_slug))
+        log("  skip [samples]: %s not found" % source_dir)
+        return None
+    stage_dir = root / "stage"
+    if not (stage_dir / "lib").is_dir():
+        msg = ("the staged core is absent (%s); run `build --lang cpp` first"
+               % (stage_dir / "lib"))
+        if strict:
+            fail("samples: " + msg)
+        log("  skip [samples]: " + msg)
+        return None
+    cmake_cfg = {
+        "debug": "Debug", "release": "Release",
+        "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
+    }.get(config, "Release")
+    sample_build = root / "obj" / "sample"
+    configure = ["cmake", "-S", str(source_dir), "-B", str(sample_build)]
+    configure += cmake_generator_args()
+    configure += [
+        "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
+        "-DKYLIN_OCR_STAGE=" + str(stage_dir),
+    ]
+    # ScriptContract §6.2: the sample must be compiled for the REQUESTED target
+    # arch, exactly like the core; otherwise a darwin-arm64 build on an Intel
+    # agent links x86_64 objects against the staged arm64 dylibs.
+    arch = os.environ.get("CMAKE_OSX_ARCHITECTURES", "").strip() or target_osx_arch(platform_slug)
+    if arch:
+        configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
+    run(configure, cwd=REPO_ROOT)
+    run(["cmake", "--build", str(sample_build), "--config", cmake_cfg])
+    sample_bin = sample_build / "bin"
+    if platform_slug.startswith("windows"):
+        # Windows 11 ships its own onnxruntime.dll in System32 (Windows ML, API
+        # 17). The loader prefers System32 over PATH, so a 1.28-built core would
+        # bind the wrong runtime. App-local copy wins over System32.
+        onnx_opt = _resolve_onnx_opt(platform_slug)
+        if onnx_opt and onnx_opt[0]:
+            runtime_dll = Path(onnx_opt[0]) / "onnxruntime.dll"
+            if runtime_dll.is_file():
+                sample_bin.mkdir(parents=True, exist_ok=True)
+                copy2(runtime_dll, sample_bin / "onnxruntime.dll")
+    log("  sample: %s" % (sample_bin / SAMPLE_CPP_DIR))
+    return sample_bin
+
+
+def run_e2e(root, platform_slug, config, strict):
+    """Run the cross-language E2E harness against the sample built above.
+
+    Plan §7 P0: the harness owns fixture prep + golden comparison; a missing
+    runner is `skip` locally and fatal under `--strict` (R-12: it must never
+    report green when nothing ran).
+    """
+    if platform_slug not in DESKTOP_SLUGS:
+        return
+    harness = REPO_ROOT / "test" / "e2e" / "run_e2e.py"
+    if not harness.is_file():
+        if strict:
+            fail("e2e: %s is missing — the conformance gate cannot run" % harness)
+        log("  skip [e2e]: %s not found" % harness)
+        return
+    exe_name = SAMPLE_CPP_DIR + (".exe" if platform_slug.startswith("windows") else "")
+    sample_exe = root / "obj" / "sample" / "bin" / exe_name
+    stage_lib = root / "stage" / "lib"
+    if not sample_exe.is_file() or not stage_lib.is_dir():
+        # CI runs build → test, but a local `test` on an unbuilt tree is still a
+        # skip: only `--strict` promises a runner. `--strict` is the release gate,
+        # where "nothing ran" must never be green (R-12), so it fails there.
+        if strict:
+            fail("e2e: no built sample at %s — `--strict` requires a runner" % sample_exe)
+        log("  skip [e2e]: no built sample at %s — run `build --lang cpp` first" % sample_exe)
+        return
+    outcome = root / "test" / "e2e" / "cpp.json"
+    outcome.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable, str(harness),
+        "--sample", str(sample_exe),
+        "--models", str(REPO_ROOT / "core" / "local" / "models"),
+        "--lib-dir", str(root / "stage" / "lib"),
+        "--fixtures", str(Path(tempfile.gettempdir()) / "KylinOCR" / "fixtures"),
+        "--golden", str(REPO_ROOT / "test" / "e2e" / "golden.json"),
+        "--out", str(outcome),
+    ]
+    if strict:
+        cmd.append("--strict")
+    # ONNX Runtime is an external runtime dependency of the staged core; the
+    # harness prepends this directory to the loader path for the runner. C15 is
+    # the case that proves a PACKAGED asset does not need this help.
+    onnx_opt = _resolve_onnx_opt(platform_slug)
+    if onnx_opt and onnx_opt[0]:
+        cmd += ["--loader-dir", str(onnx_opt[0])]
+    crt_dir = _windows_msvc_crt_dir()
+    if crt_dir:
+        cmd += ["--loader-dir", str(crt_dir)]
+    if run(cmd, cwd=REPO_ROOT, check=False) != 0:
+        fail("e2e: case set failed for %s (see %s)" % (platform_slug, outcome))
+
+
 def cmd_build(args):
     """ScriptContract §2.1: by default build only the host platform; artifacts land in build/<p>/<c>/."""
     check_binding_coverage()
@@ -1632,6 +1935,9 @@ def cmd_build(args):
                  % core_tar.name)
     # after build, must print the local direct-connect environment variable hint (ScriptContract §2.1 / Consumption §3)
     log("%s=%s" % (ENVVAR, root / "lib"))
+    # Plan §4.5: the sample compiles against the staged core via this ONE entry point.
+    if "cpp" in langs:
+        build_cpp_sample(root, platform_slug, args.config, args.strict)
     return 0
 
 
@@ -1668,6 +1974,10 @@ def cmd_test(args):
     for lang in langs:
         run_step(lang, "test", root / "test", platform_slug, args.config, version,
                  strict=args.strict)
+    # Plan §7 P0: the cross-language conformance gate runs from this entry point
+    # (never an inlined CI command). It needs the sample built by `build`.
+    if "cpp" in langs:
+        run_e2e(root, platform_slug, args.config, args.strict)
     run_script_self_tests()
     return 0
 
