@@ -23,20 +23,22 @@ import 'package:path/path.dart' as p;
 // `@Packed()` struct to avoid padding surprises. `text` is read via the
 // authoritative `text_len` (UTF-8 bytes), not NUL termination.
 class KylinOcrResult {
-  /// box: 8 floats × 4 bytes = 32 bytes, starting at offset 0.
+  /// box: 8 floats, starting at offset 0.
   static const int boxOffset = 0;
-  static const int boxBytes = 32;
+  static final int boxBytes = 8 * sizeOf<Float>();
 
-  /// text_len: 1 int = 4 bytes, starting at offset 32.
-  static const int textLenOffset = 32;
+  /// text_len: 1 int, starting at offset 32.
+  static final int textLenOffset = boxBytes;
 
-  /// text: 1024 bytes, starting at offset 36.
-  static const int textOffset = 36;
+  /// text: starting at offset 36.
+  static final int textOffset = textLenOffset + sizeOf<Int32>();
+
+  /// ABI constant: `char text[1024]` in `KylinOcrResult` (kylin_ocr.h).
   static const int textBytes = 1024;
 
-  /// confidence: 1 float = 4 bytes, starting at offset 1060.
-  static const int confidenceOffset = 1060;
-  static const int structBytes = 1064;
+  /// confidence: starting after the text buffer.
+  static final int confidenceOffset = textOffset + textBytes;
+  static final int structBytes = confidenceOffset + sizeOf<Float>();
 
   final Float32List box;
   final String text;
@@ -51,7 +53,7 @@ class KylinOcrResult {
     final box = (ptr + boxOffset).cast<Float>().asTypedList(8);
     final textLen = (ptr + textLenOffset).cast<Int32>().value;
     // Defensive clamp: trust the contract (text_len <= 1023) but never read
-    // past the 1024-byte text buffer into the neighbouring struct.
+    // past the text buffer into the neighbouring struct.
     final len = textLen > 0 ? (textLen < textBytes ? textLen : textBytes) : 0;
     final textData = len > 0
         ? (ptr + textOffset).cast<Uint8>().asTypedList(len)
@@ -63,6 +65,49 @@ class KylinOcrResult {
       text,
       confidence,
     );
+  }
+}
+
+/// Memory layout of the C `KylinTextBox` struct (from `kylin_det.h`):
+//
+// ```c
+// typedef struct {
+//   float x[4];
+//   float y[4];
+//   float score;
+// } KylinTextBox;
+// ```
+//
+// Read fields by computed byte offsets (same pattern as [KylinOcrResult]).
+class KylinTextBox {
+  /// x: 4 floats = 16 bytes, starting at offset 0.
+  static const int xOffset = 0;
+  static final int xBytes = 4 * sizeOf<Float>();
+
+  /// y: 4 floats = 16 bytes, immediately after x.
+  static final int yOffset = xOffset + xBytes;
+  static final int yBytes = 4 * sizeOf<Float>();
+
+  /// score: 1 float, immediately after y.
+  static final int scoreOffset = yOffset + yBytes;
+  static final int structBytes = scoreOffset + sizeOf<Float>();
+
+  final Float32List x;
+  final Float32List y;
+  final double score;
+
+  KylinTextBox(this.x, this.y, this.score);
+
+  /// Marshals one `KylinTextBox` out of a raw native buffer.
+  factory KylinTextBox.fromPointer(Pointer<Uint8> ptr) {
+    final x = Float32List.fromList(
+      (ptr + xOffset).cast<Float>().asTypedList(4),
+    );
+    final y = Float32List.fromList(
+      (ptr + yOffset).cast<Float>().asTypedList(4),
+    );
+    final score = (ptr + scoreOffset).cast<Float>().value;
+    return KylinTextBox(x, y, score);
   }
 }
 
@@ -135,47 +180,105 @@ typedef _KylinClsClassify = int Function(
 typedef _KylinClsDestroyNative = Void Function(Pointer<Void> handle);
 typedef _KylinClsDestroy = void Function(Pointer<Void> handle);
 
+typedef _KylinClsLastErrorNative = Pointer<Utf8> Function();
+typedef _KylinClsLastError = Pointer<Utf8> Function();
+
+typedef _KylinDetCreateNative = Pointer<Void> Function(Pointer<Utf8> modelPath);
+typedef _KylinDetCreate = Pointer<Void> Function(Pointer<Utf8> modelPath);
+
+typedef _KylinDetDetectNative = Int32 Function(
+  Pointer<Void> handle,
+  Pointer<Uint8> rgb,
+  Int32 width,
+  Int32 height,
+  Pointer<Void> outBoxes,
+  Int32 maxBoxes,
+  Pointer<Int32> outCount,
+);
+typedef _KylinDetDetect = int Function(
+  Pointer<Void> handle,
+  Pointer<Uint8> rgb,
+  int width,
+  int height,
+  Pointer<Void> outBoxes,
+  int maxBoxes,
+  Pointer<Int32> outCount,
+);
+
+typedef _KylinDetDestroyNative = Void Function(Pointer<Void> handle);
+typedef _KylinDetDestroy = void Function(Pointer<Void> handle);
+
+typedef _KylinDetLastErrorNative = Pointer<Utf8> Function();
+typedef _KylinDetLastError = Pointer<Utf8> Function();
+
+typedef _KylinRecCreateNative = Pointer<Void> Function(
+  Pointer<Utf8> modelPath,
+  Pointer<Utf8> dictPath,
+);
+typedef _KylinRecCreate = Pointer<Void> Function(
+  Pointer<Utf8> modelPath,
+  Pointer<Utf8> dictPath,
+);
+
+typedef _KylinRecRecognizeNative = Int32 Function(
+  Pointer<Void> handle,
+  Pointer<Uint8> rgb,
+  Int32 width,
+  Int32 height,
+  Pointer<Uint8> outText,
+  Int32 outTextSize,
+  Pointer<Float> outConfidence,
+);
+typedef _KylinRecRecognize = int Function(
+  Pointer<Void> handle,
+  Pointer<Uint8> rgb,
+  int width,
+  int height,
+  Pointer<Uint8> outText,
+  int outTextSize,
+  Pointer<Float> outConfidence,
+);
+
+typedef _KylinRecDestroyNative = Void Function(Pointer<Void> handle);
+typedef _KylinRecDestroy = void Function(Pointer<Void> handle);
+
+typedef _KylinRecLastErrorNative = Pointer<Utf8> Function();
+typedef _KylinRecLastError = Pointer<Utf8> Function();
+
 /// Platform-aware loader for the Kylin OCR shared libraries.
 ///
-/// The combined `libkylin_ocr` is required; `libkylin_cls` (rotation) is
-/// optional — if it (or its model) is missing the rotation step is skipped
-/// gracefully (matches the 5 native bridges' behaviour).
+/// The combined `libkylin_ocr`, `libkylin_det` and `libkylin_rec` are
+/// required; `libkylin_cls` (rotation) is optional — if it (or its model)
+/// is missing the rotation step is skipped gracefully (matches the 5 native
+/// bridges' behaviour).
 class KylinOcrBindings {
-  /// Maps a logical library name (`kylin_ocr`, `kylin_cls`) to the platform
-  /// shared-object filename.
+  /// Maps a logical library name (`kylin_ocr`, `kylin_cls`, `kylin_det`,
+  /// `kylin_rec`) to the platform shared-object filename.
   static String _platformLib(String name) {
     assert(
-      name == 'kylin_ocr' || name == 'kylin_cls',
+      name == 'kylin_ocr' ||
+          name == 'kylin_cls' ||
+          name == 'kylin_det' ||
+          name == 'kylin_rec',
       'unknown lib $name',
     );
-    if (name == 'kylin_ocr') {
-      return switch (Abi.current()) {
-        // iOS / macOS use the framework-less dylib produced by build-core.
-        Abi.macosX64 || Abi.macosArm64 => 'libkylin_ocr.dylib',
-        Abi.iosArm64 || Abi.iosX64 => 'libkylin_ocr.dylib',
-        Abi.linuxX64 || Abi.linuxArm64 => 'libkylin_ocr.so',
-        Abi.androidArm64 ||
-        Abi.androidX64 ||
-        Abi.androidArm => 'libkylin_ocr.so',
-        Abi.windowsX64 => 'kylin_ocr.dll',
-        _ => 'libkylin_ocr.so',
-      };
-    } else {
-      return switch (Abi.current()) {
-        Abi.macosX64 || Abi.macosArm64 => 'libkylin_cls.dylib',
-        Abi.iosArm64 || Abi.iosX64 => 'libkylin_cls.dylib',
-        Abi.linuxX64 || Abi.linuxArm64 => 'libkylin_cls.so',
-        Abi.androidArm64 ||
-        Abi.androidX64 ||
-        Abi.androidArm => 'libkylin_cls.so',
-        Abi.windowsX64 => 'kylin_cls.dll',
-        _ => 'libkylin_cls.so',
-      };
-    }
+    return switch (Abi.current()) {
+      // iOS / macOS use the framework-less dylib produced by build-core.
+      Abi.macosX64 || Abi.macosArm64 => 'lib$name.dylib',
+      Abi.iosArm64 || Abi.iosX64 => 'lib$name.dylib',
+      Abi.linuxX64 || Abi.linuxArm64 => 'lib$name.so',
+      Abi.androidArm64 ||
+      Abi.androidX64 ||
+      Abi.androidArm => 'lib$name.so',
+      Abi.windowsX64 => '$name.dll',
+      _ => 'lib$name.so',
+    };
   }
 
   late final DynamicLibrary _ocrLib;
   DynamicLibrary? _clsLib;
+  late final DynamicLibrary _detLib;
+  late final DynamicLibrary _recLib;
   String? _libDir;
 
   late final _KylinOcrCreate _create;
@@ -187,9 +290,21 @@ class KylinOcrBindings {
   _KylinClsCreate? _clsCreate;
   _KylinClsClassify? _clsClassify;
   _KylinClsDestroy? _clsDestroy;
+  _KylinClsLastError? _clsLastError;
 
-  /// Loads `libkylin_ocr` (required). `libkylin_cls` is loaded only when
-  /// [enableCls] is true; failure is non-fatal (rotation simply disabled).
+  late final _KylinDetCreate _detCreate;
+  late final _KylinDetDetect _detDetect;
+  late final _KylinDetDestroy _detDestroy;
+  late final _KylinDetLastError _detLastError;
+
+  late final _KylinRecCreate _recCreate;
+  late final _KylinRecRecognize _recRecognize;
+  late final _KylinRecDestroy _recDestroy;
+  late final _KylinRecLastError _recLastError;
+
+  /// Loads `libkylin_ocr`, `libkylin_det` and `libkylin_rec` (required).
+  /// `libkylin_cls` is loaded only when [enableCls] is true; failure is
+  /// non-fatal (rotation simply disabled).
   ///
   /// [libDir] lets the caller point at the directory where the native
   /// libraries were staged (e.g. `kylin_ocr/lib/<os>/<arch>` populated by the
@@ -211,6 +326,38 @@ class KylinOcrBindings {
     _ocrLastError = _ocrLib.lookupFunction<_KylinOcrLastErrorNative,
         _KylinOcrLastError>('kylin_ocr_last_error_message');
 
+    // det/rec are required modules: their load failure propagates.
+    _detLib = _open(_platformLib('kylin_det'));
+    _detCreate = _detLib.lookupFunction<_KylinDetCreateNative, _KylinDetCreate>(
+      'kylin_det_create',
+    );
+    _detDetect = _detLib.lookupFunction<_KylinDetDetectNative, _KylinDetDetect>(
+      'kylin_det_detect',
+    );
+    _detDestroy =
+        _detLib.lookupFunction<_KylinDetDestroyNative, _KylinDetDestroy>(
+      'kylin_det_destroy',
+    );
+    _detLastError = _detLib
+        .lookupFunction<_KylinDetLastErrorNative, _KylinDetLastError>(
+      'kylin_det_last_error_message',
+    );
+
+    _recLib = _open(_platformLib('kylin_rec'));
+    _recCreate = _recLib.lookupFunction<_KylinRecCreateNative, _KylinRecCreate>(
+      'kylin_rec_create',
+    );
+    _recRecognize = _recLib.lookupFunction<_KylinRecRecognizeNative,
+        _KylinRecRecognize>('kylin_rec_recognize');
+    _recDestroy =
+        _recLib.lookupFunction<_KylinRecDestroyNative, _KylinRecDestroy>(
+      'kylin_rec_destroy',
+    );
+    _recLastError = _recLib
+        .lookupFunction<_KylinRecLastErrorNative, _KylinRecLastError>(
+      'kylin_rec_last_error_message',
+    );
+
     if (enableCls) {
       try {
         _clsLib = _open(_platformLib('kylin_cls'));
@@ -226,12 +373,17 @@ class KylinOcrBindings {
             .lookupFunction<_KylinClsDestroyNative, _KylinClsDestroy>(
           'kylin_cls_destroy',
         );
+        _clsLastError = _clsLib!
+            .lookupFunction<_KylinClsLastErrorNative, _KylinClsLastError>(
+          'kylin_cls_last_error_message',
+        );
       } on Object {
         // Rotation disabled — graceful, exactly like the native bridges.
         _clsLib = null;
         _clsCreate = null;
         _clsClassify = null;
         _clsDestroy = null;
+        _clsLastError = null;
       }
     }
   }
@@ -428,6 +580,107 @@ class KylinOcrBindings {
 
   void destroyCls(Pointer<Void> handle) => _clsDestroy?.call(handle);
 
+  /// Last error message from the native cls module ('' when cls is unavailable).
+  String clsLastError() => _clsLastError?.call().toDartString() ?? '';
+
   /// Whether rotation classification is available in this build.
   bool get clsAvailable => _clsClassify != null;
+
+  /// Creates the det (text detection) engine, or `null` on failure
+  /// (e.g. missing ONNX model / directory).
+  Pointer<Void>? createDet(String modelPath) {
+    final model = modelPath.toNativeUtf8();
+    try {
+      final handle = _detCreate(model);
+      return handle.address == 0 ? null : handle;
+    } finally {
+      calloc.free(model);
+    }
+  }
+
+  /// Detects text boxes.
+  ///
+  /// [rgb] must be RGB, HWC layout, uint8, length == [width] * [height] * 3.
+  /// [outBoxes] is a caller-allocated buffer of [maxBoxes] ×
+  /// [KylinTextBox.structBytes] bytes. Returns the box count, or -1 on error.
+  int detect(
+    Pointer<Void> handle,
+    Uint8List rgb,
+    int width,
+    int height,
+    Pointer<Void> outBoxes,
+    int maxBoxes,
+    Pointer<Int32> outCount,
+  ) {
+    final nativeRgb = calloc<Uint8>(rgb.length);
+    nativeRgb.asTypedList(rgb.length).setAll(0, rgb);
+    try {
+      return _detDetect(
+        handle,
+        nativeRgb,
+        width,
+        height,
+        outBoxes,
+        maxBoxes,
+        outCount,
+      );
+    } finally {
+      calloc.free(nativeRgb);
+    }
+  }
+
+  void destroyDet(Pointer<Void> handle) => _detDestroy(handle);
+
+  /// Last error message from the native det module (thread-local).
+  String detLastError() => _detLastError().toDartString();
+
+  /// Creates the rec (text recognition) engine, or `null` on failure.
+  Pointer<Void>? createRec(String modelPath, String dictPath) {
+    final model = modelPath.toNativeUtf8();
+    final dict = dictPath.toNativeUtf8();
+    try {
+      final handle = _recCreate(model, dict);
+      return handle.address == 0 ? null : handle;
+    } finally {
+      calloc.free(model);
+      calloc.free(dict);
+    }
+  }
+
+  /// Recognizes one line of text.
+  ///
+  /// [rgb] must be RGB, HWC layout, uint8, length == [width] * [height] * 3.
+  /// [outText] is a caller-allocated buffer of [outTextSize] bytes; native
+  /// writes a NUL-terminated UTF-8 string (rec has no `text_len`).
+  /// Returns 0 on success, -1 on error.
+  int recognizeLine(
+    Pointer<Void> handle,
+    Uint8List rgb,
+    int width,
+    int height,
+    Pointer<Uint8> outText,
+    int outTextSize,
+    Pointer<Float> outConfidence,
+  ) {
+    final nativeRgb = calloc<Uint8>(rgb.length);
+    nativeRgb.asTypedList(rgb.length).setAll(0, rgb);
+    try {
+      return _recRecognize(
+        handle,
+        nativeRgb,
+        width,
+        height,
+        outText,
+        outTextSize,
+        outConfidence,
+      );
+    } finally {
+      calloc.free(nativeRgb);
+    }
+  }
+
+  void destroyRec(Pointer<Void> handle) => _recDestroy(handle);
+
+  /// Last error message from the native rec module (thread-local).
+  String recLastError() => _recLastError().toDartString();
 }

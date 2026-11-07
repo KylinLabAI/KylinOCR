@@ -224,7 +224,7 @@ PRODUCIBLE_MATRIX = {
 }
 
 # OutputFolder §3.3: config names
-CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel")
+CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel", "asan")
 
 # Engine quick-reference: version contract (v required in asset name / gate regex; -dev is always rejected)
 VERSION_RE = re.compile(r'^v\d+(?:\.\d+)*(?:-rc\d+)?$')
@@ -1427,6 +1427,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
         cmake_cfg = {
             "debug": "Debug", "release": "Release",
             "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
+            "asan": "RelWithDebInfo",
         }.get(config, "Release")
         configure = [
             "cmake", "-S", str(REPO_ROOT / "core" / "local"),
@@ -1447,6 +1448,11 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
         ]
         if arch:
             configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
+        if config == "asan":
+            # Plan §5.3: an instrumented core for the C10/C12 evidence. Deliberately
+            # no `tsan` config — MSVC has no ThreadSanitizer, so a race-checked
+            # build needs a clang/Linux row rather than a Windows one.
+            configure.append("-DKYLIN_SANITIZE=address")
         run(configure, cwd=REPO_ROOT)
         run(["cmake", "--build", str(build_dir), "--config", cmake_cfg])
         run(["cmake", "--install", str(build_dir), "--config", cmake_cfg])
@@ -1750,6 +1756,66 @@ def _fix_darwin_rpaths(stage_dir, km_root, onnx_libdir):
 
 SAMPLE_CPP_DIR = "sampleLinuxCppTest"
 
+# Plan §4.5: `sample<Platform><Lang>Test`, one runner per language. A sample is
+# reached ONLY through this table, so `test` never inlines a language-specific
+# command (Rule 0: one call to build.py) and CI keeps a single entry point.
+SAMPLE_DIRS = {
+    "cpp": SAMPLE_CPP_DIR,
+    "python": "sampleMacPythonTest",
+    "dart": "sampleMacDartTest",
+    "java": "sampleMacJavaTest",
+    "swift": "sampleMacSwiftTest",
+}
+
+
+def sample_runner(root, platform_slug, lang):
+    """Path to the entry point that runs `lang`'s sample (plan §4.2).
+
+    cpp is a compiled binary under the build root; every wrapper sample is a
+    source-tree runner (`main.py` or the sample's own `run.cmd` / `run.sh`), which
+    is what makes a wrapper judged by exactly the code a consumer would write.
+    """
+    if lang == "cpp":
+        exe = SAMPLE_CPP_DIR + (".exe" if platform_slug.startswith("windows") else "")
+        return root / "obj" / "sample" / "bin" / exe
+    base = REPO_ROOT / "samples" / SAMPLE_DIRS[lang]
+    if lang == "python":
+        return base / "main.py"
+    return base / ("run.cmd" if platform_slug.startswith("windows") else "run.sh")
+
+
+def sample_toolchain_problem(lang, platform_slug):
+    """Why `lang`'s sample cannot run here, or "" when it can (plan §3 matrix).
+
+    `java` needs JDK 22 because the wrapper uses the FINAL Panama API
+    (`java.lang.foreign`, JEP 454); `swift` needs a darwin host. Reporting this
+    as a reason (instead of letting `run.cmd` fail) keeps "toolchain absent"
+    distinguishable from "the wrapper is broken".
+    """
+    if lang == "java":
+        javac = shutil.which("javac")
+        if not javac:
+            return "no javac on PATH (JDK 22 is required by the Panama wrapper)"
+        try:
+            out = subprocess.run([javac, "-version"], check=False, capture_output=True,
+                                 text=True).stdout
+        except OSError as error:
+            return "javac could not be executed: %s" % error
+        match = re.search(r"javac\s+(\d+)", out or "")
+        major = int(match.group(1)) if match else 0
+        if major < 22:
+            return "JDK %s is older than the required 22 (java.lang.foreign)" % (major or "?")
+    if lang == "swift":
+        if not sys.platform.startswith("darwin"):
+            return "SwiftPM needs a darwin host (this is %s)" % platform_mod.system()
+        if not shutil.which("swift"):
+            return "no swift on PATH"
+    if lang == "dart" and not shutil.which("dart") and not shutil.which("flutter"):
+        return "no dart/flutter on PATH"
+    if lang == "python" and not (shutil.which("python3") or shutil.which("python")):
+        return "no python interpreter on PATH"
+    return ""
+
 
 def _windows_msvc_crt_dir():
     """Locate the MSVC x64 CRT redist directory (msvcp140/vcruntime140).
@@ -1809,6 +1875,7 @@ def build_cpp_sample(root, platform_slug, config, strict):
     cmake_cfg = {
         "debug": "Debug", "release": "Release",
         "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
+        "asan": "RelWithDebInfo",
     }.get(config, "Release")
     sample_build = root / "obj" / "sample"
     configure = ["cmake", "-S", str(source_dir), "-B", str(sample_build)]
@@ -1817,6 +1884,9 @@ def build_cpp_sample(root, platform_slug, config, strict):
         "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
         "-DKYLIN_OCR_STAGE=" + str(stage_dir),
     ]
+    if config == "asan":
+        # Same instrumentation as the core it links (see build_core).
+        configure.append("-DKYLIN_SANITIZE=address")
     # ScriptContract §6.2: the sample must be compiled for the REQUESTED target
     # arch, exactly like the core; otherwise a darwin-arm64 build on an Intel
     # agent links x86_64 objects against the staged arm64 dylibs.
@@ -1840,43 +1910,59 @@ def build_cpp_sample(root, platform_slug, config, strict):
     return sample_bin
 
 
-def run_e2e(root, platform_slug, config, strict):
-    """Run the cross-language E2E harness against the sample built above.
+def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
+    """Run the cross-language E2E harness against `lang`'s sample.
 
-    Plan §7 P0: the harness owns fixture prep + golden comparison; a missing
+    Plan §7: the harness owns fixture prep + golden comparison; a missing
     runner is `skip` locally and fatal under `--strict` (R-12: it must never
-    report green when nothing ran).
+    report green when nothing ran). `peers` are the raw captures of the
+    languages already run in this invocation — they enable C13.
+
+    Returns the raw capture path (usable as a peer for the next language) or
+    None when the language was skipped.
     """
     if platform_slug not in DESKTOP_SLUGS:
-        return
+        return None
     harness = REPO_ROOT / "test" / "e2e" / "run_e2e.py"
     if not harness.is_file():
         if strict:
             fail("e2e: %s is missing — the conformance gate cannot run" % harness)
-        log("  skip [e2e]: %s not found" % harness)
-        return
-    exe_name = SAMPLE_CPP_DIR + (".exe" if platform_slug.startswith("windows") else "")
-    sample_exe = root / "obj" / "sample" / "bin" / exe_name
+        log("  skip [e2e %s]: %s not found" % (lang, harness))
+        return None
+    problem = sample_toolchain_problem(lang, platform_slug)
+    if problem:
+        if strict:
+            fail("e2e [%s]: %s" % (lang, problem))
+        log("  skip [e2e %s]: %s" % (lang, problem))
+        return None
+    runner = sample_runner(root, platform_slug, lang)
     stage_lib = root / "stage" / "lib"
-    if not sample_exe.is_file() or not stage_lib.is_dir():
+    if not runner.is_file() or not stage_lib.is_dir():
         # CI runs build → test, but a local `test` on an unbuilt tree is still a
         # skip: only `--strict` promises a runner. `--strict` is the release gate,
         # where "nothing ran" must never be green (R-12), so it fails there.
         if strict:
-            fail("e2e: no built sample at %s — `--strict` requires a runner" % sample_exe)
-        log("  skip [e2e]: no built sample at %s — run `build --lang cpp` first" % sample_exe)
-        return
-    outcome = root / "test" / "e2e" / "cpp.json"
+            fail("e2e [%s]: no runner at %s — `--strict` requires a runner"
+                 % (lang, runner))
+        log("  skip [e2e %s]: no runner at %s — run `build --lang cpp` first"
+            % (lang, runner))
+        return None
+    outcome = root / "test" / "e2e" / (lang + ".json")
     outcome.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable, str(harness),
-        "--sample", str(sample_exe),
+        "--sample", str(runner),
         "--models", str(REPO_ROOT / "core" / "local" / "models"),
-        "--lib-dir", str(root / "stage" / "lib"),
+        "--lib-dir", str(stage_lib),
         "--fixtures", str(Path(tempfile.gettempdir()) / "KylinOCR" / "fixtures"),
         "--golden", str(REPO_ROOT / "test" / "e2e" / "golden.json"),
         "--out", str(outcome),
+        # The runner declares its own language; the gate pins it so a sample can
+        # never shrink its required case set by mislabeling itself.
+        "--expect-lang", lang,
     ]
+    for peer in peers:
+        cmd += ["--compare-with", str(peer)]
     if strict:
         cmd.append("--strict")
     # ONNX Runtime is an external runtime dependency of the staged core; the
@@ -1889,7 +1975,27 @@ def run_e2e(root, platform_slug, config, strict):
     if crt_dir:
         cmd += ["--loader-dir", str(crt_dir)]
     if run(cmd, cwd=REPO_ROOT, check=False) != 0:
-        fail("e2e: case set failed for %s (see %s)" % (platform_slug, outcome))
+        fail("e2e: case set failed for %s/%s (see %s)" % (lang, platform_slug, outcome))
+    return outcome.with_name(outcome.stem + ".raw.json")
+
+
+def e2e_langs(args, langs):
+    """Languages whose sample the `test` step must run (plan §4.5).
+
+    Defaults to the selected build languages that HAVE a sample. `--e2e-langs`
+    exists because `swift` / `java` are source-consumed bindings that are not
+    deliverable `--lang` values (see UNDELIVERABLE_LANGS) yet still owe a sample;
+    it never affects what `build` / `package` / `publish` produce.
+    """
+    if args.e2e_langs:
+        wanted = [item.strip() for item in args.e2e_langs.split(",") if item.strip()]
+    else:
+        wanted = [lang for lang in langs if lang in SAMPLE_DIRS]
+    for lang in wanted:
+        if lang not in SAMPLE_DIRS:
+            fail("unknown --e2e-langs value '%s' (known: %s)"
+                 % (lang, ", ".join(sorted(SAMPLE_DIRS))))
+    return wanted
 
 
 def cmd_build(args):
@@ -1974,10 +2080,14 @@ def cmd_test(args):
     for lang in langs:
         run_step(lang, "test", root / "test", platform_slug, args.config, version,
                  strict=args.strict)
-    # Plan §7 P0: the cross-language conformance gate runs from this entry point
-    # (never an inlined CI command). It needs the sample built by `build`.
-    if "cpp" in langs:
-        run_e2e(root, platform_slug, args.config, args.strict)
+    # Plan §7 P0/P1: the cross-language conformance gate runs from this entry point
+    # (never an inlined CI command). It needs the sample built by `build`; each
+    # language's capture becomes a C13 peer for the next one.
+    peers = []
+    for lang in e2e_langs(args, langs):
+        capture = run_e2e(root, platform_slug, args.config, args.strict, lang, peers)
+        if capture:
+            peers.append(capture)
     run_script_self_tests()
     return 0
 
@@ -2664,6 +2774,11 @@ def main():
     add_common(p_build)
     p_test = subparsers.add_parser("test", help="smoke + conformance (ScriptContract §2.2)")
     add_common(p_test)
+    p_test.add_argument("--e2e-langs", default="", metavar="LIST",
+                        help="comma-separated sample languages for the cross-language "
+                             "E2E gate (cpp,python,dart,java,swift); default = the selected "
+                             "--lang values that have a sample. Never changes what "
+                             "build/package/publish produce.")
     p_clean = subparsers.add_parser("clean", help="graded cleanup (ScriptContract §2.3)")
     p_clean.add_argument("level", nargs="?", default="default",
                          help="artifact | obj | cache | all (default: clears build/<p>/<c>, does not clear .cache)")

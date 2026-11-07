@@ -67,6 +67,25 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# --- Optional sanitizer build (plan §5.3: C10/C12 evidence) ---
+# `scripts/build.py --config asan` passes -DKYLIN_SANITIZE=address, which gives the
+# E2E gate an instrumented core without a second build script. Only AddressSanitizer
+# is offered: MSVC (the Windows toolchain here) has no ThreadSanitizer, so a
+# race-checked build requires a clang/Linux row and is not expressible on this host.
+set(KYLIN_SANITIZE "" CACHE STRING "Enable a compiler sanitizer (address)")
+if(KYLIN_SANITIZE)
+    if(MSVC)
+        # cl.exe takes /fsanitize=address at compile time and emits the
+        # /DEFAULTLIB:clang_rt.asan_dynamic-* directive itself; link.exe rejects
+        # the same switch (LNK4044), so it must NOT be added to the link line.
+        add_compile_options(/fsanitize=address)
+    else()
+        add_compile_options(-fsanitize=${KYLIN_SANITIZE} -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=${KYLIN_SANITIZE})
+    endif()
+    message(STATUS "Kylin sanitizer: ${KYLIN_SANITIZE}")
+endif()
+
 # --- ONNX Runtime discovery ---
 # Both dependency roots below are absolute HOST paths handed in by the caller.
 # They must not be re-rooted into the TARGET sysroot: the OHOS SDK toolchain sets

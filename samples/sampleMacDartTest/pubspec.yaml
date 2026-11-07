@@ -1,0 +1,11 @@
+name: sample_mac_dart_test
+description: Wrapper-driven Dart E2E runner for the KylinOCR SDK (Phase 1).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  kylin_ocr:
+    path: ../../wrappers/dart

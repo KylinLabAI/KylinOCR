@@ -37,13 +37,33 @@ CASES = [
 PHASE0_REQUIRED = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08",
                    "C09", "C10", "C11", "C12", "C17"]
 
-# Every sample must report this set once all phases are in; until then the
-# harness only enforces PHASE0_REQUIRED to keep the gate honest.
+# Every sample must report this set once all phases are in. The harness enforces
+# it per language through `required_for()` below.
 SAMPLE_REQUIRED = PHASE0_REQUIRED + ["C18"]
 
+# Plan §5.2 case-selection rule. The wrapper languages are not required to
+# repeat C09 (lifecycle/leak): that measurement is a property of the core and
+# is already owned by the cpp sample. Every language, cpp included, owns C18
+# (caller-buffer / result-cap ownership) and, once it exposes det/rec (Phase 1),
+# C04/C05/C10/C12.
+WRAPPER_REQUIRED = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08",
+                    "C10", "C11", "C12", "C17", "C18"]
+
+
+def required_for(lang):
+    """Return the case ids a sample written in `lang` must report.
+
+    cpp additionally owns C09; nothing else changes, so a language can never
+    reduce its own obligations by leaving a case out of its report.
+    """
+    if lang == "cpp":
+        return SAMPLE_REQUIRED
+    return WRAPPER_REQUIRED
+
+
 PIPELINE_REASONS = {
-    "C13": "needs >= 2 language samples; Phase 0 ships one (cpp)",
-    "C14": "evaluated by the packaged/consumer gate, not the in-tree sample",
+    "C13": "no peer language report supplied (pass --compare-with)",
+    "C14": "evaluated by the harness probe, not by the sample",
     "C15": "needs a published asset; Phase 0 builds a local stage",
     "C16": "needs a mobile toolchain; not available on this host",
 }
