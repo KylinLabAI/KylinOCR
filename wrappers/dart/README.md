@@ -17,9 +17,12 @@ for (final b in blocks) {
 }
 ```
 
-`OcrEngine` selects a provider from `OcrConfig` (system OCR, local AI core,
-or cloud) and falls back automatically on failure. The caller never touches
-the C ABI — the wrapper delegates to `core/` internally.
+`OcrEngine` tries the `OcrConfig.preferred` channel first (system OCR, local
+AI core, or cloud) and then the channels listed in `OcrConfig.fallback`, in
+order. The default `OcrConfig()` is privacy-first — `preferred: system` with an
+empty fallback list — so cloud or local-AI is used only when the caller
+explicitly opts in. The caller never touches the C ABI — the wrapper delegates
+to `core/` internally.
 
 See `examples/` in the SDK repo for `dart_with_core` (direct FFI) and
 `dart_with_wrapper` (this facade) runnable demos.
