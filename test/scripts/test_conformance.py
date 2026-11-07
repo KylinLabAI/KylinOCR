@@ -147,6 +147,132 @@ class MatrixTests(BaseCase):
         self.assertEqual(code, 1)
 
 
+class DatasetTests(BaseCase):
+    DATA = b"dataset-pixels"
+
+    def add_manifest(self, digest=None, status="approved"):
+        import hashlib
+        data = self.DATA
+        (self.tmp / "alpha.jpg").write_bytes(data)
+        (self.fixtures / "alpha.jpg").write_bytes(data)
+        entry = {
+            "label_file": "alpha.label.json",
+            "image_name": "alpha.jpg",
+            "page_images": ["alpha.jpg"],
+            "page_image_sha256": {"alpha.jpg": digest
+                                  or hashlib.sha256(data).hexdigest()},
+            "label_text": "hello",
+            "review_status": status,
+            "reviewer": "reviewer-a",
+            "review_time": "2026-11-01T09:00:00+08:00",
+            "source": "ocr_label:rapidocr",
+        }
+        sidecar = {
+            "schema_version": "1.0",
+            "image_name": "alpha.jpg",
+            "page_images": ["alpha.jpg"],
+            "label_text": "hello",
+            "review_status": status,
+            "reviewer": "reviewer-a",
+            "review_time": "2026-11-01T09:00:00+08:00",
+            "source": "ocr_label:rapidocr",
+        }
+        (self.tmp / "alpha.label.json").write_text(
+            json.dumps(sidecar), encoding="utf-8")
+        manifest = {
+            "schema_version": "1.0",
+            "dataset_version": "ds-1",
+            "engine_version": "rapidocr-3.3.0",
+            "source": "ocr_label:rapidocr",
+            "generated_at": "2026-11-01T09:00:00+08:00",
+            "image_count": 1,
+            "approved_count": 0 if status != "approved" else 1,
+            "labels": [entry],
+        }
+        path = self.tmp / "dataset.manifest.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        return path
+
+    def test_approved_dataset_records_provenance(self):
+        manifest = self.add_manifest()
+        code, _, _ = self.run_cli(
+            [FakeRunner(probe_ok=False, probe_reason="no bridge")],
+            extra=["--dataset", str(manifest)])
+        report = self.load_report()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["dataset"]["dataset_version"], "ds-1")
+        self.assertEqual(report["cells"][0]["dataset_version"], "ds-1")
+        self.assertEqual(report["cells"][0]["gt_source"], "ocr_label:approved")
+        self.assertEqual(report["dataset_coverage"], {"covered": 1, "selected": 1})
+
+    def test_bad_dataset_fails_before_any_run(self):
+        manifest = self.add_manifest(digest="0" * 64)
+        runner = FakeRunner()
+        code, _, err = self.run_cli([runner], extra=["--dataset", str(manifest)])
+        self.assertEqual(code, 1)
+        self.assertIn("dataset intake failed", err)
+        self.assertEqual(runner.calls, [])
+
+    def test_unapproved_dataset_fails_strict(self):
+        manifest = self.add_manifest(status="pending")
+        code, _, err = self.run_cli([FakeRunner()], extra=["--dataset", str(manifest)])
+        self.assertEqual(code, 1)
+        self.assertIn("not approved", err)
+
+    def test_dataset_bytes_must_match_the_fixture(self):
+        manifest = self.add_manifest()
+        (self.fixtures / "alpha.jpg").write_bytes(b"different-pixels")
+        code, _, err = self.run_cli([FakeRunner()], extra=["--dataset", str(manifest)])
+        self.assertEqual(code, 1)
+        self.assertIn("fixture sha256", err)
+
+    def test_dataset_must_cover_the_selected_fixtures(self):
+        manifest = self.add_manifest()
+        (self.fixtures / "alpha.jpg").unlink()
+        (self.fixtures / "beta.jpg").write_bytes(b"beta")
+        code, _, err = self.run_cli([FakeRunner()], extra=["--dataset", str(manifest)])
+        self.assertEqual(code, 1)
+        self.assertIn("no selected fixture is covered", err)
+
+    def test_ambiguous_fixture_stem_is_rejected(self):
+        manifest = self.add_manifest()
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        import hashlib
+        png = b"alpha-png-pixels"
+        (self.tmp / "alpha.png").write_bytes(png)
+        second = dict(data["labels"][0])
+        second["label_file"] = "alpha_png.label.json"
+        second["image_name"] = "alpha.png"
+        second["page_images"] = ["alpha.png"]
+        second["page_image_sha256"] = {
+            "alpha.png": hashlib.sha256(png).hexdigest()}
+        sidecar = json.loads(
+            (self.tmp / "alpha.label.json").read_text(encoding="utf-8"))
+        sidecar.update({"image_name": "alpha.png", "page_images": ["alpha.png"]})
+        (self.tmp / "alpha_png.label.json").write_text(
+            json.dumps(sidecar), encoding="utf-8")
+        data["labels"].append(second)
+        data["image_count"] = 2
+        data["approved_count"] = 2
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        code, _, err = self.run_cli([FakeRunner()], extra=["--dataset", str(manifest)])
+        self.assertEqual(code, 1)
+        self.assertIn("ambiguous", err)
+
+    def test_legacy_txt_is_not_approved_provenance(self):
+        code, _, _ = self.run_cli([FakeRunner()])
+        self.assertEqual(self.load_report()["cells"][0]["gt_source"],
+                         "legacy/unaudited")
+
+    def test_unlabeled_fixture_is_performance_only(self):
+        (self.fixtures / "beta.jpg").write_bytes(b"beta")
+        code, _, _ = self.run_cli([FakeRunner()])
+        report = self.load_report()
+        beta = [cell for cell in report["cells"] if cell["fixture"] == "beta"]
+        self.assertTrue(beta)
+        self.assertEqual(beta[0]["gt_source"], "none/performance-only")
+
+
 class GoldenTests(BaseCase):
     def test_pass_requires_matching_golden(self):
         self.write_golden({"system": {"alpha": {"blocks": 1, "text": "hello"}}})
