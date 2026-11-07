@@ -43,6 +43,7 @@ HERE = Path(__file__).resolve().parent
 SDK_ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
+import dataset_intake  # noqa: E402  (sibling module, approved-dataset gate)
 import device_harness  # noqa: E402  (sibling module, shared fixture rules)
 
 DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles"
@@ -444,6 +445,38 @@ def _runners(args: argparse.Namespace) -> list[ChannelRunner]:
     ]
 
 
+def approved_gt_for(dataset: dataset_intake.Dataset,
+                    fixtures: list[device_harness.Fixture]) -> dict[str, dataset_intake.Label]:
+    """Map selected fixture stems to approved labels, proving the bytes match.
+
+    A stem match alone is not provenance: the fixture must hash to the manifest's
+    `page_image_sha256`, otherwise an unrelated `test/core/testfiles` image could
+    be stamped with approved GT.
+    """
+    by_stem: dict[str, tuple[str, dataset_intake.Label]] = {}
+    for name, label in dataset.by_image().items():
+        stem = Path(name).stem
+        if stem in by_stem:
+            raise ValueError(
+                f"{name}: fixture stem {stem!r} is ambiguous in the dataset")
+        by_stem[stem] = (name, label)
+    approved: dict[str, dataset_intake.Label] = {}
+    for fixture in fixtures:
+        match = by_stem.get(fixture.name)
+        if match is None:
+            continue
+        image_name, label = match
+        expected = label.page_image_sha256[image_name]
+        if fixture.sha256 != expected:
+            raise ValueError(
+                f"{image_name}: fixture sha256 {fixture.sha256} does not match "
+                f"the approved dataset {expected}")
+        approved[fixture.name] = label
+    if not approved:
+        raise ValueError("no selected fixture is covered by the approved dataset")
+    return approved
+
+
 def _row_observation(runner: ChannelRunner, key: str,
                      fixture: device_harness.Fixture) -> Observation:
     available, reason = runner.probe(key)
@@ -480,6 +513,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
     parser.add_argument("--write-golden", action="store_true")
     parser.add_argument("--report", type=Path, default=None)
+    parser.add_argument("--dataset", type=Path, default=None,
+                        help="approved dataset.manifest.json from the ocr_label export")
+    parser.add_argument("--images", type=Path, default=None,
+                        help="image folder of the approved export (default: the manifest's folder)")
+    parser.add_argument("--allow-non-approved", action="store_true",
+                        help="inspect an export with pending labels (never scores them)")
     args = parser.parse_args(argv)
 
     try:
@@ -491,11 +530,28 @@ def main(argv: list[str] | None = None) -> int:
         print("no fixtures selected", file=sys.stderr)
         return 1
 
+    dataset = None
+    if args.dataset is not None:
+        try:
+            dataset = dataset_intake.load_dataset(
+                args.dataset, args.images,
+                require_approved=not args.allow_non_approved)
+        except dataset_intake.DatasetError as exc:
+            print(f"dataset intake failed: {exc}", file=sys.stderr)
+            return 1
+
     golden = None
     if args.golden.is_file():
         golden = json.loads(args.golden.read_text(encoding="utf-8"))
     runners = _runners(args)
 
+    approved_gt: dict[str, dataset_intake.Label] = {}
+    if dataset is not None:
+        try:
+            approved_gt = approved_gt_for(dataset, bundle.fixtures)
+        except ValueError as exc:
+            print(f"dataset intake failed: {exc}", file=sys.stderr)
+            return 1
     records: list[dict] = []
     for runner in runners:
         for key in runner.keys():
@@ -510,12 +566,20 @@ def main(argv: list[str] | None = None) -> int:
                 prefix = "PASS" if observation.status == STATUS_PASS else observation.status
                 print(f"{prefix} {runner.channel}/{key}/{fixture.name}"
                       + (f" ({observation.reason})" if observation.reason else ""))
+                if fixture.name in approved_gt:
+                    gt_source = approved_gt[fixture.name].gt_source
+                elif fixture.label is not None:
+                    gt_source = "legacy/unaudited"
+                else:
+                    gt_source = "none/performance-only"
                 records.append({
                     "channel": runner.channel,
                     "tier_or_vendor": key,
                     "fixture": fixture.name,
                     "image_sha256": fixture.sha256,
                     "fallback_chain": [],
+                    "dataset_version": dataset.dataset_version if dataset else None,
+                    "gt_source": gt_source,
                     **observation.as_dict(),
                 })
 
@@ -542,6 +606,10 @@ def main(argv: list[str] | None = None) -> int:
         "fixtures": [{"name": f.name, "sha256": f.sha256} for f in bundle.fixtures],
         "performance_only": bundle.performance_only,
         "cells": records,
+        "dataset": dataset.as_dict() if dataset is not None else None,
+        "dataset_coverage": ({"covered": len(approved_gt),
+                              "selected": len(bundle.fixtures)}
+                             if dataset is not None else None),
         "summary": {
             "PASS": sum(1 for r in records if r["status"] == STATUS_PASS),
             "FAIL": sum(1 for r in records if r["status"] == STATUS_FAIL),
