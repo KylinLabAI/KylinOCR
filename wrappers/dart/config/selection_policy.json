@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0",
+  "policy_version": "2026-11-07.1",
+  "effective_date": "2026-11-07",
+  "owner": "KylinOCR maintainers",
+  "status": "provisional",
+  "evidence": {
+    "benchmark_run_id": null,
+    "dataset_version": null,
+    "reason": "no approved dataset and no PP-OCRv6 ONNX assets; every benchmark cell is SKIP-with-reason"
+  },
+  "cadence": {
+    "trigger": "local-manual",
+    "max_age_days": 30,
+    "reminder_days": 7
+  },
+  "thresholds": {
+    "accuracy_cer_regression_abs": 0.01,
+    "latency_p95_regression_pct": 20.0,
+    "cost_regression_pct": 20.0
+  },
+  "cost_ceiling_usd_per_1k_images": 5.0,
+  "profiles": [
+    {
+      "profile": "offline-medical",
+      "hard_gates": ["privacy", "offline", "platform", "capability"],
+      "selected": {
+        "channel_id": "system",
+        "provider_id": "system",
+        "tier": null,
+        "model_profile": null
+      },
+      "candidate": null,
+      "status": "provisional",
+      "rationale": "cloud is forbidden; the three v6 tiers are unmeasured, so none is enabled and the shipped system channel remains the default"
+    },
+    {
+      "profile": "complex-table-formula",
+      "hard_gates": ["privacy", "capability", "orientation"],
+      "selected": {
+        "channel_id": "system",
+        "provider_id": "system",
+        "tier": null,
+        "model_profile": null
+      },
+      "candidate": "localAi/v6_small",
+      "status": "provisional",
+      "rationale": "table/formula fidelity is unmeasured, so the candidate stays disabled until an approved dataset and a v6 asset exist"
+    },
+    {
+      "profile": "low-end-device",
+      "hard_gates": ["privacy", "offline", "resource", "capability"],
+      "selected": {
+        "channel_id": "system",
+        "provider_id": "system",
+        "tier": null,
+        "model_profile": null
+      },
+      "candidate": "localAi/v6_tiny",
+      "status": "provisional",
+      "rationale": "app-size delta and peak memory are unmeasured, so the smallest tier cannot be chosen on an assumption"
+    },
+    {
+      "profile": "cost-sensitive-batch",
+      "hard_gates": ["cost", "capability", "orientation"],
+      "selected": {
+        "channel_id": "system",
+        "provider_id": "system",
+        "tier": null,
+        "model_profile": null
+      },
+      "candidate": "cloud/deepseek",
+      "status": "provisional",
+      "rationale": "cost per 1,000 images and measured token usage are unmeasured; cloud stays disabled, which keeps the privacy-first default"
+    }
+  ],
+  "rollback": {
+    "previous_policy_version": null,
+    "default_config": "OcrConfig(preferred: system, fallback: [])",
+    "trigger": "any accuracy/latency/cost regression alert, any capability change, or a missed cadence"
+  }
+}
