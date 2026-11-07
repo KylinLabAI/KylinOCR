@@ -9,9 +9,10 @@
 # This script copies the core OCR file into Classes/ so that the podspec's
 # source_files = 'Classes/**/*.swift' picks it up.
 #
-# Called from two places (both needed):
-#   1. ios/Podfile         — before pod install (ensures file exists in Pods.xcodeproj)
-#   2. podspec script_phase — before every compile (ensures file is always latest)
+# Called from:
+#   1. wrappers/dart/ios/kylin_ocr.podspec `script_phase` — before every
+#      compile, so Classes/ always matches core/native/ios/
+#   2. optionally, an app Podfile before `pod install`
 #
 # The copied file is gitignored — always edit core/native/ios/KylinOcrCore.swift.
 

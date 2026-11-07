@@ -16,14 +16,14 @@
 //   1. Create an iOS Test App target in Xcode
 //   2. Add core/native/ios/KylinOcrCore.swift to the target
 //   3. Add this file to the target
-//   4. Add test images to the app bundle (copy from test/testfiles/)
+//   4. Add test images to the app bundle (copy from test/core/testfiles/)
 //   5. Run on a physical device (Vision framework requires real hardware
 //      for best results; simulator works but is slower)
 //   6. The test app writes JSON to its Documents directory — retrieve via
 //      Xcode > Window > Devices and Simulators > [device] > App Container
 //
 // Compile (within Xcode test target — not a standalone command):
-//   This file + ../../core/native/ios/KylinOcrCore.swift are compiled
+//   This file + ../../../../core/native/ios/KylinOcrCore.swift are compiled
 //   together as part of the iOS test app target.
 
 import Foundation

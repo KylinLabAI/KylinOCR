@@ -29,7 +29,7 @@
   <ItemGroup>
     <!-- Single source of truth: reference KylinOcrCore.cs from core/native/windows/
          (same pattern as Android's build.gradle srcDirs — no code copying). -->
-    <Compile Include="..\..\..\core\native\windows\KylinOcrCore.cs" Link="KylinOcrCore.cs" />
+    <Compile Include="..\..\..\..\core\native\windows\KylinOcrCore.cs" Link="KylinOcrCore.cs" />
   </ItemGroup>
 
   <ItemGroup>

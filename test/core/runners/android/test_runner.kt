@@ -9,7 +9,7 @@
 //   1. Add core/native/android/src/main/kotlin/.../KylinOcrCore.kt
 //      to the androidTest source set (or reference via build.gradle)
 //   2. Add this file to the androidTest source set
-//   3. Add test images to androidTest/assets/ (copy from test/testfiles/)
+//   3. Add test images to androidTest/assets/ (copy from test/core/testfiles/)
 //   4. Run: ./gradlew connectedAndroidTest
 //
 // The JSON output schema is identical to other platforms
