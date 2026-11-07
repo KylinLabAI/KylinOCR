@@ -199,13 +199,18 @@ steps:
       # `wrappers/swift` / `wrappers/java` are source-consumed bindings that are
       # deliberately NOT declared as deliverable `--lang` values — see the recorded
       # gap in `scripts/README.md`.
+      # E2E fixtures are DERIVED (test/core/testfiles -> raw RGB in $TMPDIR), so
+      # the harness needs Pillow/numpy; neither is part of the core test tier.
+      - python3 -m pip install --user --quiet pillow numpy
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
+      # `test --strict` runs AFTER the build: the e2e gate requires the sample
+      # built above (R-12 makes "nothing ran" a failure, not a skip).
       - python3 "$SCRIPT" test --lang cpp,dart,python --version "$TAG" --strict
       # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` and
       # `python-any` bindings. Both bindings are platform-INDEPENDENT by design (thin
       # glue over the C ABI that loads the core at run time), so ONE builder host
       # produces each `-any` exactly once and no two hosts collide in build/dist/
       # (Rule 15).
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
       # ── Remaining slices of the default release matrix (Engine §3) ───────────
       # darwin-arm64 (cross from this agent). Both external deps of the core

@@ -231,9 +231,15 @@ void log_init(std::string_view service) {
   std::lock_guard<std::mutex> lk(g_mutex);
   g_service = std::string(service);
   std::string dir = home_dir() + "/.kylin/logs";
+  // Also create the parent (~/.kylin). A single mkdir on the leaf fails with
+  // ENOENT on a fresh home directory, which used to print a spurious
+  // "cannot create log dir" warning on every engine create.
+  const std::string parent = home_dir() + "/.kylin";
 #ifdef _WIN32
+  _mkdir(parent.c_str());
   int rc = _mkdir(dir.c_str());
 #else
+  mkdir(parent.c_str(), 0755);
   int rc = mkdir(dir.c_str(), 0755);
 #endif
   // EEXIST (or already present) is fine; anything else means the log dir

@@ -59,12 +59,18 @@ KylinOcr* kylin_ocr_create(const char* det_model_path,
 
     engine->det = kylin_det_create(det_model_path);
     if (!engine->det) {
+        // Surface the child engine's diagnosis instead of failing silently:
+        // callers only see kylin_ocr_last_error_message().
+        g_ocr_error = std::string("kylin_ocr_create: failed to create det engine: ") +
+                      kylin_det_last_error_message();
         delete engine;
         return nullptr;
     }
 
     engine->rec = kylin_rec_create(rec_model_path, dict_path);
     if (!engine->rec) {
+        g_ocr_error = std::string("kylin_ocr_create: failed to create rec engine: ") +
+                      kylin_rec_last_error_message();
         kylin_det_destroy(engine->det);
         delete engine;
         return nullptr;
