@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""C4 lane / CI-hygiene / cleanup regression guard (plan 04, AC-9).
+
+Asserts the structural promises the CI lane makes, over the actual files:
+
+  * no vendor secret, live-cloud config, or device command in any CI workflow;
+  * the decision case list is deterministic (`ALL`) and `regression` is not a
+    decision input (`RANDOM`);
+  * runtime-output guards in the harness reject repository descendants;
+  * the report trigger defaults to `local-manual` (CI never produces accuracy).
+
+    python3 test/scripts/test_ci_lanes.py
+"""
+
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SDK_ROOT = Path(__file__).resolve().parents[2]
+RUNNERS = SDK_ROOT / "test" / "runners"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, RUNNERS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+conf = _load("conformance")
+benchmark_report = _load("benchmark_report")
+
+FORBIDDEN = (
+    "DEEPSEEK_API_KEY",
+    "GLM_API_KEY",
+    "KYLIN_CLOUD_TOKEN",
+    "KYLIN_CLOUD_ENDPOINT",
+    "KYLIN_SYSTEM_OCR_CMD",
+    "device_harness",
+    "xcrun devicectl",
+    "xcrun simctl",
+    "adb ",
+    "hdc ",
+)
+
+WORKFLOW_GLOBS = (".github/workflows/*.yml", ".github/workflows/*.yaml",
+                  ".github/actions/**/*.yml", ".github/actions/**/*.yaml",
+                  ".woodpecker/*.yml", ".woodpecker/*.yaml", ".woodpecker/*",
+                  ".woodpecker/**/*.yml", ".woodpecker/**/*.yaml")
+
+
+def workflow_files():
+    files = []
+    for pattern in WORKFLOW_GLOBS:
+        files.extend(sorted(SDK_ROOT.glob(pattern)))
+    return [path for path in files if path.is_file()]
+
+
+class CiHygieneTests(unittest.TestCase):
+    def test_workflow_files_exist(self):
+        self.assertTrue(workflow_files(), "expected at least one CI workflow file")
+
+    def test_no_vendor_secret_or_live_call_in_ci(self):
+        offenders = []
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for token in FORBIDDEN:
+                if token in text:
+                    offenders.append(f"{path.relative_to(SDK_ROOT)}: {token}")
+        self.assertEqual(offenders, [],
+                         "CI must never carry vendor secrets, live-cloud config, "
+                         "or device commands")
+
+    def test_ci_never_runs_the_decision_benchmark(self):
+        offenders = []
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "--cases benchmark" in text or "run_benchmark" in text:
+                offenders.append(str(path.relative_to(SDK_ROOT)))
+        self.assertEqual(offenders, [])
+
+
+class CaseListTests(unittest.TestCase):
+    def _read(self, name):
+        return (SDK_ROOT / "test" / "core" / "case_lists" / name).read_text(
+            encoding="utf-8")
+
+    def test_benchmark_is_deterministic_all(self):
+        self.assertRegex(self._read("benchmark.txt"), r"(?m)^ALL$")
+
+    def test_regression_is_not_a_decision_input(self):
+        self.assertRegex(self._read("regression.txt"), r"(?m)^RANDOM$")
+
+
+class RuntimeGuardTests(unittest.TestCase):
+    def test_repo_descendant_is_rejected(self):
+        self.assertTrue(conf.device_harness_path_inside_repo(SDK_ROOT / "test" / "out"))
+        self.assertTrue(conf.device_harness_path_inside_repo(SDK_ROOT))
+
+    def test_temp_output_is_accepted(self):
+        with tempfile.TemporaryDirectory(prefix="kylin-lane-") as tmp:
+            self.assertFalse(conf.device_harness_path_inside_repo(Path(tmp)))
+
+    def test_report_trigger_defaults_to_local_manual(self):
+        import json
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        with tempfile.TemporaryDirectory(prefix="kylin-lane-") as tmp:
+            tmp = Path(tmp)
+            conformance = tmp / "conformance.json"
+            conformance.write_text(json.dumps({
+                "run_id": "20261107T000000Z",
+                "cases": "benchmark",
+                "fixtures": [{"name": "alpha.png", "sha256": "a" * 64}],
+                "cells": [{"channel": "system", "tier_or_vendor": "default",
+                           "fixture": "alpha.png", "image_sha256": "a" * 64,
+                           "status": "SKIP", "reason": "no bridge",
+                           "latency_ms": 0, "orientation": "landscape",
+                           "dataset_version": "ds-1", "gt_source": "ocr_label:approved"}],
+                "dataset": {"dataset_version": "ds-1", "source": "ocr_label",
+                            "engine_version": "rapidocr", "image_count": 1,
+                            "approved_count": 1},
+                "dataset_coverage": {"covered": 1, "selected": 1},
+            }), encoding="utf-8")
+            out = tmp / "run"
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                code = benchmark_report.main(["--conformance", str(conformance),
+                                              "--output-dir", str(out)])
+            self.assertEqual(code, 0)
+            report_path = next(out.rglob("benchmark-report.json"))
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["trigger"], "local-manual")
+
+
+class LaneContractTests(unittest.TestCase):
+    def test_conformance_benchmark_requires_dataset(self):
+        code = conf.main(["--cases", "benchmark"])
+        self.assertEqual(code, 1)
+
+    def test_dataset_intake_error_type_is_public(self):
+        intake = _load("dataset_intake")
+        self.assertTrue(issubclass(intake.DatasetError, RuntimeError))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

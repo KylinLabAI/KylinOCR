@@ -449,11 +449,13 @@ def score(dataset: Dataset, hypothesis_dir: Path, scorer: Path,
 
 
 def path_inside_repo(path: Path) -> bool:
-    try:
-        Path(path).resolve().relative_to(SDK_ROOT.resolve())
-        return True
-    except ValueError:
-        return False
+    """Repository-descendant check hardened against `..`, symlinks and
+    case-variant spellings on a case-insensitive filesystem."""
+    target = os.path.realpath(str(Path(path).expanduser()))
+    root = os.path.realpath(str(SDK_ROOT))
+    target_parts = [part.casefold() for part in Path(target).parts]
+    root_parts = [part.casefold() for part in Path(root).parts]
+    return target_parts[:len(root_parts)] == root_parts
 
 
 def main(argv: list[str] | None = None) -> int:
