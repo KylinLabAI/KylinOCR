@@ -45,6 +45,13 @@ def make_png(path: Path, width=2, height=2, rgb=b"\xff\x00\x00\x00\xff\x00\x00\x
                      + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def run_quietly(func, argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = func(argv)
+    return code, err.getvalue()
+
+
 class FakeRunner(conf.ChannelRunner):
     def __init__(self, channel="system", keys=("default",), observation=None,
                  probe_ok=True, probe_reason="", run_error=None):
@@ -87,9 +94,9 @@ class BaseCase(unittest.TestCase):
         conf._runners = self._original_runners
         self._tmp.cleanup()
 
-    def run_cli(self, runners, extra=()):
+    def run_cli(self, runners, extra=(), cases="ALL"):
         conf._runners = lambda args: runners
-        argv = ["--cases", "ALL", "--fixtures", str(self.fixtures),
+        argv = ["--cases", cases, "--fixtures", str(self.fixtures),
                 "--golden", str(self.golden), "--report", str(self.report), *extra]
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
@@ -412,6 +419,136 @@ class ReportPathTests(BaseCase):
         self.assertEqual(report["fixtures"][0]["name"], "alpha")
         self.assertEqual(len(report["fixtures"][0]["sha256"]), 64)
         self.assertEqual(report["cells"][0]["fallback_chain"], [])
+
+
+class BenchmarkGateTests(BaseCase):
+    """`--cases benchmark` is the decision input: it needs an approved dataset."""
+
+    DATA = b"dataset-pixels"
+
+    def _manifest(self):
+        import hashlib
+        (self.tmp / "alpha.jpg").write_bytes(self.DATA)
+        (self.fixtures / "alpha.jpg").write_bytes(self.DATA)
+        entry = {
+            "label_file": "alpha.label.json",
+            "image_name": "alpha.jpg",
+            "page_images": ["alpha.jpg"],
+            "page_image_sha256": {"alpha.jpg": hashlib.sha256(self.DATA).hexdigest()},
+            "label_text": "hello",
+            "review_status": "approved",
+            "reviewer": "reviewer-a",
+            "review_time": "2026-11-01T09:00:00+08:00",
+            "source": "ocr_label:rapidocr",
+        }
+        sidecar = {
+            "schema_version": "1.0",
+            "image_name": "alpha.jpg",
+            "page_images": ["alpha.jpg"],
+            "label_text": "hello",
+            "review_status": "approved",
+            "reviewer": "reviewer-a",
+            "review_time": "2026-11-01T09:00:00+08:00",
+            "source": "ocr_label:rapidocr",
+        }
+        (self.tmp / "alpha.label.json").write_text(json.dumps(sidecar), encoding="utf-8")
+        manifest = {
+            "schema_version": "1.0",
+            "dataset_version": "ds-1",
+            "engine_version": "rapidocr-3.3.0",
+            "source": "ocr_label:rapidocr",
+            "generated_at": "2026-11-01T09:00:00+08:00",
+            "image_count": 1,
+            "approved_count": 1,
+            "labels": [entry],
+        }
+        path = self.tmp / "dataset.manifest.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        return path
+
+    def _scorer(self):
+        path = self.tmp / "score_ocr.py"
+        path.write_text(
+            "import argparse, json\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('--input'); p.add_argument('--output')\n"
+            "p.add_argument('--hypothesis-dir'); p.add_argument('--hypothesis-suffix')\n"
+            "p.add_argument('--json-out'); p.add_argument('--require-approved', "
+            "action='store_true')\n"
+            "a = p.parse_args()\n"
+            "open(a.json_out, 'w').write(json.dumps({'schema_version': '1.0',\n"
+            "  'labels_scored': 1, 'labels_skipped': [],\n"
+            "  'summary': {'raw': {'accuracy': 0.95},\n"
+            "              'normalized': {'accuracy': 0.5}}}))\n",
+            encoding="utf-8")
+        return path
+
+    def test_benchmark_without_dataset_fails_before_any_run(self):
+        runner = FakeRunner()
+        code, _, err = self.run_cli([runner], cases="benchmark")
+        self.assertEqual(code, 1)
+        self.assertIn("needs --dataset", err)
+        self.assertEqual(runner.calls, [])
+
+    def test_regression_still_runs_without_a_dataset(self):
+        code, _, _ = self.run_cli([FakeRunner(probe_ok=False)], cases="regression")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.load_report()["cases"], "regression")
+
+    def test_pass_writes_hypothesis_and_raw_scores(self):
+        manifest = self._manifest()
+        self.write_golden({"system": {"alpha": {"blocks": 1, "text": "hello"}}})
+        hypotheses = self.tmp / "hypotheses"
+        scores = self.tmp / "scores"
+        code, _, err = self.run_cli(
+            [FakeRunner()], cases="benchmark",
+            extra=["--dataset", str(manifest), "--hypotheses-dir", str(hypotheses),
+                   "--scorer", str(self._scorer()), "--scores-out", str(scores)])
+        self.assertEqual(code, 0, err)
+        written = list(hypotheses.rglob("*.kylinocr.txt"))
+        self.assertTrue(written)
+        self.assertEqual(written[0].read_text(encoding="utf-8"), "hello")
+        payload = json.loads((scores / "system_default.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["summary"]["raw"], {"accuracy": 0.95})
+
+    def test_scores_feed_the_benchmark_report(self):
+        """The conformance output + score files are a valid report input."""
+        import benchmark_report
+        manifest = self._manifest()
+        self.write_golden({"system": {"alpha": {"blocks": 1, "text": "hello"}}})
+        scores = self.tmp / "scores"
+        code, _, err = self.run_cli(
+            [FakeRunner()], cases="benchmark",
+            extra=["--dataset", str(manifest), "--scorer", str(self._scorer()),
+                   "--scores-out", str(scores)])
+        self.assertEqual(code, 0, err)
+        out = self.tmp / "report"
+        code, err = run_quietly(benchmark_report.main, [
+            "--conformance", str(self.report),
+            "--score", f"system:default={scores / 'system_default.json'}",
+            "--output-dir", str(out)])
+        self.assertEqual(code, 0, err)
+        report_path = next(out.rglob("benchmark-report.json"))
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["dataset"]["dataset_version"], "ds-1")
+
+    def test_runtime_output_inside_repo_is_refused(self):
+        manifest = self._manifest()
+        code, _, err = self.run_cli(
+            [FakeRunner()], cases="benchmark",
+            extra=["--dataset", str(manifest),
+                   "--hypotheses-dir", str(SDK_ROOT / "test" / "hypotheses")])
+        self.assertEqual(code, 1)
+        self.assertIn("inside the repo", err)
+
+    def test_scores_out_requires_a_scorer(self):
+        manifest = self._manifest()
+        code, _, err = self.run_cli(
+            [FakeRunner()], cases="benchmark",
+            extra=["--dataset", str(manifest),
+                   "--scores-out", str(self.tmp / "scores.json")])
+        self.assertEqual(code, 1)
+        self.assertIn("requires --scorer", err)
 
 
 if __name__ == "__main__":

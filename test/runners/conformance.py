@@ -32,6 +32,7 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -519,7 +520,31 @@ def main(argv: list[str] | None = None) -> int:
                         help="image folder of the approved export (default: the manifest's folder)")
     parser.add_argument("--allow-non-approved", action="store_true",
                         help="inspect an export with pending labels (never scores them)")
+    parser.add_argument("--hypotheses-dir", type=Path, default=None,
+                        help="folder for PASS hypotheses (default: $TMPDIR/KylinOCR/hypotheses)")
+    parser.add_argument("--scorer", type=Path, default=None,
+                        help="producer score_ocr.py; enables raw-only scored aggregates")
+    parser.add_argument("--scores-out", type=Path, default=None,
+                        help="folder for per-channel raw score files; each is a "
+                             "`--score CHANNEL:TIER=PATH` input to benchmark_report.py")
     args = parser.parse_args(argv)
+
+    if args.cases == "benchmark" and args.dataset is None:
+        print("dataset intake failed: a benchmark run needs --dataset "
+              "(approved dataset.manifest.json); regression is not a decision input",
+              file=sys.stderr)
+        return 1
+    if args.scores_out is not None and args.scorer is None:
+        print("--scores-out requires --scorer", file=sys.stderr)
+        return 1
+    if args.scorer is not None and args.dataset is None:
+        print("--scorer requires --dataset", file=sys.stderr)
+        return 1
+    for runtime_path in (args.hypotheses_dir, args.scores_out):
+        if runtime_path is not None and device_harness_path_inside_repo(runtime_path):
+            print(f"refusing to write runtime artifacts inside the repo: {runtime_path}",
+                  file=sys.stderr)
+            return 1
 
     try:
         bundle = device_harness.scan_fixtures(args.fixtures, cases=args.cases)
@@ -552,6 +577,15 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"dataset intake failed: {exc}", file=sys.stderr)
             return 1
+
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    hypothesis_root: Path | None = None
+    hypothesis_groups: dict[str, tuple[str, str]] = {}
+    if dataset is not None:
+        hypothesis_root = (args.hypotheses_dir
+                           or Path(tempfile.gettempdir()) / "KylinOCR" / "hypotheses")
+        hypothesis_root = hypothesis_root / run_id
+
     records: list[dict] = []
     for runner in runners:
         for key in runner.keys():
@@ -563,6 +597,11 @@ def main(argv: list[str] | None = None) -> int:
                         golden_lookup(golden, runner.channel, key, fixture.name)
                         if golden else None,
                     )
+                if (args.cases == "benchmark" and observation.status == STATUS_PASS
+                        and fixture.name not in approved_gt):
+                    observation.status = STATUS_SKIP
+                    observation.reason = (
+                        "SKIP-with-reason: a benchmark PASS requires an approved dataset label")
                 prefix = "PASS" if observation.status == STATUS_PASS else observation.status
                 print(f"{prefix} {runner.channel}/{key}/{fixture.name}"
                       + (f" ({observation.reason})" if observation.reason else ""))
@@ -572,6 +611,14 @@ def main(argv: list[str] | None = None) -> int:
                     gt_source = "legacy/unaudited"
                 else:
                     gt_source = "none/performance-only"
+                if (hypothesis_root is not None and observation.status == STATUS_PASS
+                        and fixture.name in approved_gt):
+                    group = f"{runner.channel}_{key}"
+                    hypothesis_groups[group] = (runner.channel, key)
+                    folder = hypothesis_root / group
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / f"{Path(fixture.name).stem}.kylinocr.txt").write_text(
+                        observation.text, encoding="utf-8")
                 records.append({
                     "channel": runner.channel,
                     "tier_or_vendor": key,
@@ -601,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"golden written: {args.golden}")
 
     report = {
-        "run_id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        "run_id": run_id,
         "cases": args.cases,
         "fixtures": [{"name": f.name, "sha256": f.sha256} for f in bundle.fixtures],
         "performance_only": bundle.performance_only,
@@ -627,15 +674,37 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(json.dumps(report["summary"]))
 
+    if args.scores_out is not None:
+        # One file per channel:key, exactly the `--score KEY=PATH` shape that
+        # `benchmark_report.py` consumes.
+        args.scores_out.mkdir(parents=True, exist_ok=True)
+        specs: list[str] = []
+        for group, (channel, key) in sorted(hypothesis_groups.items()):
+            score_key = f"{channel}:{key}"
+            try:
+                payload = dataset_intake.score(dataset, hypothesis_root / group, args.scorer)
+            except dataset_intake.DatasetError as exc:
+                print(f"scoring failed: {exc}", file=sys.stderr)
+                return 1
+            path = args.scores_out / f"{score_key.replace(':', '_')}.json"
+            path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                            encoding="utf-8")
+            specs.append(f"{score_key}={path}")
+        print(f"scores written: {args.scores_out}")
+        if specs:
+            print("report input: " + " ".join(f"--score {spec}" for spec in specs))
+
     return 1 if report["summary"]["FAIL"] else 0
 
 
 def device_harness_path_inside_repo(path: Path) -> bool:
-    try:
-        path.resolve().relative_to(SDK_ROOT.resolve())
-        return True
-    except ValueError:
-        return False
+    """Refuse repository descendants; realpath + casefold also defeats `..`,
+    symlinks and a case-variant spelling on a case-insensitive filesystem."""
+    target = os.path.realpath(str(Path(path).expanduser()))
+    root = os.path.realpath(str(SDK_ROOT))
+    target_parts = [part.casefold() for part in Path(target).parts]
+    root_parts = [part.casefold() for part in Path(root).parts]
+    return target_parts[:len(root_parts)] == root_parts
 
 
 if __name__ == "__main__":
