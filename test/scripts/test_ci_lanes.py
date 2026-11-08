@@ -220,17 +220,20 @@ _TEST_COMMAND = re.compile(
     r"(?:scripts[\\/]build\.py|%SCRIPT%|\$\{?SCRIPT\}?)\"?\s+test\b")
 
 
-def _test_segment(command):
-    """The `… test …` part of a chained command (`build && test && package`).
+def _test_segments(command):
+    """Every `… test …` segment of a command, one per `&&` chunk.
 
-    A lane may chain several build.py calls on one physical line; only the `test`
-    one decides which cell runs, so flags from the neighbouring calls must not
-    contaminate the verdict.
+    A lane may chain several build.py calls on one physical line; each `test` call
+    decides which cell runs, so flags from a neighbouring call must not contaminate
+    the verdict — and stopping at the first `&&` would skip a second `test` call
+    that really runs a cell.
     """
-    match = _TEST_COMMAND.search(command)
-    if not match:
-        return command
-    return command[match.start():].split("&&")[0]
+    segments = []
+    for chunk in command.split("&&"):
+        match = _TEST_COMMAND.search(chunk)
+        if match:
+            segments.append(chunk[match.start():])
+    return segments
 
 
 def _lane_files():
@@ -381,10 +384,10 @@ class TierBRustDesktopCellTest(unittest.TestCase):
                                  "%s: the rust cell is blocked, not runnable" % rel)
                 if not _TEST_COMMAND.search(command):
                     continue
-                segment = _test_segment(command)
-                for flag in ("--e2e-langs", "--lang"):
-                    self.assertNotIn("rust", _flag_values(segment, flag),
-                                     "%s: the rust cell is blocked, not runnable" % rel)
+                for segment in _test_segments(command):
+                    for flag in ("--e2e-langs", "--lang"):
+                        self.assertNotIn("rust", _flag_values(segment, flag),
+                                         "%s: the rust cell is blocked, not runnable" % rel)
 
 
 class TierBGoDesktopCellTest(unittest.TestCase):
@@ -394,8 +397,8 @@ class TierBGoDesktopCellTest(unittest.TestCase):
     The GitHub release rows run on hosted runners that carry both (Go 1.23 plus
     clang/gcc), so `go` joins the `cpp` cell on windows-x64, linux-x64 and
     darwin-x64 — and NOT on darwin-arm64, whose required language set in plan §6.1
-    has no go. The Woodpecker agents cannot build it at all — the Windows agent has
-    no C compiler (cgo has no linker) and the Intel macOS agent carries no Go — so
+    has no go. The Woodpecker agents cannot link it at all — the Windows agent has
+    MSVC but no gcc/clang for cgo, and the Intel macOS agent carries no Go — so
     no Woodpecker lane may claim it; those rows stay `cpp`-only and the deferral is
     recorded in the plan.
     """
@@ -405,10 +408,13 @@ class TierBGoDesktopCellTest(unittest.TestCase):
     def _read(self, rel):
         return (SDK_ROOT / rel).read_text(encoding="utf-8")
 
-    def test_go_sample_route_exists_on_every_desktop_os(self):
+    def _sample_dir(self):
         match = re.search(r'"go":\s*"([^"]+)"', self._read("scripts/build.py"))
         self.assertIsNotNone(match, "SAMPLE_DIRS must map go to a sample")
-        sample = SDK_ROOT / "samples" / match.group(1)
+        return match.group(1)
+
+    def test_go_sample_route_exists_on_every_desktop_os(self):
+        sample = SDK_ROOT / "samples" / self._sample_dir()
         self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
         self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
 
@@ -419,9 +425,13 @@ class TierBGoDesktopCellTest(unittest.TestCase):
                     if row.get("e2e") == "true"}
         self.assertTrue(e2e_rows, "expected E2E rows in build-native")
         for platform, row in e2e_rows.items():
+            # An E2E row must declare the set: the gate passes the matrix value
+            # through with no fallback, so a missing key fails the lane at runtime.
+            self.assertIn("e2e-langs", row,
+                          "%s: an E2E row must declare e2e-langs" % platform)
             # Membership, not the whole string: another Tier B language may join
             # these rows later without failing the go contract.
-            languages = [token.strip() for token in row.get("e2e-langs", "cpp").split(",")]
+            languages = [token.strip() for token in row["e2e-langs"].split(",")]
             self.assertIn("cpp", languages, "%s: the cpp cell always runs" % platform)
             if platform in self.GO_ROWS:
                 self.assertIn("go", languages,
@@ -435,17 +445,22 @@ class TierBGoDesktopCellTest(unittest.TestCase):
                       "the E2E gate must use the per-row language set")
 
     def test_woodpecker_agents_that_cannot_build_cgo_do_not_claim_go(self):
+        sample = self._sample_dir()
         for path in _lane_files():
             if ".woodpecker" not in path.parts:
                 continue
             rel = path.relative_to(SDK_ROOT)
             for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
+                # Running the sample outside `build.py test` is the same claim in
+                # a different spelling.
+                self.assertNotIn(sample, command,
+                                 "%s: this agent cannot build cgo" % rel)
                 if not _TEST_COMMAND.search(command):
                     continue
-                segment = _test_segment(command)
-                for flag in ("--e2e-langs", "--lang"):
-                    self.assertNotIn("go", _flag_values(segment, flag),
-                                     "%s: this agent cannot build cgo" % rel)
+                for segment in _test_segments(command):
+                    for flag in ("--e2e-langs", "--lang"):
+                        self.assertNotIn("go", _flag_values(segment, flag),
+                                         "%s: this agent cannot build cgo" % rel)
 
 
 if __name__ == "__main__":
