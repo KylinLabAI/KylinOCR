@@ -95,7 +95,7 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 # `python` IS declared: it ships a platform-independent `python-any` ctypes binding
 # (wrappers/python) — no compiled extension, the native libs come from the per-platform
 # core assets, exactly like the dart-any pattern. See assemble_python_package().
-LANGS = ("cpp", "dart", "python", )
+LANGS = ("cpp", "dart", "python", "rust", "go", "node")
 
 # ── Binding-coverage record (the machine-readable half of the RECORDED GAP above) ──
 #
@@ -345,15 +345,16 @@ def store_slot(staged_product, language, platform_slug):
 # that gathered only the macOS builder) can never upload an incomplete SDK while the
 # run stays green. Slots are the store `platform` values the publish step forwards:
 #   * the four native cores (cpp) — darwin-x64, darwin-arm64, windows-x64, linux-x64
-#   * the two platform-independent language bindings, each produced ONCE (on macOS):
-#     dart-any, python-any.
+#   * the FIVE platform-independent language bindings, each produced ONCE (on macOS):
+#     dart-any, python-any, rust-any, go-any, ts-any. `ts-any` is the store slot for
+#     the `node` binding (architecture baseline: `node (JS/TS)`).
 # A duplicate `*-any` producer (two builders both emitting `dart-any`) would either
 # collide in build/dist or surface here as a duplicate/unexpected slot — so the
 # Windows builder deliberately ships ONLY the cpp cores (see .woodpecker/ci-windows.yaml).
 EXPECTED_RELEASE_SLOTS = (
     "darwin-x64", "darwin-arm64", "windows-x64", "linux-x64",
     "ios-arm64", "android-arm64", "ohos-arm64",
-    "dart-any", "python-any",
+    "dart-any", "python-any", "rust-any", "go-any", "ts-any",
 )
 
 # OutputFolder §0 / §2: which subdirectories of build/<p>/<c>/ hold DELIVERY-READY
@@ -375,6 +376,14 @@ PACKAGE_SOURCES = ("pkg",)
 # `pub get`, so shipping them would pin the builder's resolution. ONE tuple, consumed by both
 # the archive loop and write_product_metadata's `exclude`, so the two lists cannot drift.
 DART_PKG_EXCLUDED = (".dart_tool", ".packages")
+
+# Languages whose `<lang>-any` asset is ASSEMBLED FROM SOURCE, with no compiler
+# touching the deliverable. `build` must therefore not require their toolchain:
+# the one macOS builder legitimately produces rust-any / go-any / ts-any on a host
+# with no cargo, no go and no node, and under --strict a missing routed toolchain
+# would otherwise abort the whole build row (ScriptContract §3.4). `test` is NOT
+# exempt — its validators invoke the real compiler, so a skip there is a real gap.
+SOURCE_ONLY_BUILD_LANGS = frozenset({"rust", "go", "node"})
 
 # Executable names of each language's standard tools -- used only for "toolchain readiness" probing (ScriptContract §3.4)
 LANG_TOOL_PROBES = {
@@ -493,8 +502,13 @@ def toolchain_present(lang):
     return any(shutil.which(tool) for tool in probes)
 
 
-def select_langs(lang_arg, strict):
-    """ScriptContract §3.4: by default best-effort prints skip [lang]; --strict escalates to fatal."""
+def select_langs(lang_arg, strict, exempt=frozenset()):
+    """ScriptContract §3.4: by default best-effort prints skip [lang]; --strict escalates to fatal.
+
+    `exempt` names languages whose toolchain this PHASE does not actually need — see
+    SOURCE_ONLY_BUILD_LANGS. They are never dropped from the returned set: their asset
+    is assembled from source, so a builder without the compiler still has work to do.
+    """
     if lang_arg in (None, "", "all"):
         wanted = list(LANGS)
     else:
@@ -502,7 +516,8 @@ def select_langs(lang_arg, strict):
     for lang in wanted:
         if lang not in LANGS:
             fail("unknown --lang '%s' (full value set: ScriptContract §3.1)" % lang)
-    missing = [lang for lang in wanted if not toolchain_present(lang)]
+    missing = [lang for lang in wanted
+               if lang not in exempt and not toolchain_present(lang)]
     for lang in missing:
         if strict:
             fail("missing toolchain for --lang %s (fatal under --strict; see ScriptContract §3.4)" % lang)
@@ -1313,6 +1328,79 @@ def assemble_python_package(root, version):
         shutil.rmtree(str(stage), ignore_errors=True)
 
 
+def assemble_source_binding_package(root, version, language, source_dir, ignore, validate):
+    """Assemble a platform-independent `<language>-any` binding asset (plan §7 P3).
+
+    rust/go/node are source-consumed exactly like dart/python: the compiled core
+    stays a separate per-platform asset and the binding resolves it at run time.
+    The archive carries the wrapper sources plus `assets/models/`, and `validate`
+    runs against the STAGED copy so it checks what actually ships.
+    """
+    archive = root / "pkg" / asset_name(version, "any", ".tar.gz", language=language)
+    if DRY_RUN:
+        log("  [dry-run] would assemble %s" % archive.name)
+        return
+    stage = Path(tempfile.mkdtemp(prefix="kylinocr-%s-" % language))
+    try:
+        shutil.copytree(str(source_dir), str(stage), dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(*ignore))
+        models_src = REPO_ROOT / "core" / "local" / "models"
+        if models_src.is_dir():
+            shutil.copytree(str(models_src), str(stage / "assets" / "models"),
+                            dirs_exist_ok=True)
+            log("  staged ONNX models -> assets/models")
+        validate(stage)
+        # `cargo check` materialises a Cargo.lock next to the workspace manifest, INSIDE
+        # the staged tree. The lock describes this builder's resolution, not the binding's
+        # contract, so shipping it would make the asset hash depend on whether the host
+        # happened to have cargo. Drop it (and any stray target/) before tarring.
+        for stale in ("Cargo.lock", "target", "node_modules", "bin"):
+            path = stage / stale
+            if path.is_dir():
+                shutil.rmtree(str(path), ignore_errors=True)
+            elif path.exists():
+                path.unlink()
+        write_product_metadata(stage, "any", version)
+        with tarfile.open(str(archive), "w:gz") as tf:
+            for item in sorted(stage.iterdir()):
+                tf.add(str(item), arcname=item.name, recursive=True)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        archive.with_suffix(archive.suffix + ".sha256").write_text(
+            "%s  %s\n" % (digest, archive.name))
+        log("  -> " + archive.name)
+    finally:
+        shutil.rmtree(str(stage), ignore_errors=True)
+
+
+def _cargo_check(stage):
+    """Offline structural check of the STAGED rust workspace (the tree that ships)."""
+    cargo = shutil.which("cargo")
+    if not cargo:
+        log("  rust: cargo not on PATH — skipping `cargo check` (the source package still ships)")
+        return
+    run([cargo, "check", "--offline", "--workspace",
+         "--manifest-path", str(Path(stage) / "Cargo.toml")],
+        cwd=stage,
+        env={"CARGO_TARGET_DIR": os.path.join(
+            tempfile.gettempdir(), "KylinOCR", "cargo-target")})
+
+
+def _go_vet(stage):
+    go = shutil.which("go")
+    if not go:
+        log("  go: go not on PATH — skipping `go vet` (the source package still ships)")
+        return
+    run([go, "vet", "./..."], cwd=stage)
+
+
+def _node_check(stage):
+    node = shutil.which("node")
+    if not node:
+        log("  node: node not on PATH — skipping `node --check` (the source package still ships)")
+        return
+    run([node, "--check", str(Path(stage) / "index.js")], cwd=stage)
+
+
 def _missing_core_dep(what, how, strict):
     """A missing DEPENDENCY of the native core: `skip [lang]` locally, fatal under `--strict`.
 
@@ -1564,6 +1652,41 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                     "smoke-test the ABI) — structural compile + import passed")
             return
         return
+    if lang in ("rust", "go", "node"):
+        if phase == "build":
+            # node publishes into the plan's merged `ts-any` slot (§4 note); rust and
+            # go keep one asset per language.
+            language = "ts" if lang == "node" else lang
+            validators = {"rust": _cargo_check, "go": _go_vet, "node": _node_check}
+            assemble_source_binding_package(
+                root, version, language, REPO_ROOT / "wrappers" / lang,
+                ("target", "bin", "node_modules", ".git", ".DS_Store"),
+                validators[lang])
+            return
+        if phase == "test":
+            # Structural tier only: no model or native core is needed, so this runs on
+            # any host that has the language toolchain. `select_langs` has already
+            # enforced --strict (a missing toolchain fails the run before we get here),
+            # so the only case left is the documented skip.
+            #
+            # A structural compile is done in a TEMP COPY, never in the repo: `cargo
+            # check` writes Cargo.lock beside the workspace manifest and `go vet`/
+            # `node --check` can drop caches, and no generated file may land in the
+            # source tree (AGENTS.md).
+            if not toolchain_present(lang):
+                log("  skip [%s]: toolchain not on PATH" % lang)
+                return
+            stub = Path(tempfile.mkdtemp(prefix="kylinocr-%s-check-" % lang))
+            try:
+                shutil.copytree(str(REPO_ROOT / "wrappers" / lang), str(stub / lang),
+                                ignore=shutil.ignore_patterns(
+                                    "target", "bin", "node_modules", ".git"))
+                validators = {"rust": _cargo_check, "go": _go_vet, "node": _node_check}
+                validators[lang](stub / lang)
+            finally:
+                shutil.rmtree(str(stub), ignore_errors=True)
+            return
+        return
     # `wrappers/swift` and `wrappers/java` are NOT declared in LANGS — they are recorded
     # in UNDELIVERABLE_LANGS with the reason, and check_binding_coverage() keeps that
     # record honest — so there is deliberately no branch for them here.
@@ -1765,6 +1888,10 @@ SAMPLE_DIRS = {
     "dart": "sampleMacDartTest",
     "java": "sampleMacJavaTest",
     "swift": "sampleMacSwiftTest",
+    # Plan §7 P3: the compiled-FFI wrappers added alongside dart/python.
+    "rust": "sampleWinRustTest",
+    "go": "sampleWinGoTest",
+    "node": "sampleWinNodeTest",
     # Plan §7 P2: mobile bindings have a sample but no publishable language
     # asset yet, so they are reachable only through --e2e-langs.
     "kotlin": "sampleAndroidKotlinTest",
@@ -1833,6 +1960,21 @@ def sample_toolchain_problem(lang, platform_slug):
         return "no dart/flutter on PATH"
     if lang == "python" and not (shutil.which("python3") or shutil.which("python")):
         return "no python interpreter on PATH"
+    if lang == "rust" and not shutil.which("cargo"):
+        return "no cargo on PATH"
+    if lang == "go":
+        if not shutil.which("go"):
+            return "no go on PATH"
+        if os.environ.get("CGO_ENABLED", "1").strip() in ("0", "false"):
+            return "cgo is disabled (CGO_ENABLED=0); the go wrapper is a cgo binding"
+    if lang == "node":
+        if not shutil.which("node"):
+            return "no node on PATH"
+        probe = subprocess.run([shutil.which("node"), "-e", "require('koffi')"],
+                               cwd=str(REPO_ROOT / "wrappers" / "node"),
+                               check=False, capture_output=True)
+        if probe.returncode != 0:
+            return "koffi is not installed (run `npm install koffi` or set NODE_PATH)"
     return ""
 
 
@@ -2172,7 +2314,10 @@ def e2e_langs(args, langs):
 def cmd_build(args):
     """ScriptContract §2.1: by default build only the host platform; artifacts land in build/<p>/<c>/."""
     check_binding_coverage()
-    langs = ordered_langs(select_langs(args.lang, args.strict))
+    # rust/go/node assets are assembled from source, so this phase does not require
+    # their toolchain (SOURCE_ONLY_BUILD_LANGS). `test` below does not exempt them.
+    langs = ordered_langs(select_langs(args.lang, args.strict,
+                                      exempt=SOURCE_ONLY_BUILD_LANGS))
     platform_slug = resolve_platform(args.platform, args.allow_cross)
     # ScriptContract §2.4 / §3.3: the version is resolved ONCE per invocation and
     # handed to run_step(), so a version-stamped artifact is named identically by

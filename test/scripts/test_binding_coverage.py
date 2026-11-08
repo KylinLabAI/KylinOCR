@@ -119,13 +119,16 @@ class BindingCoverageTest(unittest.TestCase):
     def test_unrecorded_language_fails(self):
         self._core()
         self._delivered_wrapper("dart", "pubspec.yaml")
-        self._delivered_wrapper("golang", "go.mod")
+        # `csharp` is the fixture language precisely because it is in LANG_MARKERS but
+        # in neither LANGS nor UNDELIVERABLE_LANGS. `go` used to play this role; it is
+        # now a declared --lang (Phase 3), so the gate would rightly pass over it.
+        self._delivered_wrapper("dotnet", "KylinOcr.csproj")
         message = self._expect_failure(self.root)
-        # Assert the rendered sentence, not just the token: a bare assertIn("go") would
-        # also match the path and would not notice the headline being mangled.
-        self.assertIn("go detected in this repo", message)
+        # Assert the rendered sentence, not just the token: a bare assertIn("csharp")
+        # would also match the path and would not notice the headline being mangled.
+        self.assertIn("csharp detected in this repo", message)
         self.assertIn("UNDELIVERABLE_LANGS", message)
-        self.assertIn("golang/go.mod", message)
+        self.assertIn("dotnet/KylinOcr.csproj", message)
 
     def test_wildcard_marker_reports_the_matched_file(self):
         """A `*.csproj` marker must be reported as the FILE, not the glob pattern.

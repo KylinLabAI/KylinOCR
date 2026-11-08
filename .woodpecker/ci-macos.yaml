@@ -195,7 +195,19 @@ steps:
       # `--lang` is EXPLICIT because the script defaults to `all`, which `--strict` turns
       # into a hard failure on any host that cannot build every registered language. This
       # row is the union: `cpp` (smoke = the native build below), `dart` (`flutter analyze`
-      # + `flutter test`), `python` (py_compile + optional KYLIN_OCR_LIB_DIR ABI smoke).
+      # + `flutter test`), `python` (py_compile + optional KYLIN_OCR_LIB_DIR ABI smoke),
+      # plus the platform-independent `rust-any` / `go-any` / `ts-any` source bundles
+      # (plan §7 P3: assembling them needs no compiler, and `select_langs` exempts
+      # exactly those three from the build-phase toolchain preflight via
+      # `SOURCE_ONLY_BUILD_LANGS` — so this row is legal on an agent carrying none
+      # of them; the staged copy is validated with cargo/go/node when the host
+      # happens to have them, and skipped otherwise).
+      # The rust/go/node E2E gate needs cargo + a C compiler (go cgo) + node + koffi;
+      # this agent carries none of them, so the E2E rows for those languages are
+      # DEFERRED to a toolchain-provisioned host and recorded in the plan's execution
+      # record. `test --lang` therefore stays cpp,dart,python (see the two-tier
+      # ScriptContract §3.4 rule: a missing toolchain on the routed host is fatal
+      # under `--strict`, so an unprovisioned row must not be claimed here).
       # `wrappers/swift` / `wrappers/java` are source-consumed bindings that are
       # deliberately NOT declared as deliverable `--lang` values — see the recorded
       # gap in `scripts/README.md`.
@@ -227,18 +239,18 @@ steps:
       - export JAVA_HOME="$JAVA22_HOME"
       - export PATH="$JAVA_HOME/bin:$PATH"
       - javac -version
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python,rust,go,node --version "$TAG" --allow-cross --strict
       # `test --strict` runs AFTER the build: the e2e gate requires the sample
       # built above (R-12 makes "nothing ran" a failure, not a skip).
       # `--e2e-langs` names every language sample that must run here — `java` and
       # `swift` are source-consumed bindings, not deliverable `--lang` values, so
       # they are driven by the sample gate only.
       - python3 "$SCRIPT" test --lang cpp,dart,python --e2e-langs cpp,python,dart,java,swift --version "$TAG" --strict
-      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any` and
-      # `python-any` bindings. Both bindings are platform-INDEPENDENT by design (thin
-      # glue over the C ABI that loads the core at run time), so ONE builder host
-      # produces each `-any` exactly once and no two hosts collide in build/dist/
-      # (Rule 15).
+      # darwin-x64: the native core (lib + public headers) PLUS the `dart-any`,
+      # `python-any`, `rust-any`, `go-any` and `ts-any` bindings. All five bindings
+      # are platform-INDEPENDENT by design (thin glue over the C ABI that loads the
+      # core at run time), so ONE builder host produces each `-any` exactly once and
+      # no two hosts collide in build/dist/ (Rule 15).
       - python3 "$SCRIPT" package --platform darwin-x64 --version "$TAG" --allow-cross --strict
       # ── Remaining slices of the default release matrix (Engine §3) ───────────
       # darwin-arm64 (cross from this agent). Both external deps of the core
