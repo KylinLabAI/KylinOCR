@@ -2,7 +2,7 @@
 
 This guide explains how to rebuild and exercise KylinOCR locally for verification and day-to-day work.
 
-KylinOCR is an **SDK/library**, not a client or a server. It ships a C++ native core (`core/local/`) plus Dart and Python binary wrappers; the Swift and Java bindings are source-consumed. `scripts/build.py` has **no `dev` subcommand** because there is no runnable app. "Launch" here means: build the core, run the test gates, and run one of the bundled integration demos under `examples/`.
+KylinOCR is an **SDK/library**, not a client or a server. It ships a C++ native core (`core/local/`) plus thin wrappers for the declared `--lang` set; `swift` ships as a SwiftPM source package and `java` as a compiled jar. `scripts/build.py` has **no `dev` subcommand** because there is no runnable app. "Launch" here means: build the core, run the test gates, and run one of the bundled integration demos under `examples/`.
 
 All commands are run from the repository root. `<platform>` stands for one of the slugs the repo can produce on your host (see Platform notes).
 

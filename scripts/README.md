@@ -27,7 +27,7 @@ Recommended path: `scripts/build.py`.
 | `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade. The whole validator (slug set → host capability matrix → this repo's producible set) runs on `build` / `test` / `package` / `clean`, and on the `publish` fallback path; only the already-populated-`build/dist/` publish path skips it, because there every asset is addressed by its own filename | §3.2 |
 | `--version` | CI passes an exact v-prefixed version, strictly consistent with the source tag; when omitted, read the repo package manifest (a `dev` fallback is an anti-pattern) | §3.3 |
 | `--strict` | **required for CI**: missing toolchain = fatal; also makes the tag == manifest gate fatal; local best-effort (prints `skip [lang]`) | §3.4 |
-| `--e2e-langs` | `test` only: comma-separated sample languages for the cross-language E2E gate (`cpp,python,dart,rust,go,node,js-lite,java,swift,kotlin,arkts`); default = the selected `--lang` values that have a sample. It exists because `swift` / `java` are source-consumed bindings, not deliverable `--lang` values, yet they still owe a sample — and because `kotlin` / `arkts` only exist as device samples. Selecting `js-lite` on a DESKTOP platform whose `KYLIN_WASM_CORE_DIR` is unset or unusable reports the blocked deliverable (fatal under `--strict`), not a broken binding; on `--platform any` no sample runs at all, for any language. A device sample is run by its own `samples/<dir>/run.sh build\|test`, and its pulled capture is graded by `test/e2e/run_e2e.py --report <capture>` (see below). It never changes what `build` / `package` / `publish` produce | §3.1 |
+| `--e2e-langs` | `test` only: comma-separated sample languages for the cross-language E2E gate (`cpp,python,dart,rust,go,node,js-lite,java,swift,kotlin,arkts`); default = the selected `--lang` values that have a sample. It exists because `java` / `swift` (deliverable since P5-D, but whose COMPILE gate is still their sample) and `kotlin` / `arkts` (device-only samples with no `-any` asset) owe a sample that the `--lang` build path does not compile. Selecting `js-lite` on a DESKTOP platform whose `KYLIN_WASM_CORE_DIR` is unset or unusable reports the blocked deliverable (fatal under `--strict`), not a broken binding; on `--platform any` no sample runs at all, for any language. A device sample is run by its own `samples/<dir>/run.sh build\|test`, and its pulled capture is graded by `test/e2e/run_e2e.py --report <capture>` (see below). It never changes what `build` / `package` / `publish` produce | §3.1 |
 | `--allow-cross` | opens a non-host-native target inside the Engine §3 capability matrix, **and** only where this repo has actually implemented that target (`PRODUCIBLE_MATRIX`) — a matrix target with no matching toolchain in `run_step()` fails at argument time instead of producing a mislabeled asset. It applies wherever `--platform` is resolved: `build`, `test`, `package` and `clean` (all four call the same validator; `clean` passes `allow_cross=True` unconditionally). **Never required for `--platform any`** (host-independent, nothing to cross-compile). On `publish` it is accepted but unnecessary **when `build/dist/` is already populated**: that path addresses each staged asset by its own filename and never re-validates the platform against the host matrix. On the fallback path (`build/dist/` empty → `publish` calls `build` + `package`) the validator does run, so the flag behaves exactly as it does for those subcommands | §3.2 |
 
 #### `--lang` → asset token
@@ -45,7 +45,8 @@ in that map first, never here — a synonym token splits the store slot namespac
 | `go` | yes | `go` | `kylinocr-<v>-go-any.tar.gz`, a thin `-any` wrapper |
 | `node` | yes | `ts` | `kylinocr-<v>-ts-any.tar.gz` — the `node (JS/TS)` binding's registered store token is `ts` |
 | `js-lite` | yes | `wasm` | `kylinocr-<v>-wasm-any.tar.gz` — **BLOCKED**: declared, but no `wasm32` core exists to package (plan R-10). Recorded in `BLOCKED_RELEASE_SLOTS`, never simulated — see "Blocked deliverables" below |
-| `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; recorded with a reason in `UNDELIVERABLE_LANGS` (`build.py`) and enforced by `check_binding_coverage()` — see "Binding coverage" below |
+| `swift` | yes | `swift` | `kylinocr-<v>-swift-any.tar.gz`, the thin SwiftPM **source** package (P5-D) |
+| `java` | yes | `java` | `kylinocr-<v>-java-any.jar`, the thin **compiled** jar (`javac --release 22`, final Panama API; P5-D) |
 | `kotlin`, `arkts` | **no** | — | Device-only sample languages (no `<lang>-any` asset). `wrappers/kotlin` is the Android JNI binding (detected by the coverage gate as `java`, since Kotlin is a JVM language and `build.gradle` is its manifest); `arkts` is the HarmonyOS NAPI surface under `core/native/ohos`. Both are reached only through `--e2e-langs` on their device target |
 
 `cpp` emits no `<language>` segment, so its slot is the bare `<os>-<arch>`; a wrapper's slot is the
@@ -89,13 +90,13 @@ entry is only correct together with actually producing the asset. The CI row for
 gate rather than building anything. No arm64 desktop CI row is registered at all — there is nothing to
 schedule until an aarch64 producer exists, and a scheduled row could only fail at the same argument gate.
 
-#### Binding coverage (the recorded gap, enforced)
+#### Binding coverage (the record, enforced)
 
-A binding in `wrappers/` that stages no asset reaches **no consumer** — there is no
-`swift-any` / `java-any` slot in KylinArtifacts, and
-`kyart pull --product kylinocr --platform swift-any` finds nothing. That is a legitimate
-state (both bindings are consumed from source), but left as prose it is invisible to every
-gate, so a new wrapper directory would ship unnoticed while CI stayed green.
+A binding in `wrappers/` that stages no asset reaches **no consumer** — nothing in
+KylinArtifacts, and `kyart pull --product kylinocr --platform <lang>-any` finds nothing.
+That was a legitimate state for `swift` / `java` until plan §7 P5-D (both were consumed
+from source), but left as prose it is invisible to every gate, so a new wrapper directory
+would ship unnoticed while CI stayed green.
 
 So the decision is machine-readable, not just written down:
 
@@ -204,7 +205,9 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > binding contract is deliberately different and is implemented by the wrapper's own loader
 > (`wrappers/dart/lib/src/ffi/kylin_ocr_bindings.dart` resolves `<package-root>/lib/<os>/<arch>/`,
 > i.e. `lib/macos/x86_64`, not `lib/<os>-<arch>`; `wrappers/python/kylin_ocr/__init__.py` reads
-> `KYLIN_OCR_LIB_DIR`): the bindings ship the wrapper **source** + the ONNX models and the native core
+> `KYLIN_OCR_LIB_DIR`): the bindings ship the wrapper **source** + the ONNX models (`java-any` ships
+> COMPILED classes instead of source and, because its API takes an explicit model path from the caller,
+> no bundled models — still thin, and never a core lib) and the native core
 > travels as its own per-platform asset (`<product>-<version>-<os>-<arch>.tar.gz`), which consumers
 > place under `lib/<os>/<arch>/` — the canonical consumer flow is `kyart install` (consume-kylin-sdk),
 > which materializes both the Dart wrapper and its native core from KylinArtifacts; for the **Dart** loader
@@ -455,18 +458,20 @@ bare scaffold). The KylinOCR-specific behaviour:
   always runs the structural compile + import, and additionally runs an ABI smoke when
   `KYLIN_OCR_LIB_DIR` holds a `libkylin_ocr.*` (an existing-but-empty directory stays on the
   structural tier; libs present but unloadable fail the step).
-- **`swift` / `java` — NOT declared.** `wrappers/swift` (SwiftPM + `dlopen` FFI) and
-  `wrappers/java` (JVM Panama FFI, no JNI bridge to compile) are real, source-consumed bindings, but
-  they are deliberately **absent from `LANGS`**: neither stages a
-  `<product>-<version>-<language>-any` asset, so nothing would ever reach KylinArtifacts, and `java`
-  needs a Maven toolchain (plus the JDK the `pom.xml` targets) that exists on no host of the CI fleet.
-  Rule 15 requires the CI `--lang` union to cover **every** declared binding, so declaring them would
-  mean CI either dies under `--strict` or silently skips them — the drift that rule forbids. **Open
-  item:** give each a `run_step()` packaging step (a `swift-any` / `java-any` asset) and a toolchain on
-  a builder host, then declare it here. Its manifest still does **not** join `EXTRA_VERSION_MANIFESTS`
-  — a wrapper ships its own independent version and the release gate compares only the root
-  `VERSION` / `kylin_ocr.version`. Until then consumers take them from source
-  (`wrappers/README.md`).
+- **`swift`.** Assembles the thin SwiftPM **source** package
+  (`build/<p>/<c>/pkg/kylinocr-<version>-swift-any.tar.gz`) from `wrappers/swift/` + the ONNX models
+  under `core/local/models/`, validated on the STAGED copy with `swift package dump-package` (manifest
+  parse, no Apple SDK needed; the macOS CI row's Swift sample remains the real compile gate). This is
+  the source-consumed shape of `rust-any` / `go-any` / `ts-any`, and it is why `swift` belongs to
+  `SOURCE_ONLY_BUILD_LANGS`: a builder without a Swift toolchain still ships the package.
+- **`java`.** Compiles `wrappers/java/` into the thin `kylinocr-<version>-java-any.jar` with
+  `javac --release 22` + `jar` (no Maven: the `pom.xml` stays the consumer's metadata, and the macOS
+  lane provisions the JDK 22 that the canvas targets but no `mvn`). The wrapper uses the FINAL Panama
+  API (`java.lang.foreign`, JEP 454), so a JDK 21 `javac` is a real blocker, not a warning:
+  `java_release_problem()` reports it, the best-effort tier SKIPS, and `--strict` fails — a source
+  tarball is never staged as a stand-in. `java` is deliberately NOT in `SOURCE_ONLY_BUILD_LANGS`.
+  Neither wrapper's manifest joins `EXTRA_VERSION_MANIFESTS` — a wrapper ships its own independent
+  version and the release gate compares only the root `VERSION` / `kylin_ocr.version`.
 
 **Retired entries (single-entry policy).** `scripts/package.sh` (a second native-core
 build entry) and `scripts/publish-kylinocr.py` (a second publish endpoint that wrote the
