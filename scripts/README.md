@@ -70,11 +70,24 @@ The state is recorded, never simulated, in three enforcing places:
 | `_assert_release_completeness()` | a blocked slot that actually **shows up** is **fatal in every mode** — nobody can build it, so its presence can only be a simulated (placeholder/stub `.wasm`) asset |
 | `run_step()` / `wasm_core_problem()` | without a *usable* staged core (a prebuilt directory named by `KYLIN_WASM_CORE_DIR`, holding a non-empty `kylin_ocr.js` and a `kylin_ocr.wasm` that is a version-1 wasm image with at least one byte after its 8-byte header) the build prints `skip [js-lite]: … BLOCKED, not simulated` locally and **fails under `--strict`**; nothing is written to `build/*/pkg`. Presence alone is not enough — an empty, magic-less or header-only file is rejected as a placeholder (structural check only; authenticity is enforced by the publish gate) |
 
+`windows-arm64` and `linux-arm64` are blocked for a different reason: the **platform** is
+fully registered — a valid capability slug, a legal asset name, and a publish slot in
+`EXPECTED_RELEASE_SLOTS` — but this repo has no aarch64 desktop **producer**. `core/local`
+links ONNX Runtime's C API and KylinMask, and neither dependency nor the CMake toolchain
+has an aarch64 desktop slice provisioned here. Both slots are therefore recorded in
+`BLOCKED_RELEASE_SLOTS` and kept **out of** `PRODUCIBLE_MATRIX`: adding a slug there
+without the toolchain would silently build an x64 core under an arm64 name, so on a host
+whose capability envelope admits it (`HOST_MATRIX`), `build --platform windows-arm64`
+(or `linux-arm64`) is rejected at argument time with that reason instead of producing a
+mislabeled artifact. A host outside the envelope fails one check earlier, with the
+matrix message.
+
 The blocking set is a temporary record, not a permanent exemption: deleting a `BLOCKED_RELEASE_SLOTS`
 entry is only correct together with actually producing the asset. The CI row for the wasm32 builder
 (`.woodpecker/ci-wasm.yaml`) is registered but **unscheduled** (`when.evaluate: 'false'`, so not even
 `manual` creates a pipeline) for the same reason; once scheduled, it fails at the `--platform wasm32`
-gate rather than building anything.
+gate rather than building anything. No arm64 desktop CI row is registered at all — there is nothing to
+schedule until an aarch64 producer exists, and a scheduled row could only fail at the same argument gate.
 
 #### Binding coverage (the recorded gap, enforced)
 
@@ -313,8 +326,11 @@ split of the version across two store releases.
 `publish` validates the MERGED builder set against `EXPECTED_RELEASE_SLOTS` (scripts/build.py) **before
 any `kyart publish` call**, so a partial hub gather (e.g. one that copied only the macOS builder's
 `build/dist`) cannot upload an incomplete SDK while the run stays green. The contract set for KylinOCR is
-the four native `cpp` cores (`darwin-x64`, `darwin-arm64`, `windows-x64`, `linux-x64`) plus the two
-platform-independent language bindings, each produced **exactly once** (`dart-any`, `python-any`).
+the desktop native `cpp` cores (`darwin-x64`, `darwin-arm64`, `windows-x64`, `windows-arm64`, `linux-x64`,
+`linux-arm64`), the device-native cores (`ios-arm64`, `android-arm64`, `ohos-arm64`), and the six
+platform-independent language bindings, each produced **exactly once** (`dart-any`, `python-any`,
+`rust-any`, `go-any`, `ts-any`, `wasm-any`). Three slots are blocked today (`windows-arm64`,
+`linux-arm64`, `wasm-any`) and are subtracted from the requirement — see "Blocked deliverables" above.
 
 A missing slot is **always fatal**; an unexpected/extra slot (typically a duplicate `*-any` producer or a
 mis-tagged asset) is fatal under `--strict` and a loud warning otherwise. This is the backstop for the

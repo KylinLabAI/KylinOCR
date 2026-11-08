@@ -385,5 +385,78 @@ class ReleaseSlotContractTest(unittest.TestCase):
             os.environ[build.WASM_CORE_ENV] = value
 
 
+class Arm64DesktopSlotTest(unittest.TestCase):
+    """Plan §7 P5-B: `windows-arm64` / `linux-arm64` are REGISTERED and BLOCKED.
+
+    The dishonest alternatives are pinned here: declaring the slots without blocking
+    them makes every honest release unpublishable; putting the slugs in
+    `PRODUCIBLE_MATRIX` without an aarch64 producer makes an x64 core ship under an
+    arm64 name; leaving them out of `EXPECTED_RELEASE_SLOTS` keeps the gap invisible.
+    """
+
+    SLUGS = ("windows-arm64", "linux-arm64")
+
+    def test_slugs_are_registered_capabilities(self):
+        for slug in self.SLUGS:
+            self.assertIn(slug, build.PLATFORM_SLUGS, slug)
+            # Nameable as a publish asset (a cpp core carries no language segment).
+            self.assertIsNotNone(build.ASSET_NAME_RE.match(
+                build.asset_name("v1.2.3", slug, ".tar.gz")), slug)
+            # At least one host's capability envelope admits it; a slug no host may
+            # ever be asked to cross-build would be a dead registration.
+            self.assertTrue(any(slug in row for row in build.HOST_MATRIX.values()), slug)
+
+    def test_slots_are_declared_and_blocked(self):
+        for slug in self.SLUGS:
+            self.assertIn(slug, build.EXPECTED_RELEASE_SLOTS, slug)
+            self.assertIn(slug, build.BLOCKED_RELEASE_SLOTS, slug)
+            reason = build.BLOCKED_RELEASE_SLOTS[slug]
+            self.assertIn("ONNX Runtime", reason)
+            self.assertIn("KylinMask", reason)
+            self.assertIn("PRODUCIBLE_MATRIX", reason)
+            self.assertIn("never simulated", reason)
+
+    def test_no_host_can_produce_them(self):
+        """The blocked record must agree with the producible set — no false capability."""
+        for host, row in build.PRODUCIBLE_MATRIX.items():
+            for slug in self.SLUGS:
+                self.assertNotIn(slug, row, "%s must not claim %s" % (host, slug))
+
+    def test_forced_build_is_rejected_with_the_arm64_reason(self):
+        host = build.host_key()
+        checked = 0
+        for slug in self.SLUGS:
+            if slug not in build.HOST_MATRIX[host]:
+                continue  # outside the capability envelope: rejected earlier, by design
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                with self.assertRaises(SystemExit):
+                    build.resolve_platform(slug, allow_cross=True)
+            message = buf.getvalue()
+            # Per-slug, not on the accumulated buffer: one slug carrying the hint must
+            # not mask the other silently losing it.
+            self.assertIn("aarch64", message, slug)
+            self.assertIn("BLOCKED_RELEASE_SLOTS", message, slug)
+            self.assertIn("never simulated", message, slug)
+            checked += 1
+        self.assertGreater(checked, 0,
+                           "no registered arm64 slug is inside host %s's envelope" % host)
+
+    def test_honest_release_stays_publishable_and_a_staged_arm64_slot_is_fatal(self):
+        """Real constants: subtract the blocked slots -> publishable; stage one -> fatal."""
+        required = [s for s in build.EXPECTED_RELEASE_SLOTS
+                    if s not in build.BLOCKED_RELEASE_SLOTS]
+        with contextlib.redirect_stdout(io.StringIO()):
+            build._assert_release_completeness(required, strict=True)  # must not raise
+        # Fatal in EVERY mode, not just --strict: a staged blocked slot is a fabrication.
+        for strict in (False, True):
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                with self.assertRaises(SystemExit):
+                    build._assert_release_completeness(
+                        required + ["linux-arm64"], strict=strict)
+            self.assertIn("can only be a simulation", buf.getvalue(), "strict=%s" % strict)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
