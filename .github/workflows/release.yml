@@ -85,11 +85,13 @@ jobs:
         # `node` is a koffi FFI binding with no compile step, so it is claimed on
         # every desktop-native row (all carry Node 22); koffi itself is provisioned
         # by the E2E step below, which fails loudly under `--strict` without it.
+        # `rust` needs only cargo (no cgo, no system C compiler), and the GitHub
+        # desktop images ship Rust stable: it joins the rows plan §6.1 lists it for.
         include:
           - platform: darwin-arm64
             runner: macos-latest
             e2e: true
-            e2e-langs: cpp,node
+            e2e-langs: cpp,node,rust
           - platform: darwin-x64
             runner: macos-15-intel
             e2e: true
@@ -101,11 +103,11 @@ jobs:
           - platform: linux-x64
             runner: ubuntu-latest
             e2e: true
-            e2e-langs: cpp,go,node
+            e2e-langs: cpp,go,node,rust
           - platform: windows-x64
             runner: windows-latest
             e2e: true
-            e2e-langs: cpp,go,node
+            e2e-langs: cpp,go,node,rust
           - platform: ohos-arm64
             runner: windows-latest
     steps:

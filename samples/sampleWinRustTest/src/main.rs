@@ -238,6 +238,11 @@ fn join_relative(root: &Path, relative: &str) -> PathBuf {
 // -------------------------------------------------------------------- cases
 
 struct Context {
+    /// One library for the whole process. R-16: re-loading it per case and letting it
+    /// drop unloaded ONNX Runtime between cases, and every case then paid the ~20 s
+    /// ORT re-initialization in its first engine creation. Cases borrow this handle
+    /// instead; C01 still performs its own load to prove the load path itself.
+    library: Library,
     models: ModelPaths,
     fixtures: HashMap<String, Fixture>,
     fixtures_dir: PathBuf,
@@ -315,10 +320,7 @@ fn case_c03(context: &Context) -> CaseResult {
 }
 
 fn run_orientation(context: &Context, name: &str, image: &Fixture, expected: i32) -> CaseResult {
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let cls = match library.open_cls(&context.models.cls) {
         Ok(cls) => cls,
         Err(error) => return fail(Json::obj(vec![]), error.message),
@@ -343,10 +345,7 @@ fn case_c04(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let det = match library.open_det(&context.models.det) {
         Ok(det) => det,
         Err(error) => return fail(Json::obj(vec![]), error.message),
@@ -391,10 +390,7 @@ fn case_c05(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let rec = match library.open_rec(&context.models.rec, &context.models.dict) {
         Ok(rec) => rec,
         Err(error) => return fail(Json::obj(vec![]), error.message),
@@ -477,10 +473,7 @@ fn run_fixture(ocr: &kylin_ocr::Ocr<'_>, image: &Fixture, label: &Path) -> Resul
 }
 
 fn case_c06(context: &Context) -> CaseResult {
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let ocr = match library.open_ocr(
         &context.models.det,
         &context.models.rec,
@@ -537,10 +530,7 @@ fn case_c07(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let rotated = match library.rotate180(&image.rgb, image.width, image.height) {
         Ok(rotated) => rotated,
         Err(error) => return fail(Json::obj(vec![]), error.message),
@@ -564,10 +554,7 @@ fn case_c07(context: &Context) -> CaseResult {
 
 fn case_c08(context: &Context) -> CaseResult {
     let missing = context.models.cls.with_file_name("does-not-exist.onnx");
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let (ocr_refused, ocr_error) = match library.open_ocr(&missing, &missing, &missing) {
         Ok(_) => (false, String::new()),
         Err(error) => (true, error.message),
@@ -593,10 +580,7 @@ fn case_c10(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let label = context.fixtures_dir.join("page.txt");
     let reference = {
         let engine = match library.open_ocr(
@@ -678,10 +662,7 @@ fn case_c11(context: &Context) -> CaseResult {
         Ok(page) => page,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let full = {
         let rec = match library.open_rec(&context.models.rec, &context.models.dict) {
             Ok(rec) => rec,
@@ -748,10 +729,7 @@ fn case_c12(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let boxes = {
         let det = match library.open_det(&context.models.det) {
             Ok(det) => det,
@@ -795,10 +773,7 @@ fn case_c17(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let ocr = match library.open_ocr(
         &context.models.det,
         &context.models.rec,
@@ -847,10 +822,7 @@ fn case_c18(context: &Context) -> CaseResult {
         Ok(image) => image,
         Err(result) => return result,
     };
-    let library = match Library::load(&context.lib_dir) {
-        Ok(library) => library,
-        Err(error) => return fail(Json::obj(vec![]), error.message),
-    };
+    let library = &context.library;
     let ocr = match library.open_ocr(
         &context.models.det,
         &context.models.rec,
@@ -1027,7 +999,11 @@ fn run() -> Result<i32, String> {
     // empty map would report "fixture missing" case-by-case at best and let C01
     // (which needs no fixture) pass over a broken fixture directory at worst.
     let fixtures = load_fixtures(&args.fixtures).map_err(|error| format!("fixtures: {error}"))?;
+    // Fatal like the fixtures: every case drives the core through this one handle.
+    let library = Library::load(&args.lib_dir)
+        .map_err(|error| format!("libraries: {}", error.message))?;
     let context = Context {
+        library,
         models: ModelPaths::new(&args.models),
         fixtures,
         fixtures_dir: args.fixtures.clone(),
