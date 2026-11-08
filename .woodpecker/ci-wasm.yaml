@@ -1,0 +1,61 @@
+# .woodpecker/ci-wasm.yaml
+#
+# BLOCKED ROW — REGISTERED BUT NEVER SCHEDULED.
+# The `wasm32` builder row for the `js-lite` binding (plan §6.1 row `wasm32`,
+# §7 P4.3). It exists as a RECORD of the row's shape and of its blocker; it must
+# not and cannot produce a green run, because no `wasm32` core of this SDK exists.
+#
+# ── Why it is blocked (plan §7 P4.1 / risk R-10) ───────────────────────────────
+# `js-lite` wraps a wasm32 build of `core/local`, and that core links TWO native
+# dependencies: ONNX Runtime's C API and KylinMask. Neither has a wasm32 slice
+# available to this project, and no Emscripten toolchain is provisioned anywhere on
+# this fleet. `wasm32` is consequently absent from `scripts/build.py`
+# `PRODUCIBLE_MATRIX`, so `--platform wasm32` is REJECTED at argument time instead of
+# silently producing a mislabeled asset.
+#
+# Simulating this row is forbidden, not merely discouraged: the binding raises
+# `KYLIN_WASM_MISSING` when the `.wasm` is absent and has NO JavaScript fallback
+# (E2E case C14), and `scripts/build.py` fails any publish that carries a staged
+# `wasm-any` slot (BLOCKED_RELEASE_SLOTS — "nobody can build it, so it can only be a
+# simulation"). A placeholder `.wasm` or a JS OCR path is the exact defect this
+# record exists to prevent.
+#
+# ── Enablement criteria — flip `when.evaluate` to the -rc gate ONLY when all hold ──
+#   1. an Emscripten-built wasm32 core exists (glue + `kylin_ocr.wasm`), i.e. P4.1 is
+#      done, and this row stages it into KYLIN_WASM_CORE_DIR;
+#   2. `wasm32` is added to `PRODUCIBLE_MATRIX` in `scripts/build.py`;
+#   3. `--lang js-lite` really stages `kylinocr-<version>-wasm-any.tar.gz`
+#      (`JS_LITE_STORE_TOKEN` = `wasm`), and `BLOCKED_RELEASE_SLOTS` no longer lists
+#      `wasm-any`;
+#   4. `samples/sampleWebJsLiteTest` passes C01-C07 under Node and a headless browser;
+#   5. the asset reaches the publisher: wire this row's delivery staging into
+#      `ci-hub` / `release-hub` (`depends_on` + artifact) and add the row's E2E gate —
+#      otherwise an enabled row builds a `wasm-any` asset that never arrives, and the
+#      (then unblocked) release-completeness gate fails on the missing slot.
+# Until then the workflow stays unscheduled. A run forced by flipping `when.evaluate`
+# FAILS LOUDLY at the `build.py` argument gate — it never reports an asset that was not
+# built. (With `evaluate: 'false'` no pipeline is created at all, not even `manual`.)
+#
+# Rule 0: when enabled, every build/test/package step is ONE call to
+# `scripts/build.py` — never an inlined emcc/cmake invocation in this YAML.
+# Toolchain provisioning for that day: Emscripten 3.1.x + Node 22 on a linux/amd64
+# agent (plan §6.1), plus the wasm32 ONNX Runtime + KylinMask slices (the P4.1 work).
+labels: { platform: linux/amd64 }
+when:
+  event: [ tag, manual ]
+  # Disabled by construction: this expression is false for EVERY pipeline, so the row
+  # is registered (visible and reviewable) yet schedules nothing. It is not a skip
+  # disguised as a gate — there is no build and no publish behind it.
+  evaluate: 'false'
+steps:
+  - name: wasm32-blocked
+    image: bash
+    commands:
+      # Quoted scalars: an unquoted YAML scalar containing `: ` would parse as a mapping.
+      - 'echo "wasm32 builder row: BLOCKED (plan R-10) - no wasm32 build of ONNX Runtime + KylinMask, no Emscripten host."'
+      - 'echo "This row is a recorded gap, not a simulated build. See .woodpecker/ci-wasm.yaml and the P4.3 record."'
+      # The single build.py call (Rule 0). If this row is enabled before P4.1 lands,
+      # it fails at the argument gate below and says why - the fail-closed behaviour
+      # this file documents. It never stages a placeholder wasm.
+      - 'python3 scripts/build.py build --platform wasm32 --lang js-lite --allow-cross --strict'
+

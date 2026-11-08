@@ -82,6 +82,33 @@ wrappers/python/venv/
 # deliverable — the SDK's single artifact root is `/build/` above.
 .build/
 
+# Rust (wrappers/rust + samples/sampleWinRustTest). The scripts set
+# CARGO_TARGET_DIR to the temp tree, so these only appear when a developer runs
+# `cargo build` in place. Toolchain entity, never a deliverable.
+/target/
+wrappers/rust/target/
+samples/*/target/
+
+# Cargo lockfiles are written next to the workspace manifest by any `cargo
+# check`/`build`. Never committed: the wrapper is a library and the sample is a
+# test harness, so both resolve their graph at the consumer's own build. The
+# `-any` packaging drops any lock it generates before tarring, so the shipped
+# asset never carries a builder-specific resolution either.
+wrappers/rust/Cargo.lock
+samples/*/Cargo.lock
+
+# Node (wrappers/node + samples/sampleWinNodeTest). koffi is installed ONCE at
+# the repo root (`npm install koffi`), because Node resolves `require('koffi')`
+# upward from both the wrapper and the sample; NODE_PATH covers an out-of-tree
+# install. Also ignored per-package for a developer who installs in place.
+/node_modules/
+wrappers/node/node_modules/
+samples/*/node_modules/
+
+# Go sample build output (run.cmd/run.sh write to the temp tree; the in-repo
+# `bin/` fallback of older runs is a toolchain entity, never a deliverable).
+samples/sampleWinGoTest/bin/
+
 # iOS sync output: KylinOcrCore.swift is regenerated from core/native/ios/ by
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
 # commit this copy — always edit core/native/ios/KylinOcrCore.swift.

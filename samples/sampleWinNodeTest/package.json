@@ -1,0 +1,12 @@
+{
+  "name": "sample-win-node-test",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KylinOCR Node.js consumer sample (cross-language E2E runner)",
+  "license": "Apache-2.0",
+  "main": "main.js",
+  "type": "commonjs",
+  "dependencies": {
+    "koffi": "^3.3.7"
+  }
+}
