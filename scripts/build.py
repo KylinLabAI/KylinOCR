@@ -120,6 +120,14 @@ UNDELIVERABLE_LANGS = {
             "maven.compiler.release=22 (java.lang.foreign, JEP 454) and the CI fleet "
             "has JDK 21 with no mvn/gradle launcher, so it cannot be built under "
             "--strict. Ship it from source — see wrappers/README.md.",
+    # `js-lite` is pinned to its own directory token because `package.json` would
+    # otherwise be credited to `node` — see BINDING_DIR_LANGS.
+    "js-lite": "WASM (wasm32) binding for browser/webview consumers; the .wasm "
+               "core it wraps is not produced yet (plan R-10: no wasm32 slice of "
+               "ONNX Runtime or KylinMask, and no Emscripten toolchain in the build "
+               "matrix), so it stages no -any asset. Its sample "
+               "(samples/sampleWebJsLiteTest) fails loudly at the missing .wasm — "
+               "no JS fallback. See wrappers/README.md.",
 }
 
 # Which file reveals a language. Deliberately NOT a whole-repo recursive scan: the
@@ -143,6 +151,18 @@ LANG_MARKERS = (
     ("java", ("pom.xml", "build.gradle", "build.gradle.kts")),
     ("csharp", ("*.csproj",)),
 )
+
+# A binding whose language token cannot be derived from a marker NAME because its
+# manifest is shared with another language. `wrappers/js-lite` is an npm package
+# (`package.json`), and `package.json` maps to `node`; keying it by marker alone
+# would credit the WASM binding to `node`, where its deliverable status is never
+# recorded — the exact blind spot this gate exists for. Map the binding DIRECTORY
+# to `(language, marker)`: the marker must still exist (a marker-less directory
+# falls through to the markerless rule), and that directory is then reported under
+# its own token instead of the shared one.
+BINDING_DIR_LANGS = {
+    "wrappers/js-lite": ("js-lite", "package.json"),
+}
 
 # Directories that may hold bindings. `core/` is in the list so the native core — the
 # largest deliverable here, staged from `core/local` — is detected by this same scan and
@@ -551,9 +571,11 @@ def _detect_bindings(root=None):
     that revealed it (a list, not a single path, so a language present in TWO
     directories is reported as ambiguous instead of one directory silently
     disappearing behind the other), and `markerless` lists binding directories holding
-    source but no marker at all. `root` exists so the regression test can drive this
-    over a fixture tree (`test/scripts/test_binding_coverage.py`); production callers
-    pass nothing and get REPO_ROOT.
+    source but no marker at all. A directory in BINDING_DIR_LANGS is reported under
+    its pinned token instead of the language its shared manifest would suggest.
+    `root` exists so the regression test can drive this over a fixture tree
+    (`test/scripts/test_binding_coverage.py`); production callers pass nothing and get
+    REPO_ROOT.
     """
     root = Path(root) if root is not None else REPO_ROOT
     found = {}
@@ -576,15 +598,23 @@ def _detect_bindings(root=None):
             scopes.extend((p, root_name in WRAPPER_ONLY_ROOTS) for p in children)
     for scope, is_binding_dir in scopes:
         revealed = []
-        for lang, names in LANG_MARKERS:
-            for name in names:
-                candidate = scope / name
-                hit = next(scope.glob(name), None) if "*" in name else (
-                    candidate if candidate.is_file() else None)
-                if hit is not None:
-                    found.setdefault(lang, []).append(hit)
-                    revealed.append(lang)
-                    break
+        pinned = BINDING_DIR_LANGS.get(scope.relative_to(root).as_posix())
+        if pinned and (scope / pinned[1]).is_file():
+            # A shared manifest (`package.json` -> node) must not swallow this
+            # binding: the directory pin wins, and the generic scan is skipped so
+            # the token is not ALSO reported as its generic language.
+            found.setdefault(pinned[0], []).append(scope / pinned[1])
+            revealed.append(pinned[0])
+        else:
+            for lang, names in LANG_MARKERS:
+                for name in names:
+                    candidate = scope / name
+                    hit = next(scope.glob(name), None) if "*" in name else (
+                        candidate if candidate.is_file() else None)
+                    if hit is not None:
+                        found.setdefault(lang, []).append(hit)
+                        revealed.append(lang)
+                        break
         if is_binding_dir and not revealed and _has_binding_source(scope):
             markerless.append(scope)
     return found, markerless

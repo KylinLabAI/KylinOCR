@@ -1,0 +1,23 @@
+{
+  "name": "kylin-ocr-wasm",
+  "version": "0.1.0",
+  "description": "WASM (wasm32) binding for the KylinOCR C ABI (js-lite)",
+  "license": "Apache-2.0",
+  "author": "KylinLab",
+  "main": "index.js",
+  "type": "commonjs",
+  "files": [
+    "index.js"
+  ],
+  "keywords": [
+    "ocr",
+    "kylinocr",
+    "wasm",
+    "webassembly",
+    "js-lite"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://gitee.com/KylinLab/KylinOCR"
+  }
+}

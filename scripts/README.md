@@ -42,6 +42,7 @@ in that map first, never here — a synonym token splits the store slot namespac
 | `dart` | yes | `dart` | `kylinocr-<v>-dart-any.tar.gz`, a thin `-any` wrapper |
 | `python` | yes | `python` | `kylinocr-<v>-python-any.tar.gz`, a thin `-any` wrapper |
 | `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; recorded with a reason in `UNDELIVERABLE_LANGS` (`build.py`) and enforced by `check_binding_coverage()` — see "Binding coverage" below |
+| `js-lite` | **no** | — | RECORDED GAP — WASM binding with no `wasm32` core to package yet (plan R-10); recorded in `UNDELIVERABLE_LANGS` |
 | `kotlin`, `arkts` | **no** | — | Device-only sample languages (no `<lang>-any` asset). `wrappers/kotlin` is the Android JNI binding (detected by the coverage gate as `java`, since Kotlin is a JVM language and `build.gradle` is its manifest); `arkts` is the HarmonyOS NAPI surface under `core/native/ohos`. Both are reached only through `--e2e-langs` on their device target |
 
 `cpp` emits no `<language>` segment, so its slot is the bare `<os>-<arch>`; a wrapper's slot is the
@@ -64,6 +65,7 @@ So the decision is machine-readable, not just written down:
 | `LANGS` | bindings this repo **delivers** — each has a `run_step()` branch and a store slot |
 | `UNDELIVERABLE_LANGS` | `{lang: reason}` for bindings that exist but ship nothing |
 | `LANG_MARKERS` / `BINDING_ROOTS` / `WRAPPER_ONLY_ROOTS` | which file reveals a language, which directories hold bindings, and which of those hold exactly one per child |
+| `BINDING_DIR_LANGS` | binding **directories** pinned to their own token when their manifest name is shared with another language — `wrappers/js-lite` presents `package.json`, which maps to `node`, so without the pin the WASM binding would be credited to the delivered `node` language |
 | `check_binding_coverage()` | runs on every `build` / `test` / `package` / `publish`; **fails** when a binding is in neither set |
 
 To add a binding: implement its `run_step()` packaging, declare it in `LANGS`, and add it

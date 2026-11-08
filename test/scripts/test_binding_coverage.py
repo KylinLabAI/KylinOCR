@@ -217,6 +217,34 @@ class BindingCoverageTest(unittest.TestCase):
             build.check_binding_coverage(self.root)  # must not raise
         self.assertIn("BOTH LANGS and UNDELIVERABLE_LANGS", out.getvalue())
 
+    # ── failure class 4: a directory sharing another language's manifest ─────
+
+    def test_shared_manifest_directory_reports_its_own_language(self):
+        """`wrappers/js-lite` is an npm package too; it must not be credited to `node`.
+
+        `package.json` maps to the declared `node` language, so a marker-only scan
+        would report the WASM binding under `node` — where its (currently absent)
+        deliverable status is never recorded, and an undelivered binding looks
+        delivered. BINDING_DIR_LANGS pins the directory to its own token instead.
+        """
+        self._core()
+        self._delivered_wrapper("node", "package.json")
+        self._delivered_wrapper("js-lite", "package.json")
+        detected, markerless = build._detect_bindings(self.root)
+        self.assertEqual(sorted(detected), ["cpp", "js-lite", "node"])
+        self.assertEqual(len(detected["node"]), 1, "node must keep exactly its own directory")
+        self.assertEqual(markerless, [])
+        build.check_binding_coverage(self.root)  # js-lite is recorded, so this must not raise
+
+    def test_pinned_directory_without_its_marker_is_still_markerless(self):
+        """The pin resolves a TOKEN; it does not excuse a missing manifest."""
+        self._core()
+        self._delivered_wrapper("node", "package.json")
+        self._write("wrappers/js-lite/index.js", "module.exports = {};\n")
+        detected, markerless = build._detect_bindings(self.root)
+        self.assertNotIn("js-lite", detected)
+        self.assertEqual([p.name for p in markerless], ["js-lite"])
+
     # ── the false-positive boundary (why the scan stays shallow) ─────────────
 
     def test_nested_projects_are_not_bindings(self):
