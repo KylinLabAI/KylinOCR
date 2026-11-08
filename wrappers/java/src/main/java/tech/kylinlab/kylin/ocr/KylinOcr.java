@@ -109,6 +109,7 @@ public final class KylinOcr implements AutoCloseable {
 
     /** Opens the native libraries from {@code libDir} (or the loader search path). */
     public KylinOcr(String libDir) {
+        preloadDeclaredRuntime();
         this.arena = Arena.ofShared();
         this.ocrLib = SymbolLookup.libraryLookup(findLib("kylin_ocr", libDir), arena);
         SymbolLookup cls = null;
@@ -188,6 +189,28 @@ public final class KylinOcr implements AutoCloseable {
     private static final String OS_NAME =
             System.getProperty("os.name", "").toLowerCase();
 
+    /** Bind the declared ONNX Runtime before the core's import resolves it.
+     *
+     * The core links ONNX Runtime as a load-time dependency, so the OS loader picks
+     * the first module named {@code onnxruntime.dll} it finds — which on Windows is
+     * often NOT the build the core was compiled against: Windows 11 ships one in
+     * System32 (Windows ML), and the process search order puts the executable's own
+     * directory and System32 ahead of PATH. That build answers the core's
+     * {@code OrtGetApi(28)} with "only API 1..17 supported", and the core then dereferences
+     * a null API table and kills the JVM inside native code. Loading the exact file
+     * this build was made against, by absolute path, registers it under the same module
+     * name first, so every later import binds to it. Opt-in and host-provided:
+     * {@code -Dkylin.ocr.runtime.lib=<absolute path to onnxruntime.dll|.dylib|.so>}.
+     * Unset by default, so a host whose loader already finds the right runtime is
+     * unaffected.
+     */
+    private static void preloadDeclaredRuntime() {
+        String path = System.getProperty("kylin.ocr.runtime.lib", "").trim();
+        if (!path.isEmpty()) {
+            System.load(java.nio.file.Path.of(path).toAbsolutePath().toString());
+        }
+    }
+
     /** Platform spellings for a logical library name, e.g. {@code kylin_ocr}. */
     private static String[] libFileNames(String base) {
         if (OS_NAME.contains("win")) {
@@ -211,11 +234,19 @@ public final class KylinOcr implements AutoCloseable {
         return java.nio.file.Path.of(names[0]);
     }
 
-    /** Invoke a downcall handle, unwrapping checked exceptions. */
+    /** Invoke a downcall handle, unwrapping checked exceptions.
+     *
+     * `MethodHandle.invoke` is signature-polymorphic: `h.invoke(args)` binds the
+     * `Object[]` as ONE argument, so a downcall expecting `(MemorySegment)MemorySegment`
+     * receives an `Object[]` and the JVM throws `ClassCastException` before any
+     * native code runs. `invokeWithArguments` spreads the array across the handle's
+     * parameters, which is what the varargs helper has always meant. It also covers
+     * the zero-argument case (`readError`), where `invoke(emptyArray)` failed the same way.
+     */
     @SuppressWarnings("unchecked")
     private <T> T call(MethodHandle h, Object... args) {
         try {
-            return (T) h.invoke(args);
+            return (T) h.invokeWithArguments(args);
         } catch (Throwable t) {
             throw new RuntimeException("native call failed: " + h, t);
         }
