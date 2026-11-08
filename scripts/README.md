@@ -27,7 +27,7 @@ Recommended path: `scripts/build.py`.
 | `--platform` | `any` or `<os>-<arch>`; **must be explicitly pinned**; anything outside the set errors directly, no silent downgrade. The whole validator (slug set → host capability matrix → this repo's producible set) runs on `build` / `test` / `package` / `clean`, and on the `publish` fallback path; only the already-populated-`build/dist/` publish path skips it, because there every asset is addressed by its own filename | §3.2 |
 | `--version` | CI passes an exact v-prefixed version, strictly consistent with the source tag; when omitted, read the repo package manifest (a `dev` fallback is an anti-pattern) | §3.3 |
 | `--strict` | **required for CI**: missing toolchain = fatal; also makes the tag == manifest gate fatal; local best-effort (prints `skip [lang]`) | §3.4 |
-| `--e2e-langs` | `test` only: comma-separated sample languages for the cross-language E2E gate (`cpp,python,dart,java,swift,kotlin,arkts`); default = the selected `--lang` values that have a sample. It exists because `swift` / `java` are source-consumed bindings, not deliverable `--lang` values, yet they still owe a sample — and because `kotlin` / `arkts` only exist as device samples. A device sample is run by its own `samples/<dir>/run.sh build\|test`, and its pulled capture is graded by `test/e2e/run_e2e.py --report <capture>` (see below). It never changes what `build` / `package` / `publish` produce | §3.1 |
+| `--e2e-langs` | `test` only: comma-separated sample languages for the cross-language E2E gate (`cpp,python,dart,rust,go,node,js-lite,java,swift,kotlin,arkts`); default = the selected `--lang` values that have a sample. It exists because `swift` / `java` are source-consumed bindings, not deliverable `--lang` values, yet they still owe a sample — and because `kotlin` / `arkts` only exist as device samples. Selecting `js-lite` on a DESKTOP platform whose `KYLIN_WASM_CORE_DIR` is unset or unusable reports the blocked deliverable (fatal under `--strict`), not a broken binding; on `--platform any` no sample runs at all, for any language. A device sample is run by its own `samples/<dir>/run.sh build\|test`, and its pulled capture is graded by `test/e2e/run_e2e.py --report <capture>` (see below). It never changes what `build` / `package` / `publish` produce | §3.1 |
 | `--allow-cross` | opens a non-host-native target inside the Engine §3 capability matrix, **and** only where this repo has actually implemented that target (`PRODUCIBLE_MATRIX`) — a matrix target with no matching toolchain in `run_step()` fails at argument time instead of producing a mislabeled asset. It applies wherever `--platform` is resolved: `build`, `test`, `package` and `clean` (all four call the same validator; `clean` passes `allow_cross=True` unconditionally). **Never required for `--platform any`** (host-independent, nothing to cross-compile). On `publish` it is accepted but unnecessary **when `build/dist/` is already populated**: that path addresses each staged asset by its own filename and never re-validates the platform against the host matrix. On the fallback path (`build/dist/` empty → `publish` calls `build` + `package`) the validator does run, so the flag behaves exactly as it does for those subcommands | §3.2 |
 
 #### `--lang` → asset token
@@ -41,13 +41,40 @@ in that map first, never here — a synonym token splits the store slot namespac
 | `cpp` | yes | *(none — the native core)* | `kylinocr-<v>-<os>-<arch>.tar.gz`, the per-platform **core slice** |
 | `dart` | yes | `dart` | `kylinocr-<v>-dart-any.tar.gz`, a thin `-any` wrapper |
 | `python` | yes | `python` | `kylinocr-<v>-python-any.tar.gz`, a thin `-any` wrapper |
+| `rust` | yes | `rust` | `kylinocr-<v>-rust-any.tar.gz`, a thin `-any` wrapper |
+| `go` | yes | `go` | `kylinocr-<v>-go-any.tar.gz`, a thin `-any` wrapper |
+| `node` | yes | `ts` | `kylinocr-<v>-ts-any.tar.gz` — the `node (JS/TS)` binding's registered store token is `ts` |
+| `js-lite` | yes | `wasm` | `kylinocr-<v>-wasm-any.tar.gz` — **BLOCKED**: declared, but no `wasm32` core exists to package (plan R-10). Recorded in `BLOCKED_RELEASE_SLOTS`, never simulated — see "Blocked deliverables" below |
 | `swift`, `java` | **no** | — | RECORDED GAP — source-consumed bindings that stage no deliverable; recorded with a reason in `UNDELIVERABLE_LANGS` (`build.py`) and enforced by `check_binding_coverage()` — see "Binding coverage" below |
 | `kotlin`, `arkts` | **no** | — | Device-only sample languages (no `<lang>-any` asset). `wrappers/kotlin` is the Android JNI binding (detected by the coverage gate as `java`, since Kotlin is a JVM language and `build.gradle` is its manifest); `arkts` is the HarmonyOS NAPI surface under `core/native/ohos`. Both are reached only through `--e2e-langs` on their device target |
 
 `cpp` emits no `<language>` segment, so its slot is the bare `<os>-<arch>`; a wrapper's slot is the
 **composite** `<language>-<platform>`. Every registered token is a legal store slot — nothing is
 rewritten to a synonym, and an inexpressible one would be a loud recorded decision, never a silent
-fallback.
+fallback. `js-lite` is the live example: the hyphenated spelling cannot be a `<language>` segment,
+so the registered token is `wasm` (`JS_LITE_STORE_TOKEN`), and the slot is `wasm-any`.
+
+#### Blocked deliverables (`BLOCKED_RELEASE_SLOTS`)
+
+A *declared* language can still be *blocked*: `js-lite` is in `LANGS` (it owns `wasm-any`), but
+**no builder in this repo produces the wasm32 core it wraps** — `core/local` links ONNX Runtime's
+C API and KylinMask and neither has a wasm32 slice available here, and no Emscripten toolchain is
+provisioned (plan R-10). `wasm32` is likewise absent from `PRODUCIBLE_MATRIX`, so
+`build --platform wasm32` is **rejected at argument time** with that reason.
+
+The state is recorded, never simulated, in three enforcing places:
+
+| Where | Behaviour |
+|---|---|
+| `BLOCKED_RELEASE_SLOTS` | the slot is declared in `EXPECTED_RELEASE_SLOTS` but **subtracted** from the publish-completeness requirement, so an honest release is still publishable. Each publish logs the blocked slot and its reason |
+| `_assert_release_completeness()` | a blocked slot that actually **shows up** is **fatal in every mode** — nobody can build it, so its presence can only be a simulated (placeholder/stub `.wasm`) asset |
+| `run_step()` / `wasm_core_problem()` | without a *usable* staged core (a prebuilt directory named by `KYLIN_WASM_CORE_DIR`, holding a non-empty `kylin_ocr.js` and a `kylin_ocr.wasm` that is a version-1 wasm image with at least one byte after its 8-byte header) the build prints `skip [js-lite]: … BLOCKED, not simulated` locally and **fails under `--strict`**; nothing is written to `build/*/pkg`. Presence alone is not enough — an empty, magic-less or header-only file is rejected as a placeholder (structural check only; authenticity is enforced by the publish gate) |
+
+The blocking set is a temporary record, not a permanent exemption: deleting a `BLOCKED_RELEASE_SLOTS`
+entry is only correct together with actually producing the asset. The CI row for the wasm32 builder
+(`.woodpecker/ci-wasm.yaml`) is registered but **unscheduled** (`when.evaluate: 'false'`, so not even
+`manual` creates a pipeline) for the same reason; once scheduled, it fails at the `--platform wasm32`
+gate rather than building anything.
 
 #### Binding coverage (the recorded gap, enforced)
 
@@ -64,11 +91,15 @@ So the decision is machine-readable, not just written down:
 | `LANGS` | bindings this repo **delivers** — each has a `run_step()` branch and a store slot |
 | `UNDELIVERABLE_LANGS` | `{lang: reason}` for bindings that exist but ship nothing |
 | `LANG_MARKERS` / `BINDING_ROOTS` / `WRAPPER_ONLY_ROOTS` | which file reveals a language, which directories hold bindings, and which of those hold exactly one per child |
+| `BINDING_DIR_LANGS` | binding **directories** pinned to their own token when their manifest name is shared with another language — `wrappers/js-lite` presents `package.json`, which maps to `node`, so without the pin the WASM binding would be credited to the delivered `node` language |
 | `check_binding_coverage()` | runs on every `build` / `test` / `package` / `publish`; **fails** when a binding is in neither set |
 
 To add a binding: implement its `run_step()` packaging, declare it in `LANGS`, and add it
-to the CI `--lang` union. To keep one source-only: leave it out of `LANGS` and record the
-reason in `UNDELIVERABLE_LANGS`. There is no third option — the gate fails.
+to the CI `--lang` union — **unless the deliverable is blocked**, in which case it is
+declared AND recorded in `BLOCKED_RELEASE_SLOTS` and the CI row stays unscheduled until
+its producer exists (`js-lite` / `wasm-any` today; see "Blocked deliverables" above). To
+keep one source-only: leave it out of `LANGS` and record the reason in
+`UNDELIVERABLE_LANGS`. There is no fourth option — the gate or the publish contract fails.
 
 The gate has **two failure classes**, because *"invisible to the gate"* was itself the original bug:
 
