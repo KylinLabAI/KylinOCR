@@ -98,11 +98,12 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 #
 # `js-lite` IS declared (plan §7 P4.2b): it ships `kylinocr-<version>-wasm-any.tar.gz`
 # (the `wasm` asset token — see JS_LITE_STORE_TOKEN) holding the binding plus the
-# platform-independent wasm32 core it wraps. That core is the one BLOCKED deliverable
-# in this repo: nothing here can produce it (plan R-10), so `run_step()` records the
-# blocker and `BLOCKED_RELEASE_SLOTS` keeps the slot out of the publish-completeness
-# gate. Declaring it is what makes the binding visible to every gate; the blocker is
-# stated loudly instead of leaving the language out of `LANGS` (a silent gap).
+# platform-independent wasm32 core it wraps. That core has NO producer in this repo
+# (plan R-10), so `run_step()` records the blocker and `BLOCKED_RELEASE_SLOTS` keeps
+# the slot out of the publish-completeness gate — the same record that carries the
+# two blocked desktop arm64 slots. Declaring it is what makes the binding visible to
+# every gate; the blocker is stated loudly instead of leaving the language out of
+# `LANGS` (a silent gap).
 LANGS = ("cpp", "dart", "python", "rust", "go", "node", "js-lite")
 
 # ── Binding-coverage record (the machine-readable half of the RECORDED GAP above) ──
@@ -203,9 +204,10 @@ BUILD_ORDER = ["cpp"]
 # wrappers below stay signature-stable (ScriptContract §0: zero business logic).
 DRY_RUN = False      # --dry-run: print every command, execute nothing
 
-# OutputFolder §3.1: full set of platform slugs. `windows-arm64` is a valid
-# capability slug even though org policy does not select it for release; `android-x64`
-# is not registered anywhere in the Engine contract and must never be accepted.
+# OutputFolder §3.1: full set of platform slugs. `windows-arm64` / `linux-arm64` are
+# valid capability slugs AND declared release slots (P5-B), but this repo has no
+# aarch64 desktop producer for them — see BLOCKED_RELEASE_SLOTS. `android-x64` is not
+# registered anywhere in the Engine contract and must never be accepted.
 PLATFORM_SLUGS = (
     "any",
     "darwin-x64", "darwin-arm64",
@@ -385,7 +387,10 @@ WASM_CORE_ASSETS = ("kylin_ocr.js", "kylin_ocr.wasm")
 # builder set against this BEFORE any network call, so a partial ci-hub (e.g. one
 # that gathered only the macOS builder) can never upload an incomplete SDK while the
 # run stays green. Slots are the store `platform` values the publish step forwards:
-#   * the four native cores (cpp) — darwin-x64, darwin-arm64, windows-x64, linux-x64
+#   * the desktop native cores (cpp) — darwin-x64, darwin-arm64, windows-x64,
+#     windows-arm64, linux-x64, linux-arm64. The two desktop arm64 slots are
+#     REGISTERED but BLOCKED below: this repo has no aarch64 producer for them.
+#   * the device-native cores (cpp) — ios-arm64, android-arm64, ohos-arm64
 #   * the SIX platform-independent language bindings, each produced ONCE (on macOS):
 #     dart-any, python-any, rust-any, go-any, ts-any, wasm-any. `ts-any` is the store
 #     slot for the `node` binding (architecture baseline: `node (JS/TS)`); `wasm-any`
@@ -394,7 +399,8 @@ WASM_CORE_ASSETS = ("kylin_ocr.js", "kylin_ocr.wasm")
 # collide in build/dist or surface here as a duplicate/unexpected slot — so the
 # Windows builder deliberately ships ONLY the cpp cores (see .woodpecker/ci-windows.yaml).
 EXPECTED_RELEASE_SLOTS = (
-    "darwin-x64", "darwin-arm64", "windows-x64", "linux-x64",
+    "darwin-x64", "darwin-arm64", "windows-x64", "windows-arm64",
+    "linux-x64", "linux-arm64",
     "ios-arm64", "android-arm64", "ohos-arm64",
     "dart-any", "python-any", "rust-any", "go-any", "ts-any", "wasm-any",
 )
@@ -406,12 +412,21 @@ EXPECTED_RELEASE_SLOTS = (
 # `wasm-any` can only be a simulation, and simulating it is precisely what the blocker
 # forbids (plan §7 P4.1 / R-10: a missing `.wasm` is a hard error, never a JS fallback).
 # Removing an entry is only correct together with actually producing the asset.
+_ARM64_DESKTOP_BLOCKER = (
+    "no aarch64 desktop producer: `core/local` links ONNX Runtime's C API + KylinMask "
+    "and this project provisions neither as an aarch64 desktop slice, nor does "
+    "`run_step()`/CMake wire an aarch64 desktop toolchain. `%s` stays OUT of "
+    "PRODUCIBLE_MATRIX — adding the slug without the toolchain would silently relabel "
+    "an x64 core as arm64. BLOCKED, never simulated."
+)
 BLOCKED_RELEASE_SLOTS = {
     "wasm-any": "js-lite (P4.1): no wasm32 core exists — `core/local` links ONNX "
                 "Runtime's C API + KylinMask and neither has a wasm32 slice available "
                 "here (plan R-10), and `wasm32` is not in PRODUCIBLE_MATRIX. The "
                 "`js-lite` binding and its sample are authored and unit-verified; the "
                 "asset is BLOCKED, never simulated.",
+    "windows-arm64": _ARM64_DESKTOP_BLOCKER % "windows-arm64",
+    "linux-arm64": _ARM64_DESKTOP_BLOCKER % "linux-arm64",
 }
 
 # OutputFolder §0 / §2: which subdirectories of build/<p>/<c>/ hold DELIVERY-READY
@@ -765,6 +780,17 @@ def resolve_platform(platform_arg, allow_cross):
                     "links ONNX Runtime's C API + KylinMask and neither has a wasm32 "
                     "slice available here (plan R-10); the `js-lite` asset is recorded "
                     "BLOCKED in BLOCKED_RELEASE_SLOTS, never simulated")
+        elif platform_arg in ("windows-arm64", "linux-arm64"):
+            # Registered capability + publish slot, but no aarch64 desktop producer:
+            # the dependency closure (ONNX Runtime + KylinMask) is not provisioned for
+            # this ABI and no aarch64 toolchain reaches CMake. Building anyway would
+            # silently emit an x64 core under an arm64 name, so it fails here instead.
+            hint = (" — the blocker is the aarch64 desktop dependency closure: core/local "
+                    "links ONNX Runtime's C API + KylinMask, and neither has an aarch64 "
+                    "desktop slice provisioned here, nor is an aarch64 desktop toolchain "
+                    "wired into run_step()/CMake; without both, a build would silently "
+                    "relabel an x64 core as arm64. `%s` is recorded BLOCKED in "
+                    "BLOCKED_RELEASE_SLOTS, never simulated" % platform_arg)
         fail("KylinOCR does not implement '%s' from host '%s'; the capability matrix "
              "allows it in principle, but run_step() has no matching target toolchain "
              "(BuildScriptCreator: intersect capability with the repo's producible set)"
