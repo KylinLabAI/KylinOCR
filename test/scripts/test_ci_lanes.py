@@ -557,5 +557,112 @@ class TierBNodeDesktopCellTest(unittest.TestCase):
                                          "%s: this agent has no usable node/koffi" % rel)
 
 
+class TierBJsLiteWasmCellTest(unittest.TestCase):
+    """Plan §7 P5-C, language `js-lite`: a BLOCKED cell with a registered row.
+
+    `js-lite` wraps an Emscripten build of the same C ABI, and nothing in this repo
+    produces that core: it links ONNX Runtime and KylinMask, neither of which has a
+    wasm32 slice available here, and no Emscripten toolchain is provisioned (plan
+    R-10). The binding, its packaging branch and its sample are authored and
+    unit-verified (P4), so this is a BLOCKED CELL, not a broken binding — the
+    structural tier runs, the case set cannot. No lane may claim it, and the
+    registered `wasm32` row must stay unscheduled so it can never go green.
+
+    Measured on windows-x64 2026-11-08 with KYLIN_WASM_CORE_DIR unset:
+      `build --lang js-lite --platform any --strict` -> exit 1 ("no wasm32 core
+      staged ... BLOCKED, not simulated"), nothing staged;
+      `test --lang js-lite` (no --strict)            -> exit 0, structural tier
+      (`node --check`) only;
+      `test --lang js-lite --strict` and any
+      `--e2e-langs js-lite --strict`                 -> exit 1 at the E2E gate;
+      the sample against an empty --lib-dir          -> exit 2, blocker text,
+      no report written.
+    """
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def _sample_dir(self):
+        match = re.search(r'"js-lite":\s*"([^"]+)"', self._read("scripts/build.py"))
+        self.assertIsNotNone(match, "SAMPLE_DIRS must map js-lite to a sample")
+        return match.group(1)
+
+    def test_sample_route_and_structural_suite_exist(self):
+        sample = SDK_ROOT / "samples" / self._sample_dir()
+        self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
+        self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
+        self.assertTrue((sample / "main.js").is_file(), "%s/main.js" % sample)
+        self.assertTrue(
+            (SDK_ROOT / "test" / "scripts" / "test_js_lite_binding.py").is_file(),
+            "the structural suite that pins the binding is missing")
+
+    def test_no_lane_claims_the_blocked_js_lite_cell(self):
+        sample = self._sample_dir()
+        for path in _lane_files():
+            rel = path.relative_to(SDK_ROOT)
+            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
+                # Direct invocation is the same claim as `--e2e-langs js-lite`.
+                self.assertNotIn(sample, command,
+                                 "%s: the wasm32 core is blocked (R-10)" % rel)
+                if not _TEST_COMMAND.search(command):
+                    continue
+                for segment in _test_segments(command):
+                    for flag in ("--e2e-langs", "--lang"):
+                        languages = _flag_values(segment, flag)
+                        self.assertNotIn("js-lite", languages,
+                                         "%s: js-lite has no runnable core (R-10)" % rel)
+                        self.assertNotIn("wasm", languages,
+                                         "%s: js-lite has no runnable core (R-10)" % rel)
+
+    def test_no_github_matrix_claims_wasm_or_js_lite(self):
+        # Every GitHub job with a matrix, not just build-native: a separate
+        # `build-wasm` job would pass `${{ matrix.e2e-langs }}` to the gate, so a
+        # row declaring js-lite there would otherwise evade the per-row checks.
+        seen = 0
+        for path in _lane_files():
+            if ".github" not in path.parts:
+                continue
+            rel = path.relative_to(SDK_ROOT)
+            for job, block in _github_jobs(path.read_text(encoding="utf-8")).items():
+                for platform, row in _matrix_rows(block).items():
+                    seen += 1
+                    self.assertNotIn("wasm", platform.lower(),
+                                     "%s/%s: no wasm runner row exists" % (rel, job))
+                    languages = [token.strip()
+                                 for token in row.get("e2e-langs", "").split(",")]
+                    self.assertNotIn("js-lite", languages,
+                                     "%s/%s: the js-lite cell is blocked (R-10)"
+                                     % (rel, job))
+                    self.assertNotIn("wasm", languages,
+                                     "%s/%s: the js-lite cell is blocked (R-10)"
+                                     % (rel, job))
+        self.assertGreater(seen, 0, "expected at least one parsed GitHub matrix row")
+
+    def test_wasm_row_is_registered_but_never_scheduled(self):
+        lane = SDK_ROOT / ".woodpecker" / "ci-wasm.yaml"
+        self.assertTrue(lane.is_file(),
+                        "the wasm32 row must stay registered as a recorded gap")
+        text = lane.read_text(encoding="utf-8")
+        # Disabled by construction: `evaluate: 'false'` creates no pipeline at all,
+        # so the row cannot turn green before a real core exists. Single or double
+        # quotes are both valid YAML.
+        self.assertRegex(text, r"""(?m)^\s*evaluate:\s*['"]false['"]\s*$""")
+        commands = _fold_commands(text).splitlines()
+        builds = [line for line in commands
+                  if re.search(r"build\.py\s+build", line) and "js-lite" in line]
+        self.assertEqual(len(builds), 1,
+                         "the row must be one build.py build call for js-lite")
+        build = builds[0]
+        self.assertRegex(build, r"--platform\s+wasm32",
+                         "the row must target the wasm32 platform")
+        self.assertRegex(build, r"--lang\s+js-lite",
+                         "the row must build the js-lite binding")
+        self.assertRegex(build, r"\s--strict\b",
+                         "without --strict a force-enabled row would skip, not fail")
+        for command in commands:
+            self.assertIsNone(_TEST_COMMAND.search(command),
+                              "an unscheduled row must not claim a test/case gate")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
