@@ -257,5 +257,95 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertRegex(hub_commands, r"(build\.py|\"\$SCRIPT\")\s+publish")
 
 
+class TierBRustDesktopCellTest(unittest.TestCase):
+    """Plan §7 P5-C, language `rust`: the Tier B cell is RECORDED BLOCKED, not claimed.
+
+    Measured on windows-x64 (2026-11-08, `--threads 1`): C01 0.9 s, but C02–C04 take
+    ~30 s each, and the full 13-case inventory was still CPU-bound after 536 s and had
+    to be killed; the cpp cell completes its 15 checks in ~2 s. That per-case slowdown
+    means the inventory cannot finish inside the E2E window, so registering `rust`
+    would produce a red lane, not evidence. No lane may claim the cell until the
+    slowdown is fixed: this contract fails on `--lang`/`--e2e-langs` registration (in
+    either argparse spelling) and on a direct sample invocation, so the fix has to
+    land together with the registration and its measured evidence.
+    """
+
+    def _lanes(self):
+        """Every lane file, discovered rather than listed: a NEW lane is covered."""
+        lanes = []
+        for base, pattern in ((SDK_ROOT / ".github" / "workflows", "*.y*ml"),
+                              (SDK_ROOT / ".woodpecker", "**/*.y*ml")):
+            if base.is_dir():
+                lanes.extend(sorted(base.glob(pattern)))
+        return lanes
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def _sample_dir(self):
+        match = re.search(r'"rust":\s*"([^"]+)"', self._read("scripts/build.py"))
+        self.assertIsNotNone(match, "SAMPLE_DIRS must map rust to a sample")
+        return match.group(1)
+
+    @staticmethod
+    def _commands(text):
+        """Fold `\\`-continued lines into one logical command; drop comments.
+
+        The GitHub E2E gate spans three physical lines, so a per-line scan would
+        miss `--lang` / `--e2e-langs` written on a continuation line — exactly
+        where a `rust` registration would hide.
+        """
+        folded = []
+        pending = ""
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            stripped = line.rstrip()
+            continued = stripped.endswith("\\")
+            pending += " " + (stripped[:-1] if continued else stripped)
+            if not continued:
+                folded.append(pending.strip())
+                pending = ""
+        if pending.strip():
+            folded.append(pending.strip())
+        return "\n".join(folded)
+
+    @staticmethod
+    def _flag(command, name):
+        """Comma-separated values of `--name value` or `--name=value`; [] if absent.
+
+        Both spellings run the same argparse option, so a scan that only knows
+        the whitespace form would let `--e2e-langs=...,rust` register silently.
+        A quoted value is captured whole: `build.py` strips whitespace per token,
+        so `"cpp, rust"` selects `rust` even though the list has a space.
+        """
+        match = re.search(r"""%s(?:=|\s+)("[^"]*"|'[^']*'|\S+)""" % name, command)
+        if not match:
+            return []
+        return [token.strip().strip("'\"") for token in match.group(1).split(",")]
+
+    def test_rust_sample_route_exists_on_every_desktop_os(self):
+        sample = SDK_ROOT / "samples" / self._sample_dir()
+        self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
+        self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
+
+    def test_no_lane_claims_the_blocked_rust_cell(self):
+        sample = self._sample_dir()
+        for path in self._lanes():
+            rel = path.relative_to(SDK_ROOT)
+            for command in self._commands(path.read_text(encoding="utf-8")).splitlines():
+                # Running the sample anywhere (even outside `build.py test`) is
+                # the claim this record forbids.
+                self.assertNotIn(sample, command,
+                                 "%s: the rust cell is blocked, not runnable" % rel)
+                # `$SCRIPT` is the lanes' other build.py entry point; neither it
+                # nor scripts/build.py may be handed a rust test target.
+                if not re.search(r"(?:scripts[\\/]build\.py|\$\{?SCRIPT\}?)\"?\s+test\b", command):
+                    continue
+                for flag in ("--e2e-langs", "--lang"):
+                    self.assertNotIn("rust", self._flag(command, flag),
+                                     "%s: the rust cell is blocked, not runnable" % rel)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
