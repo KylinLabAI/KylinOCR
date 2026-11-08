@@ -8,8 +8,13 @@
 #
 # Native cores are built per platform; a row whose dependency provisioning fails
 # FAILS LOUDLY (`build --strict` fails inside the step, so `package` never runs)
-# instead of uploading nothing behind a green run. The Dart / Python bindings
-# (dart-any, python-any) ship from the ubuntu job.
+# instead of uploading nothing behind a green run. The platform-independent `-any`
+# bindings are split by HOST, not by convenience (plan R-17): the universally
+# buildable ones (dart/python/rust/go/node) come from the ubuntu job, while `swift`
+# (SwiftPM toolchain) and `java` (a COMPILED jar needing JDK 22) are routed to the
+# macOS job, which is the host that genuinely carries those toolchains. A track that
+# cannot produce every non-blocked slot must fail (the publisher runs `--strict`
+# against the completeness gate), never publish a partial SDK.
 #
 # Distribution (B.4b): KylinArtifacts is the internal channel; the user-facing
 # binary assets go to the external `KylinLabAI/KylinOCR-SDK` release repo (mirrored
@@ -44,7 +49,7 @@ env:
 
 jobs:
   build-test-package:
-    name: Build + package (dart-any + python-any)
+    name: Build + package (dart/python/rust/go/node any)
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     runs-on: ubuntu-latest
     steps:
@@ -58,13 +63,55 @@ jobs:
         env:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
+          # The full set of bindings this HOST can genuinely build. rust/go/node
+          # (and the store's ts token) are assembled from source, so their missing
+          # compilers are not a gap; dart is compiled/validated by Flutter above.
+          # swift and java are NOT built here: see build-any-apple — one runner
+          # must not pretend to own toolchains it does not have (R-17).
           python3 scripts/build.py build --config release \
-            --lang dart,python --platform any --version "$VERSION" --strict
+            --lang dart,python,rust,go,node --platform any --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
         with:
           name: kylinocr-dist
+          path: build/dist/
+          retention-days: 1
+
+  build-any-apple:
+    # R-17: `swift-any` (SwiftPM) and `java-any` (a COMPILED jar needing
+    # `javac --release 22`) are routed to a macOS host — the one carrying the fleet's
+    # Swift toolchain and a provisionable JDK 22. This is a TOOLCHAIN decision, not a
+    # target one: both packages are platform-independent, so the same `-any` slots
+    # would come out of any host. A Swift-less host would SKIP the SwiftPM manifest
+    # validation (not fail on it), and java would need a second JDK 22 provisioned
+    # there, so one properly-toolchained host beats two half-provisioned ones.
+    name: Build + package (swift/java any, macOS host)
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '22'
+      - name: Build + package (scripts/build.py)
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        run: |
+          # `--strict` fails here if the JDK is missing or older than 22: `java` is
+          # NOT in SOURCE_ONLY_BUILD_LANGS because its asset is compiled. `swift` is
+          # source-assembled; its SwiftPM manifest validation needs this host's
+          # toolchain (a Swift-less host silently skips it).
+          python3 scripts/build.py build --config release \
+            --lang swift,java --platform darwin-x64 --allow-cross --version "$VERSION" --strict
+          python3 scripts/build.py package --config release \
+            --platform darwin-x64 --allow-cross --version "$VERSION" --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-any-apple
           path: build/dist/
           retention-days: 1
 
@@ -336,7 +383,7 @@ jobs:
   publish-release:
     name: Publish to KylinArtifacts (official)
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
-    needs: [build-test-package, build-native, test]
+    needs: [build-test-package, build-any-apple, build-native, test]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
@@ -394,8 +441,9 @@ jobs:
           gh repo view "$GITHUB_APP_REPO" >/dev/null 2>&1 || \
             gh repo create "$GITHUB_APP_REPO" --public \
               --description "KylinOCR SDK releases"
-          # Attach EVERY asset in build/dist (dart-any / python-any bindings + per-platform
-          # native cores) so the release is the complete SDK drop.
+          # Attach EVERY asset in build/dist (all seven `-any` bindings + per-platform
+          # native cores) so the release is the complete SDK drop — the same asset
+          # set `publish --strict` just verified against the completeness gate.
           # Idempotent re-publish: overwrite the assets instead of failing.
           gh release view "$VERSION" --repo "$GITHUB_APP_REPO" >/dev/null 2>&1 \
             && gh release upload "$VERSION" build/dist/* --repo "$GITHUB_APP_REPO" --clobber \
@@ -526,11 +574,11 @@ jobs:
   notify:
     name: Notify
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
-    needs: [build-test-package, build-native, test, publish-release, mirror-gitee]
+    needs: [build-test-package, build-any-apple, build-native, test, publish-release, mirror-gitee]
     runs-on: ubuntu-latest
     steps:
       - name: Feishu/email notice
         run: |
           echo "Released KylinOCR ${{ github.event.inputs.RELEASE_TAG }} to KylinArtifacts (product kylinocr)."
           echo "QA pulls: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
-          echo "         (or --platform python-any for the Python binding)"
+          echo "         (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any)"

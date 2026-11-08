@@ -7,14 +7,15 @@
 # ONE workflow (named after the file) and `labels:` is a workflow-level key — so per-OS
 # fan-out means one file per OS:
 #   release-verify.yaml   (this file)  linux/amd64    tag ↔ VERSION gate (runs first)
-#   release-macos.yaml                 darwin/amd64   darwin-x64 + darwin-arm64 cores + the dart-any / python-any bindings
+#   release-macos.yaml                 darwin/amd64   darwin-x64 + darwin-arm64 cores + ALL seven `-any` bindings
 #   release-windows.yaml               windows/amd64  windows-x64 core + the linux-x64 core (WSL2) — cpp ONLY
 #   release-hub.yaml                   linux/amd64    gather BOTH builders' bridge + publish
 # Their order is enforced by the WORKFLOW-level `depends_on:` (file names): release-hub waits
 # for release-macos AND release-windows, and each builder waits for this gate
-# (`depends_on: [ release-verify ]`). The platform-independent `dart-any` / `python-any`
-# bindings are produced ONCE on macOS, never on Windows, so the two hosts never collide in
-# `build/dist/` (Rule 15 / the KylinOCR completeness gate in scripts/build.py).
+# (`depends_on: [ release-verify ]`). The platform-independent `-any` bindings are produced
+# ONCE on macOS (the only host carrying every one of those toolchains), never on Windows, so
+# the two hosts never collide in `build/dist/` (Rule 15 / the KylinOCR completeness gate in
+# scripts/build.py).
 #
 # Official path (scripts/README.md — distribution = KylinArtifacts, product `kylinocr`):
 # the hub publishes with release-type `official`, derived by the script from the tag shape.

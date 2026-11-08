@@ -431,10 +431,11 @@ BLOCKED_RELEASE_SLOTS = {
 # into `pkg/` MUST set this to ("pkg",)** — otherwise `package` publishes the
 # intermediate `.so` / `.dylib` / `.a` sitting in `bin`/`lib` as if they were
 # assets, and `build/dist/` fills up with non-deliverables.
-# SDK repo: the deliverable is the `dart-any` / `python-any` packages AND the
-# per-platform native cores, ALL staged as pre-named tarballs in pkg/ — the Dart
-# and Python bindings (dart-any / python-any) and one kylinocr-<version>-<platform>.tar.gz
-# per built target. Raw .dylib/.so files stay in lib/ (three-way layout) and are NOT
+# SDK repo: the deliverable is the seven platform-independent `-any` packages
+# (dart/python/rust/go/ts/node/swift/java) AND the per-platform native cores, ALL
+# staged as pre-named tarballs in pkg/ — one kylinocr-<version>-<token>-any.tar.gz
+# per binding plus one kylinocr-<version>-<platform>.tar.gz per built target.
+# Raw .dylib/.so files stay in lib/ (three-way layout) and are NOT
 # collected; only the named deliverable tarballs in pkg/ are shipped
 # (PackageConfig §2 / OutputFolder §0).
 PACKAGE_SOURCES = ("pkg",)
@@ -2831,7 +2832,7 @@ def cmd_build(args):
     # deliverable. The dependency checks and CMake itself already fail loudly, but a
     # drifted install rule can make `cmake --install` stage NOTHING while every command
     # above exits 0 — then no core tarball lands in pkg/, `package` still collects the
-    # platform-independent dart-any / python-any, and `publish` reports green with NO
+    # platform-independent `-any` assets, and `publish` reports green with NO
     # native core.
     # That is exactly the failure mode `_missing_core_dep()` exists to prevent, so close
     # it here: under `--strict` the core tarball is mandatory for every real

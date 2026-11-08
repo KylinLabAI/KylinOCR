@@ -14,8 +14,8 @@
 #   kotlin — the JNI gate needs a JDK compiler AND clang++; clang++ is absent.
 #   swift — macOS only.
 # The native `cpp` cores (windows-x64 here, linux-x64 via the WSL2 rows below) are the
-# ONLY deliverables this host produces. The platform-independent `dart-any` / `python-any`
-# bindings are produced ONCE on the macOS builder (ci-macos.yaml), never here -- two hosts
+# ONLY deliverables this host produces. The platform-independent `-any` bindings
+# (all seven of them) are produced ONCE on the macOS builder (ci-macos.yaml), never here -- two hosts
 # emitting the same `*-any` asset would collide in build/dist and one would silently win
 # (Rule 15 / the KylinOCR completeness gate in scripts/build.py), so this track stays cpp-only.
 # OHOS: no row, by design — ios-/android-/ohos- native cores are produced
