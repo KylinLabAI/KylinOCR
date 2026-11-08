@@ -34,6 +34,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build.py"
@@ -177,8 +178,8 @@ class BindingCoverageTest(unittest.TestCase):
 
     # ── failure class 3: two directories claiming one recorded language ──────
 
-    def test_second_directory_of_recorded_language_is_not_silent(self):
-        """A new `wrappers/<x>/Package.swift` must not hide behind the recorded `swift`."""
+    def test_second_directory_of_declared_language_is_not_silent(self):
+        """A new `wrappers/<x>/Package.swift` must not hide behind the declared `swift`."""
         self._core()
         self._delivered_wrapper("dart", "pubspec.yaml")
         self._delivered_wrapper("swift", "Package.swift")
@@ -194,12 +195,19 @@ class BindingCoverageTest(unittest.TestCase):
         self.assertIn("2 directories present a 'swift' binding", out.getvalue())
 
     def test_stale_undeliverable_entry_warns_without_failing(self):
-        """A record whose language is gone is bookkeeping, not a missing deliverable."""
+        """A record whose language is gone is bookkeeping, not a missing deliverable.
+
+        P5-D emptied the real map, so the stale case is injected here rather than
+        depending on a live entry: the gate's contract is what is pinned, not the
+        present emptiness of `UNDELIVERABLE_LANGS`.
+        """
         self._core()
         self._delivered_wrapper("dart", "pubspec.yaml")
+        stale = dict(build.UNDELIVERABLE_LANGS, ghost="source-only fixture wrapper")
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            build.check_binding_coverage(self.root)  # must not raise
+        with mock.patch.object(build, "UNDELIVERABLE_LANGS", stale):
+            with contextlib.redirect_stdout(out):
+                build.check_binding_coverage(self.root)  # must not raise
         self.assertIn("no binding was detected", out.getvalue())
 
     def test_language_in_both_sets_is_reported(self):
@@ -456,6 +464,114 @@ class Arm64DesktopSlotTest(unittest.TestCase):
                     build._assert_release_completeness(
                         required + ["linux-arm64"], strict=strict)
             self.assertIn("can only be a simulation", buf.getvalue(), "strict=%s" % strict)
+
+
+class SourceBindingAssetTest(unittest.TestCase):
+    """Plan §7 P5-D: `swift` / `java` retire the source-only exception.
+
+    The slice is worth pinning because the failure mode it closes is silent: a wrapper
+    that exists, compiles nowhere in CI, and ships nothing looks identical to a healthy
+    one unless the DECLARATION and the SLOT are asserted. These cases check the record
+    (`LANGS`, `UNDELIVERABLE_LANGS`), the deliverable (`swift-any` / `java-any` as
+    required slots), the packaging shape (SwiftPM tarball vs compiled jar), and the
+    toolchain tier — java must never be exempt from the build preflight, because its
+    asset is compiled.
+    """
+
+    def test_swift_and_java_are_declared_and_no_longer_recorded(self):
+        for lang in ("swift", "java"):
+            self.assertIn(lang, build.LANGS, lang)
+            self.assertNotIn(lang, build.UNDELIVERABLE_LANGS, lang)
+        # The record itself must stay in place: a future source-only wrapper goes here
+        # instead of silently vanishing from the gates. P5-D's contract is that it is
+        # EMPTY, which `NotIn` above cannot pin (another entry could coexist silently).
+        self.assertEqual({}, build.UNDELIVERABLE_LANGS,
+                         "P5-D retires the last source-only entries")
+
+    def test_any_slots_are_required_not_blocked(self):
+        required = [s for s in build.EXPECTED_RELEASE_SLOTS
+                    if s not in build.BLOCKED_RELEASE_SLOTS]
+        for slot in ("swift-any", "java-any"):
+            self.assertIn(slot, required, slot)
+            self.assertNotIn(slot, build.BLOCKED_RELEASE_SLOTS, slot)
+            # Not merely present in the constant: a release that OMITS the slot must
+            # fail, which is what makes each one a required deliverable rather than
+            # a name the build happens to mention.
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                with self.assertRaises(SystemExit):
+                    build._assert_release_completeness(
+                        [s for s in required if s != slot], strict=True)
+            self.assertIn(slot, buf.getvalue(), slot)
+
+    def test_assets_match_the_store_name_contract(self):
+        swift = build.asset_name("v1.2.3", "any", ".tar.gz", language="swift")
+        java = build.asset_name("v1.2.3", "any", ".jar", language="java")
+        self.assertEqual("kylinocr-v1.2.3-swift-any.tar.gz", swift)
+        self.assertEqual("kylinocr-v1.2.3-java-any.jar", java)
+        for name in (swift, java):
+            self.assertIsNotNone(build.ASSET_NAME_RE.match(name), name)
+        # The BUILD BRANCH must actually ask for those extensions: java ships a compiled
+        # jar and swift a source tarball, so the reverse wiring has to be impossible.
+        source = (Path(__file__).resolve().parents[2] / "scripts" / "build.py").read_text(
+            encoding="utf-8")
+        self.assertIn('".jar", language="java"', source)
+        self.assertNotIn('".tar.gz", language="java"', source)
+        # swift goes through the generic source-package assembler, which derives the
+        # `swift-any.tar.gz` name from the language token passed at the call site.
+        self.assertIn('version, "swift", REPO_ROOT / "wrappers" / "swift"', source)
+
+    def test_swift_is_source_only_but_java_requires_a_compiler(self):
+        self.assertIn("swift", build.SOURCE_ONLY_BUILD_LANGS)
+        self.assertNotIn("java", build.SOURCE_ONLY_BUILD_LANGS)
+        # A JRE-only host must not look ready to stage a compiled jar.
+        self.assertEqual(("javac", "jar"), build.LANG_TOOL_PROBES["java"])
+
+    def test_javac_major_parser(self):
+        self.assertEqual(22, build.parse_javac_major("javac 22.0.2"))
+        self.assertEqual(21, build.parse_javac_major("javac 21.0.5"))
+        self.assertEqual(8, build.parse_javac_major("javac 1.8.0_202"))
+        self.assertIsNone(build.parse_javac_major(""))
+        self.assertIsNone(build.parse_javac_major("openjdk version \"22\""))
+
+    def test_java_blocker_is_actionable_and_names_jdk_22(self):
+        with mock.patch.object(build.shutil, "which", return_value=None):
+            problem = build.java_release_problem()
+        self.assertIn("javac is not on PATH", problem)
+        self.assertIn("JDK 22", problem)
+        self.assertIn("COMPILED", problem)
+
+    def test_java_build_without_a_jdk_is_fatal_under_strict_and_skipped_otherwise(self):
+        """No source tarball may stand in for the jar (that is the retired behaviour)."""
+        with mock.patch.object(build, "java_release_problem",
+                               return_value="javac is Java 21 — too old"):
+            root = Path(tempfile.mkdtemp())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                build.assemble_java_package(root, "v1.2.3", strict=False)
+            self.assertIn("skip [java]", buf.getvalue())
+            self.assertFalse((root / "pkg").exists(),
+                             "a skipped java build must stage NOTHING (no source stand-in)")
+            with self.assertRaises(SystemExit):
+                build.assemble_java_package(Path(tempfile.mkdtemp()), "v1.2.3",
+                                            strict=True)
+
+    def test_structural_compile_never_goes_green_by_skipping_under_strict(self):
+        """A present-but-JDK-21 `javac` passes the probe yet cannot compile the wrapper.
+
+        `select_langs` only answers "is some javac on PATH", so without this the strict
+        `test` tier would exit 0 having compiled nothing.
+        """
+        src = Path(tempfile.mkdtemp())
+        with mock.patch.object(build, "java_release_problem",
+                               return_value="javac is Java 21 — too old"):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                build._javac_check(src, strict=False)
+            self.assertIn("skipping the structural compile", buf.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    build._javac_check(src, strict=True)
 
 
 if __name__ == "__main__":

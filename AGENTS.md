@@ -94,16 +94,17 @@ Which docs to read by task type:
 - Run the relevant tests after changes (see README "Building & packaging" and `test/`).
 - Do not modify generated files directly (skeleton, package scaffolding).
 - Preserve existing code style.
-- Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`swift`/`java`
-  (the `objc` wrapper directory was removed — Swift covers Apple platforms). Of these,
-  only `cpp`, `dart` and `python` are **declared** `--lang` values / published artifacts
-  (`scripts/build.py` `LANGS`); `swift` and `java` are source-consumed bindings recorded
-  in `UNDELIVERABLE_LANGS` — see the recorded gap in `scripts/README.md`. That record is
-  enforced: `check_binding_coverage()` fails `build` / `test` / `package` / `publish` on any
-  binding that is neither declared nor recorded — **including a `wrappers/` directory that
-  holds source but no manifest file** — so a new wrapper cannot ship unnoticed. Its
-  regression suite is `test/scripts/test_binding_coverage.py`, which runs as part of
-  `build.py test`; keep it passing when you touch that gate.
+- Core languages: `cpp` (core) plus the thin wrappers `dart`/`python`/`rust`/`go`/`node`/
+  `js-lite`/`swift`/`java` (the `objc` wrapper directory was removed — Swift covers Apple
+  platforms). Every one of them is a **declared** `--lang` value / published artifact
+  (`scripts/build.py` `LANGS`); since plan §7 P5-D `swift` ships the `swift-any` SwiftPM
+  source package and `java` the compiled `java-any` jar, so `UNDELIVERABLE_LANGS` is empty.
+  The record still exists and is enforced: `check_binding_coverage()` fails
+  `build` / `test` / `package` / `publish` on any binding that is neither declared nor
+  recorded — **including a `wrappers/` directory that holds source but no manifest file** —
+  so a new wrapper cannot ship unnoticed. Its regression suite is
+  `test/scripts/test_binding_coverage.py`, which runs as part of `build.py test`; keep it
+  passing when you touch that gate.
 - **External binary dependencies** — see
   [Consuming a Kylin SDK](#consuming-a-kylin-sdk-external-binary-dependency). The
   `consume-kylin-sdk` skill flow is the **ONLY** sanctioned way to consume KylinMask
@@ -294,9 +295,11 @@ KylinOCR is a multi-language engine/SDK library (no runnable app), so no dev loo
 
 ## SDK / Tool Detection & Install
 
-- Required: the toolchains of the languages declared in `LANGS` (`scripts/build.py`): `cpp`,
-  `dart`, `python`. A bare `build` builds all of them — narrow it with
-  `--lang <language>`.
+- Required for `build`: the toolchains of the languages declared in `LANGS`
+  (`scripts/build.py`) that COMPILE — `cpp`, `dart`, `python`, and `java` (JDK 22+). The
+  `-any` source packages (`rust`, `go`, `node`, `js-lite`, `swift`) still assemble without
+  their compiler (their validators skip loudly). A bare `build` builds all of them — narrow
+  it with `--lang <language>`.
 
   External CLIs must resolve on `$PATH` (Windows `%PATH%`) at runtime, never via a
   hardcoded absolute path.

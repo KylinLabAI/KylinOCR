@@ -664,5 +664,48 @@ class TierBJsLiteWasmCellTest(unittest.TestCase):
                               "an unscheduled row must not claim a test/case gate")
 
 
+class SourceBindingProducerLaneTest(unittest.TestCase):
+    """P5-D: the `-any` producer lane must actually emit `swift-any` / `java-any`.
+
+    Declaring the languages in `scripts/build.py` is not enough — an asset nobody
+    builds never reaches the store. These cases pin the producing lane, and pin the
+    retired shape: `java-any` is a compiled jar, so a `java-any.tar.gz` reference
+    (the old source-only stand-in) must not reappear anywhere.
+    """
+
+    def test_the_any_producer_lane_builds_swift_and_java(self):
+        seen = 0
+        for path in _lane_files():
+            rel = path.relative_to(SDK_ROOT)
+            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
+                if not re.search(
+                        r"(?:scripts[\\/]build\.py|%SCRIPT%|\$\{?SCRIPT\}?)\"?\s+build\b",
+                        command):
+                    continue
+                languages = _flag_values(command, "--lang")
+                if not {"rust", "go", "node"} & set(languages):
+                    continue  # not the platform-independent `-any` producer
+                seen += 1
+                self.assertIn("swift", languages,
+                              "%s: the -any producer must stage swift-any (P5-D)" % rel)
+                self.assertIn("java", languages,
+                              "%s: the -any producer must stage java-any (P5-D)" % rel)
+        self.assertGreater(seen, 0,
+                           "expected at least one lane producing the -any bindings")
+
+    def test_no_lane_or_doc_keeps_a_java_source_tarball_standin(self):
+        offenders = []
+        for path in list(_lane_files()) + [
+                SDK_ROOT / "scripts" / "README.md",
+                SDK_ROOT / "scripts" / "build.py",
+                SDK_ROOT / "wrappers" / "README.md"]:
+            if path.is_file() and "java-any.tar.gz" in path.read_text(
+                    encoding="utf-8", errors="replace"):
+                offenders.append(str(path.relative_to(SDK_ROOT)))
+        self.assertEqual([], offenders,
+                         "java-any is a COMPILED jar (P5-D); a source tarball "
+                         "stand-in is the retired behaviour")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
