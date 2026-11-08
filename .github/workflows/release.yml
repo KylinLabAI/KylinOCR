@@ -82,15 +82,18 @@ jobs:
         # `e2e-langs` is the per-row sample set, taken from the plan §6.1 matrix:
         # `go` is a cgo binding, so it is claimed only where the runner carries both
         # Go and a C compiler. darwin-arm64's required set does not include it.
+        # `node` is a koffi FFI binding with no compile step, so it is claimed on
+        # every desktop-native row (all carry Node 22); koffi itself is provisioned
+        # by the E2E step below, which fails loudly under `--strict` without it.
         include:
           - platform: darwin-arm64
             runner: macos-latest
             e2e: true
-            e2e-langs: cpp
+            e2e-langs: cpp,node
           - platform: darwin-x64
             runner: macos-15-intel
             e2e: true
-            e2e-langs: cpp,go
+            e2e-langs: cpp,go,node
           - platform: android-arm64
             runner: macos-latest
           - platform: ios-arm64
@@ -98,11 +101,11 @@ jobs:
           - platform: linux-x64
             runner: ubuntu-latest
             e2e: true
-            e2e-langs: cpp,go
+            e2e-langs: cpp,go,node
           - platform: windows-x64
             runner: windows-latest
             e2e: true
-            e2e-langs: cpp,go
+            e2e-langs: cpp,go,node
           - platform: ohos-arm64
             runner: windows-latest
     steps:
@@ -230,6 +233,22 @@ jobs:
       # Desktop-native rows only: a cross-built mobile core cannot execute on this
       # runner, and faking an E2E pass there would be exactly the simulated green
       # this plan forbids.
+      # Plan §7 P5-C (`node`): the sample's only non-preinstalled dependency is the
+      # `koffi` FFI addon, which ships prebuilt per platform (no compiler needed).
+      # Install it OUTSIDE the checkout and export NODE_PATH so `require('koffi')`
+      # resolves from the wrapper without dropping npm output into the repo tree.
+      # Pin the EXACT version measured on windows-x64 (2026-11-08, 15/0/0/3 n/a):
+      # floating the range would let a later 3.x change the evidence silently.
+      # Conditional on the row declaring node: a row that does not claim the cell
+      # must not depend on npm.
+      - name: Provision koffi (Node FFI)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'node') }}
+        shell: bash
+        run: |
+          DEPS="$RUNNER_TEMP/kylin-node-deps"
+          mkdir -p "$DEPS"
+          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
+          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
       - name: E2E gate (scripts/build.py test)
         if: ${{ matrix.e2e == true }}
         env:
