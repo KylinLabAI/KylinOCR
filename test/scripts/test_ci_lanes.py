@@ -13,6 +13,7 @@ Asserts the structural promises the CI lane makes, over the actual files:
 """
 
 import importlib.util
+import re
 import sys
 import tempfile
 import unittest
@@ -144,6 +145,116 @@ class LaneContractTests(unittest.TestCase):
     def test_dataset_intake_error_type_is_public(self):
         intake = _load("dataset_intake")
         self.assertTrue(issubclass(intake.DatasetError, RuntimeError))
+
+
+def _github_jobs(text):
+    """Split a GitHub workflow `jobs:` mapping into {job_id: block_text}.
+
+    Line-based on purpose: these suites are stdlib-only, and PyYAML is not a
+    dependency contributors are expected to have. Job ids are the only 2-space
+    keys under a 0-space `jobs:`, so that indent is enough to identify them.
+    Trailing comments and quoted ids are tolerated so a cosmetic workflow edit
+    cannot fail the contract spuriously.
+    """
+    jobs = {}
+    in_jobs = False
+    current = None
+    block = []
+    for line in text.splitlines():
+        if re.match(r"^jobs:\s*(?:#.*)?$", line):
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line.startswith(" "):
+            break                       # a later top-level key ends the mapping
+        match = re.match(r"""^  (?:"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_.-]+)):\s*(?:#.*)?$""",
+                         line)
+        if match:
+            if current:
+                jobs[current] = "\n".join(block)
+            current = match.group(1) or match.group(2)
+            block = [line]
+        elif current:
+            block.append(line)
+    if current:
+        jobs[current] = "\n".join(block)
+    return jobs
+
+
+def _e2e_matrix_rows(block):
+    """Map `platform` -> whether that `include:` row carries `e2e: true`."""
+    rows = {}
+    current = None
+    for line in block.splitlines():
+        match = re.match(r"\s+-\s+platform:\s*(\S+)\s*$", line)
+        if match:
+            current = match.group(1)
+            rows[current] = False
+        elif current and re.match(r"\s+e2e:\s*true\s*$", line):
+            rows[current] = True
+    return rows
+
+
+class ReleaseGateTests(unittest.TestCase):
+    """Plan §7 P5.3 — a publishing release path must run the E2E gate.
+
+    A green release is not "it compiled": it is "the artifact ran" (R-12). These
+    checks fail if a publishing path can reach its publish step without a
+    `scripts/build.py test --strict` gate, so the gate cannot be removed silently.
+    """
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def test_github_release_publishes_only_behind_the_e2e_gate(self):
+        jobs = _github_jobs(self._read(".github/workflows/release.yml"))
+        self.assertIn("publish-release", jobs)
+        # The publisher must wait on the native builder that runs the gate.
+        self.assertRegex(jobs["publish-release"],
+                         r"needs:\s*\[[^\]]*build-native")
+        native = jobs.get("build-native", "")
+        # Comments are stripped first: a comment mentioning `test --strict` is
+        # documentation, not a gate.
+        commands = "\n".join(line for line in native.splitlines()
+                             if not line.lstrip().startswith("#"))
+        self.assertRegex(commands, r"(?m)^\s+python3\s+scripts/build\.py\s+test\b")
+        self.assertIn("--strict", commands)
+        # Only the rows that can execute their own artifact may claim a pass:
+        # `run_e2e()` is desktop-only, so flagging a mobile row would be a
+        # simulated green.
+        self.assertEqual({platform for platform, on in _e2e_matrix_rows(native).items() if on},
+                         {"darwin-arm64", "darwin-x64", "linux-x64", "windows-x64"})
+        self.assertRegex(native, r"if:\s*\$\{\{\s*matrix\.e2e\s*==\s*true\s*\}\}")
+
+    def test_woodpecker_release_builders_run_e2e_and_block_publish(self):
+        root = SDK_ROOT / ".woodpecker"
+        hub = self._read(".woodpecker/release-hub.yaml")
+        builders = []
+        for path in sorted(root.glob("release-*.yaml")):
+            if path.name == "release-hub.yaml":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "package" not in text or not ("build.py build" in text
+                                              or '"$SCRIPT" build' in text):
+                continue
+            # Commands only — a comment saying "test --strict runs after the
+            # build" is documentation, not a gate.
+            commands = "\n".join(line for line in text.splitlines()
+                                 if not line.lstrip().startswith("#"))
+            self.assertRegex(
+                commands,
+                r"""(?m)^\s+-\s+python3?\s+(?:scripts/build\.py|"\$SCRIPT")\s+test\b.*--strict""",
+                "%s must run the E2E gate" % path.name)
+            builders.append(path.stem)
+        self.assertTrue(builders, "expected at least one release builder")
+        hub_commands = "\n".join(line for line in hub.splitlines()
+                                if not line.lstrip().startswith("#"))
+        for name in builders:
+            self.assertRegex(hub_commands,
+                             r"(?m)^\s*depends_on:\s*\[[^\]]*%s" % re.escape(name),
+                             "the hub must wait on %s" % name)
+        self.assertRegex(hub_commands, r"(build\.py|\"\$SCRIPT\")\s+publish")
 
 
 if __name__ == "__main__":

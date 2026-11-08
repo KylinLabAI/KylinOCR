@@ -75,19 +75,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # `e2e: true` marks the rows whose target is NATIVE to that runner, so the
+        # just-built sample can actually execute: the E2E gate below runs only there.
+        # A cross row (e.g. darwin-x64 on an arm64 macos-latest) cannot run its own
+        # artifact, so claiming an E2E pass there would be a simulated green.
         include:
           - platform: darwin-arm64
             runner: macos-latest
+            e2e: true
           - platform: darwin-x64
             runner: macos-15-intel
+            e2e: true
           - platform: android-arm64
             runner: macos-latest
           - platform: ios-arm64
             runner: macos-latest
           - platform: linux-x64
             runner: ubuntu-latest
+            e2e: true
           - platform: windows-x64
             runner: windows-latest
+            e2e: true
           - platform: ohos-arm64
             runner: windows-latest
     steps:
@@ -208,6 +216,23 @@ jobs:
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+      # Plan §7 P5.3: a release row must PROVE the artifact it just built, not just
+      # that it compiled. `test --strict` runs the sample against the staged core
+      # (R-12: "nothing ran" is a failure, never a skip), and the publish job waits
+      # on this job — so a red cell blocks publish instead of uploading it.
+      # Desktop-native rows only: a cross-built mobile core cannot execute on this
+      # runner, and faking an E2E pass there would be exactly the simulated green
+      # this plan forbids.
+      - name: E2E gate (scripts/build.py test)
+        if: ${{ matrix.e2e == true }}
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        run: |
+          python3 -m pip install --user --quiet pillow numpy
+          python3 scripts/build.py test --config release \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+            --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
         if: always()
         with:
