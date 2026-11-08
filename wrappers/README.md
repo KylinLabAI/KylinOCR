@@ -12,13 +12,16 @@ logic" iron rule). All computation lives in `core/local` (C ABI).
 | Python | `python/` | ✅ real · published | Pure-Python `ctypes` binding over `libkylin_ocr`/`libkylin_cls`/`libkylin_det`/`libkylin_rec`. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. det/rec bindings were added in Phase 1 and are exercised by `samples/sampleMacPythonTest` through the real E2E harness (15 wrapper cases green on `windows-x64`, incl. C13 cross-language agreement and C14 missing-core). Ships as the published `python-any` asset (`--lang python`); consumers point `KYLIN_OCR_LIB_DIR` at a per-platform core asset. |
 | Swift | `swift/` | ✅ real · source-only | SwiftPM package; `dlopen` FFI over the staged native lib. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. det/rec bindings were added in Phase 1 along with a `samples/sampleMacSwiftTest` runner, but **neither is compiled or run yet**: this host has no Swift toolchain (and it is not on Windows); the macOS CI job is the first compile gate. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; see `scripts/README.md`). |
 | Java | `java/` | ✅ real · source-only | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. Struct offsets are derived from `MemoryLayout` (Phase 1) with a load-time ABI-size assertion; det/rec bindings and `samples/sampleMacJavaTest` were added in Phase 1 but are **not compiled or run yet** — this host only has JDK 21, while the binding targets the JDK 22 final API; the macOS CI job (JDK 22 provisioned) is the first compile gate. Consumed from source — **not** a declared `--lang` value yet (no `-any` package; no Maven toolchain on the CI fleet). |
+| Kotlin (Android) | `kotlin/` | ✅ real · device-only | Android JNI library (`libkylin_ocr_jni.so`) + Kotlin facade over the C ABI. `java.lang.foreign` does **not** exist on Android, so this is a separate binding, not the Java module: 17 JNI entry points (cls/det/rec/ocr create/destroy/lastError + classify/detect/recognize + `rotate180`), raw-RGB `ByteArray` marshalling (no `jnigraphics`), `AutoCloseable` handles. Consumed by `samples/sampleAndroidKotlinTest`; it produces an app bundle, not a `<lang>-any` asset, so it is **not** a `--lang` value — it is gated by `scripts/build.py test --platform android-arm64 --e2e-langs kotlin` and by `.woodpecker/ci-android.yaml` (`MOBILE_E2E=1`). |
 | ~~objc~~ | — | ❌ removed | **Removed** — the SSoT 9-language set uses **Swift** for Apple platforms, not ObjC. The `wrappers/objc/` directory has been deleted; do not recreate it. |
 
-The remaining SSoT languages (rust, go, node, js-lite, kotlin) are not
-yet authored; `kotlin` is covered by the Java (JVM) binding. When added, register
-them in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` and add a `run_step`
-branch — never inline build commands into CI YAML. If one is added source-only instead,
-it needs a `UNDELIVERABLE_LANGS` entry or the coverage gate fails the build.
+The remaining SSoT languages (rust, go, node, js-lite) are not yet authored.
+`kotlin` now has **two** consumptions: the JVM module under `wrappers/java` (desktop)
+and the Android JNI binding under `wrappers/kotlin` (on-device) — they share the
+same C ABI but not the same FFI mechanism. When a language is added, register it
+in `scripts/build.py` `LANGS` + `LANG_TOOL_PROBES` and add a `run_step` branch —
+never inline build commands into CI YAML. If one is added source-only instead, it
+needs a `UNDELIVERABLE_LANGS` entry or the coverage gate fails the build.
 (Wrapper manifests are deliberately **not** listed in `EXTRA_VERSION_MANIFESTS`: this
 repo's release version comes from the root `VERSION`, see the version
 source-of-truth note in `scripts/README.md`.) "Registered" is what makes a language a

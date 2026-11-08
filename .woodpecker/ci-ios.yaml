@@ -1,0 +1,96 @@
+# .woodpecker/ci-ios.yaml
+#
+# KylinOCR SDK — iOS device-sample gate (plan §7 P2.1 / P2.5).
+#
+# OFF BY DEFAULT. This workflow runs only when the pipeline carries MOBILE_E2E=1,
+# because it needs a macOS host with Xcode + XcodeGen AND an iOS Simulator. Until
+# an agent advertises that combination, a scheduled run here would be a red build
+# that says nothing about the SDK. Enabling it is one variable, not a code change.
+#
+# Contract: `scripts/build.py` is the ONLY entry point (Rule 0). The device sample
+# contract is build → test (plan §4.5); test grade is the device report, pulled by
+# samples/sampleIosSwiftTest/run.sh and graded by test/e2e/run_e2e.py.
+#
+# Exit gate proven here: C01–C07, C11, C16 on the simulator (plan §7 P2).
+labels: { platform: darwin/amd64 }
+when:
+  event: [ manual, tag ]
+  evaluate: 'MOBILE_E2E == "1"'
+steps:
+  - name: ios-e2e
+    image: bash
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+      KYLINARTIFACTS_VERSION: master
+      KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
+      KYLINARTIFACTS_DIR: /tmp/kylinartifacts
+      GH_CI_PUBLIC_TOKEN:
+        from_secret: GH_CI_PUBLIC_TOKEN
+      GITEE_RELEASE_TOKEN:
+        from_secret: GITEE_RELEASE_TOKEN
+    commands:
+      - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG:-mobile}}"
+      - set -e
+      - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
+      - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+      # Gitee git access for the private tooling clone, through git's env-config
+      # (the same shape as ci-macos.yaml): nothing written to disk, no token on a
+      # command line, and child git processes inherit it. `$${...}` keeps the
+      # secret for the shell (a secret is not in the parse-time env). The empty
+      # proxy entries keep the block identical to the hub's.
+      - export GIT_CONFIG_COUNT=4
+      - export GIT_CONFIG_KEY_0="http.proxy"
+      - export GIT_CONFIG_VALUE_0=""
+      - export GIT_CONFIG_KEY_1="https.proxy"
+      - export GIT_CONFIG_VALUE_1=""
+      - export GIT_CONFIG_KEY_2="url.https://oauth2:$${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
+      - export GIT_CONFIG_VALUE_2="https://gitee.com/"
+      - export GIT_CONFIG_KEY_3="credential.helper"
+      - export GIT_CONFIG_VALUE_3=""
+      - command -v xcodebuild >/dev/null || { echo "ERROR: no Xcode on this agent"; exit 1; }
+      - command -v xcodegen >/dev/null || brew install xcodegen
+      - rm -rf "$KYLINARTIFACTS_DIR"
+      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      # An iOS sample needs the ios-arm64 slice, NOT the host (darwin-*) one that
+      # pull-kylinmask.py resolves. Pull it explicitly and normalize the flat
+      # archive into the `lib/<slug>/` store layout build.py reads.
+      - rm -rf vendor-kylinmask-ios && mkdir -p vendor-kylinmask-ios/pkg
+      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios
+      - |
+        python3 - <<'PY'
+        import glob, os, shutil, tarfile
+        fs = glob.glob('vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz')
+        if not fs:
+            raise SystemExit('ios kylinmask tarball missing')
+        root = 'vendor-kylinmask-ios/pkg'
+        tarfile.open(fs[0]).extractall(root)
+        lib = os.path.join(root, 'lib')
+        target = os.path.join(lib, 'ios-arm64')
+        os.makedirs(target, exist_ok=True)
+        for name in os.listdir(lib):
+            path = os.path.join(lib, name)
+            if os.path.isfile(path):
+                shutil.move(path, os.path.join(target, name))
+        PY
+      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-ios/pkg"
+      - export KYLINMASK_IOS_DIR="$PWD/vendor-kylinmask-ios/pkg"
+      - test -f vendor-kylinmask-ios/pkg/lib/ios-arm64/libkylinmask.dylib || { echo "ERROR: kylinmask ios-arm64 slice not normalized"; exit 1; }
+      # ONNX Runtime for iOS is onnxruntime.framework (pod 1.18.0), same pin as ci-macos.
+      - export ONNX_IOS_DIR="$HOME/dev-tools/onnxruntime-ios-1.18.0"
+      - |
+        if [ ! -d "$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64/onnxruntime.framework" ]; then
+          mkdir -p "$HOME/dev-tools"
+          curl -fsSL -o /tmp/ort-ios.zip "https://download.onnxruntime.ai/pod-archive-onnxruntime-mobile-c-1.18.0.zip"
+          rm -rf "$ONNX_IOS_DIR" && mkdir -p "$ONNX_IOS_DIR"
+          (cd "$ONNX_IOS_DIR" && unzip -o -q /tmp/ort-ios.zip)
+        fi
+      - export ONNXRUNTIME_LIBDIR="$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64"
+      - export ONNXRUNTIME_INCLUDE_DIR="$ONNX_IOS_DIR/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers"
+      - export ONNXRUNTIME_IOS_DIR="$ONNXRUNTIME_LIBDIR"
+      - test -d "$ONNXRUNTIME_LIBDIR/onnxruntime.framework" || { echo "ERROR: iOS ONNX Runtime not provisioned"; exit 1; }
+      # Build the staged static core, then the device sample against that stage.
+      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      # `--lang cpp` is inert on a cross target (its test binaries cannot run on the
+      # host); `--e2e-langs swift` is the actual gate, graded from the simulator report.
+      - python3 "$SCRIPT" test --platform ios-arm64 --lang cpp --e2e-langs swift --version "$TAG" --allow-cross --strict

@@ -1,0 +1,115 @@
+// App module for the Android Kotlin E2E sample.
+//
+// Consumes the thin binding at :kylinocr (../../wrappers/kotlin). Staged inputs
+// are supplied per run and are never committed:
+//   -Pkylin.core.dir=<stage>        staged core (include/kylin/** + lib/*.so)
+//   -Pkylin.ort.dir=<dir>           onnxruntime-android (headers/ + jni/<abi>/)
+//   -Pkylin.kylinmask.dir=<dir>     kylinmask android SDK (include/ + lib/)
+//   -Pkylin.e2e.models=<dir>        model tree (cls/, det/, rec/)
+//   -Pkylin.e2e.fixtures=<dir>      fixture tree (*.rgb + *.txt)
+//
+// The :kylinocr module builds libkylin_ocr_jni.so and reads the same root
+// project properties for its external native build (Project.findProperty falls
+// back to the root project). This module packages the staged native slices so
+// the app has libkylin_*.so + libonnxruntime.so at runtime.
+
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def kylinCoreDir = project.findProperty('kylin.core.dir')
+def kylinOrtDir = project.findProperty('kylin.ort.dir')
+def kylinMaskDir = project.findProperty('kylin.kylinmask.dir')
+
+def e2eModelsDir = project.findProperty('kylin.e2e.models')
+def e2eFixturesDir = project.findProperty('kylin.e2e.fixtures')
+def hasE2EInputs = e2eModelsDir && e2eFixturesDir
+
+def stagedAssetsDir = layout.buildDirectory.dir('e2e-assets')
+def stagedJniLibsDir = layout.buildDirectory.dir('jniLibs')
+
+// AGP only collects <abi>/ subdirectories from a jniLibs srcDir, so the staged
+// core's flat lib/*.so must be re-rooted under arm64-v8a/. Stage every runtime
+// .so into the build dir (never into the source tree) and package that tree.
+def stageNativeLibs = tasks.register('stageNativeLibs', Copy) {
+    into new File(stagedJniLibsDir.get().asFile, 'arm64-v8a')
+    if (kylinCoreDir) {
+        from("${kylinCoreDir}/lib") { include '*.so' }
+    }
+    if (kylinOrtDir) {
+        // <ort>/jni/<abi>/libonnxruntime.so
+        from("${kylinOrtDir}/jni/arm64-v8a") { include 'libonnxruntime.so' }
+    }
+    if (kylinMaskDir) {
+        // Shipped as a flat lib/ or a per-ABI lib/arm64-v8a/ slice.
+        from("${kylinMaskDir}/lib") {
+            include 'libkylinmask.so', 'arm64-v8a/libkylinmask.so'
+            eachFile { it.path = it.name }
+        }
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn stageNativeLibs
+}
+
+if (hasE2EInputs) {
+    // Expose the external trees as assets/models/** and assets/fixtures/**.
+    def stageE2EAssets = tasks.register('stageE2EAssets', Copy) {
+        from(e2eModelsDir) { into 'models' }
+        from(e2eFixturesDir) { into 'fixtures' }
+        into stagedAssetsDir
+    }
+    tasks.matching { it.name == 'preBuild' }.configureEach {
+        dependsOn stageE2EAssets
+    }
+}
+
+android {
+    namespace 'tech.kylinlab.kylin.ocr.sample'
+    compileSdk 35
+    ndkVersion "28.2.13676358"
+
+    defaultConfig {
+        applicationId 'tech.kylinlab.kylin.ocr.sample'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs 'src/main/kotlin'
+            if (hasE2EInputs) {
+                assets.srcDirs += stagedAssetsDir.get().asFile
+            }
+            jniLibs.srcDirs += stagedJniLibsDir.get().asFile
+        }
+        androidTest {
+            java.srcDirs 'src/androidTest/kotlin'
+        }
+    }
+}
+
+dependencies {
+    implementation project(':kylinocr')
+
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

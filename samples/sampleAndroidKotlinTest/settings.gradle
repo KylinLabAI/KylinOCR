@@ -1,0 +1,23 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'sampleAndroidKotlinTest'
+
+include ':app'
+
+// Consume the thin Android Kotlin binding from this repo (not a published AAR).
+include ':kylinocr'
+project(':kylinocr').projectDir = new File(settingsDir, '../../wrappers/kotlin')

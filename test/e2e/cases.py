@@ -65,7 +65,17 @@ PIPELINE_REASONS = {
     "C13": "no peer language report supplied (pass --compare-with)",
     "C14": "evaluated by the harness probe, not by the sample",
     "C15": "needs a published asset; Phase 0 builds a local stage",
-    "C16": "needs a mobile toolchain; not available on this host",
+    "C16": "needs a device capture from a mobile platform",
+}
+
+# Plan §5.2 C16: "mobile surfaces" is satisfied only by the exact pairing of a
+# binding with the platform it ships on. `dart` on windows-x64 is a desktop
+# surface and must not be allowed to satisfy the mobile case.
+MOBILE_SURFACES = {
+    ("swift", "ios-arm64"),
+    ("kotlin", "android-arm64"),
+    ("dart", "android-arm64"),
+    ("arkts", "ohos-arm64"),
 }
 
 

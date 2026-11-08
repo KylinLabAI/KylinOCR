@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "KylinOCR ArkTS E2E entry module.",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

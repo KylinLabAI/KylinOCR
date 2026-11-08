@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "KylinOCR cross-language E2E sample module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "KylinOCR E2E entry ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "KylinOCR E2E"
+    }
+  ]
+}
