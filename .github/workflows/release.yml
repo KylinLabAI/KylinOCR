@@ -79,13 +79,18 @@ jobs:
         # just-built sample can actually execute: the E2E gate below runs only there.
         # A cross row (e.g. darwin-x64 on an arm64 macos-latest) cannot run its own
         # artifact, so claiming an E2E pass there would be a simulated green.
+        # `e2e-langs` is the per-row sample set, taken from the plan §6.1 matrix:
+        # `go` is a cgo binding, so it is claimed only where the runner carries both
+        # Go and a C compiler. darwin-arm64's required set does not include it.
         include:
           - platform: darwin-arm64
             runner: macos-latest
             e2e: true
+            e2e-langs: cpp
           - platform: darwin-x64
             runner: macos-15-intel
             e2e: true
+            e2e-langs: cpp,go
           - platform: android-arm64
             runner: macos-latest
           - platform: ios-arm64
@@ -93,9 +98,11 @@ jobs:
           - platform: linux-x64
             runner: ubuntu-latest
             e2e: true
+            e2e-langs: cpp,go
           - platform: windows-x64
             runner: windows-latest
             e2e: true
+            e2e-langs: cpp,go
           - platform: ohos-arm64
             runner: windows-latest
     steps:
@@ -232,6 +239,7 @@ jobs:
           python3 -m pip install --user --quiet pillow numpy
           python3 scripts/build.py test --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+            --e2e-langs ${{ matrix.e2e-langs }} \
             --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
         if: always()

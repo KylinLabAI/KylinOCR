@@ -196,6 +196,93 @@ def _e2e_matrix_rows(block):
     return rows
 
 
+def _matrix_rows(block):
+    """Map `platform` -> {key: value} for each `include:` row of a matrix."""
+    rows = {}
+    current = None
+    for line in block.splitlines():
+        if re.match(r"\s+steps:\s*$", line):
+            break                       # the matrix is over; steps follow
+        match = re.match(r"\s+-\s+platform:\s*(\S+)\s*$", line)
+        if match:
+            current = match.group(1)
+            rows[current] = {}
+            continue
+        pair = re.match(r"\s+([A-Za-z0-9_-]+):\s*(\S*)\s*$", line) if current else None
+        if pair:
+            rows[current][pair.group(1)] = pair.group(2)
+    return rows
+
+
+# A lane reaches build.py through one of four spellings; `test` is the subcommand
+# that runs a sample. `%SCRIPT%` is the Windows cmd spelling (OHOS row).
+_TEST_COMMAND = re.compile(
+    r"(?:scripts[\\/]build\.py|%SCRIPT%|\$\{?SCRIPT\}?)\"?\s+test\b")
+
+
+def _test_segment(command):
+    """The `… test …` part of a chained command (`build && test && package`).
+
+    A lane may chain several build.py calls on one physical line; only the `test`
+    one decides which cell runs, so flags from the neighbouring calls must not
+    contaminate the verdict.
+    """
+    match = _TEST_COMMAND.search(command)
+    if not match:
+        return command
+    return command[match.start():].split("&&")[0]
+
+
+def _lane_files():
+    """Every lane file, discovered rather than listed: a NEW lane is covered."""
+    lanes = []
+    for base, pattern in ((SDK_ROOT / ".github" / "workflows", "*.y*ml"),
+                          (SDK_ROOT / ".woodpecker", "**/*.y*ml")):
+        if base.is_dir():
+            lanes.extend(sorted(base.glob(pattern)))
+    return lanes
+
+
+def _fold_commands(text):
+    """Fold `\\`-continued lines into one logical command; drop comments.
+
+    The GitHub E2E gate spans three physical lines, so a per-line scan would miss
+    `--lang` / `--e2e-langs` written on a continuation line — exactly where a
+    language registration hides.
+    """
+    folded = []
+    pending = ""
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        stripped = line.rstrip()
+        continued = stripped.endswith("\\")
+        pending += " " + (stripped[:-1] if continued else stripped)
+        if not continued:
+            folded.append(pending.strip())
+            pending = ""
+    if pending.strip():
+        folded.append(pending.strip())
+    return "\n".join(folded)
+
+
+def _flag_values(command, name):
+    """Every value of `--name value` / `--name=value`, comma-split; [] if absent.
+
+    Both spellings run the same argparse option, so a scan that only knows the
+    whitespace form would let `--e2e-langs=...,rust` register silently. A quoted
+    value is captured whole: `build.py` strips whitespace per token, so
+    `"cpp, rust"` selects `rust` even though the list has a space. All occurrences
+    are collected: a lane can chain `build … && test … && package …` on one line,
+    and only the `test` occurrence decides what runs.
+    """
+    values = []
+    for match in re.finditer(r"""%s(?:=|\s+)("[^"]*"|'[^']*'|\S+)""" % name, command):
+        values.extend(token.strip().strip("'\"")
+                      for token in match.group(1).split(","))
+    return values
+
+
 class ReleaseGateTests(unittest.TestCase):
     """Plan §7 P5.3 — a publishing release path must run the E2E gate.
 
@@ -270,15 +357,6 @@ class TierBRustDesktopCellTest(unittest.TestCase):
     land together with the registration and its measured evidence.
     """
 
-    def _lanes(self):
-        """Every lane file, discovered rather than listed: a NEW lane is covered."""
-        lanes = []
-        for base, pattern in ((SDK_ROOT / ".github" / "workflows", "*.y*ml"),
-                              (SDK_ROOT / ".woodpecker", "**/*.y*ml")):
-            if base.is_dir():
-                lanes.extend(sorted(base.glob(pattern)))
-        return lanes
-
     def _read(self, rel):
         return (SDK_ROOT / rel).read_text(encoding="utf-8")
 
@@ -287,43 +365,6 @@ class TierBRustDesktopCellTest(unittest.TestCase):
         self.assertIsNotNone(match, "SAMPLE_DIRS must map rust to a sample")
         return match.group(1)
 
-    @staticmethod
-    def _commands(text):
-        """Fold `\\`-continued lines into one logical command; drop comments.
-
-        The GitHub E2E gate spans three physical lines, so a per-line scan would
-        miss `--lang` / `--e2e-langs` written on a continuation line — exactly
-        where a `rust` registration would hide.
-        """
-        folded = []
-        pending = ""
-        for line in text.splitlines():
-            if line.lstrip().startswith("#"):
-                continue
-            stripped = line.rstrip()
-            continued = stripped.endswith("\\")
-            pending += " " + (stripped[:-1] if continued else stripped)
-            if not continued:
-                folded.append(pending.strip())
-                pending = ""
-        if pending.strip():
-            folded.append(pending.strip())
-        return "\n".join(folded)
-
-    @staticmethod
-    def _flag(command, name):
-        """Comma-separated values of `--name value` or `--name=value`; [] if absent.
-
-        Both spellings run the same argparse option, so a scan that only knows
-        the whitespace form would let `--e2e-langs=...,rust` register silently.
-        A quoted value is captured whole: `build.py` strips whitespace per token,
-        so `"cpp, rust"` selects `rust` even though the list has a space.
-        """
-        match = re.search(r"""%s(?:=|\s+)("[^"]*"|'[^']*'|\S+)""" % name, command)
-        if not match:
-            return []
-        return [token.strip().strip("'\"") for token in match.group(1).split(",")]
-
     def test_rust_sample_route_exists_on_every_desktop_os(self):
         sample = SDK_ROOT / "samples" / self._sample_dir()
         self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
@@ -331,20 +372,80 @@ class TierBRustDesktopCellTest(unittest.TestCase):
 
     def test_no_lane_claims_the_blocked_rust_cell(self):
         sample = self._sample_dir()
-        for path in self._lanes():
+        for path in _lane_files():
             rel = path.relative_to(SDK_ROOT)
-            for command in self._commands(path.read_text(encoding="utf-8")).splitlines():
+            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
                 # Running the sample anywhere (even outside `build.py test`) is
                 # the claim this record forbids.
                 self.assertNotIn(sample, command,
                                  "%s: the rust cell is blocked, not runnable" % rel)
-                # `$SCRIPT` is the lanes' other build.py entry point; neither it
-                # nor scripts/build.py may be handed a rust test target.
-                if not re.search(r"(?:scripts[\\/]build\.py|\$\{?SCRIPT\}?)\"?\s+test\b", command):
+                if not _TEST_COMMAND.search(command):
                     continue
+                segment = _test_segment(command)
                 for flag in ("--e2e-langs", "--lang"):
-                    self.assertNotIn("rust", self._flag(command, flag),
+                    self.assertNotIn("rust", _flag_values(segment, flag),
                                      "%s: the rust cell is blocked, not runnable" % rel)
+
+
+class TierBGoDesktopCellTest(unittest.TestCase):
+    """Plan §7 P5-C, language `go`: claimed exactly where a lane can build it.
+
+    `go` is a cgo binding, so the sample needs a Go toolchain AND a C compiler.
+    The GitHub release rows run on hosted runners that carry both (Go 1.23 plus
+    clang/gcc), so `go` joins the `cpp` cell on windows-x64, linux-x64 and
+    darwin-x64 — and NOT on darwin-arm64, whose required language set in plan §6.1
+    has no go. The Woodpecker agents cannot build it at all — the Windows agent has
+    no C compiler (cgo has no linker) and the Intel macOS agent carries no Go — so
+    no Woodpecker lane may claim it; those rows stay `cpp`-only and the deferral is
+    recorded in the plan.
+    """
+
+    GO_ROWS = {"darwin-x64", "linux-x64", "windows-x64"}
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def test_go_sample_route_exists_on_every_desktop_os(self):
+        match = re.search(r'"go":\s*"([^"]+)"', self._read("scripts/build.py"))
+        self.assertIsNotNone(match, "SAMPLE_DIRS must map go to a sample")
+        sample = SDK_ROOT / "samples" / match.group(1)
+        self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
+        self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
+
+    def test_github_release_rows_claim_go_only_where_cgo_can_build(self):
+        text = self._read(".github/workflows/release.yml")
+        rows = _matrix_rows(_github_jobs(text)["build-native"])
+        e2e_rows = {platform: row for platform, row in rows.items()
+                    if row.get("e2e") == "true"}
+        self.assertTrue(e2e_rows, "expected E2E rows in build-native")
+        for platform, row in e2e_rows.items():
+            # Membership, not the whole string: another Tier B language may join
+            # these rows later without failing the go contract.
+            languages = [token.strip() for token in row.get("e2e-langs", "cpp").split(",")]
+            self.assertIn("cpp", languages, "%s: the cpp cell always runs" % platform)
+            if platform in self.GO_ROWS:
+                self.assertIn("go", languages,
+                              "%s: go is required on this row (plan §6.1)" % platform)
+            else:
+                self.assertNotIn("go", languages,
+                                 "%s: the required language set has no go" % platform)
+        # Declaring the set is not enough: the gate has to consume it, otherwise
+        # the row silently falls back to the cpp-only default.
+        self.assertIn("--e2e-langs ${{ matrix.e2e-langs }}", _fold_commands(text),
+                      "the E2E gate must use the per-row language set")
+
+    def test_woodpecker_agents_that_cannot_build_cgo_do_not_claim_go(self):
+        for path in _lane_files():
+            if ".woodpecker" not in path.parts:
+                continue
+            rel = path.relative_to(SDK_ROOT)
+            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
+                if not _TEST_COMMAND.search(command):
+                    continue
+                segment = _test_segment(command)
+                for flag in ("--e2e-langs", "--lang"):
+                    self.assertNotIn("go", _flag_values(segment, flag),
+                                     "%s: this agent cannot build cgo" % rel)
 
 
 if __name__ == "__main__":
