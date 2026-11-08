@@ -3,7 +3,7 @@
 # KylinOCR SDK — PRE-RELEASE (vX.Y.Z-rcN): the Linux HUB workflow (gather + publish).
 # Generated per skill app-ci-workflow-creator (references/woodpecker-ci.yaml).
 # Sibling files (one workflow per file — see the notes at the top of ci-macos.yaml):
-#   ci-macos.yaml    darwin/amd64   darwin-x64 + darwin-arm64 cores + the dart-any / python-any bindings
+#   ci-macos.yaml    darwin/amd64   darwin-x64 + darwin-arm64 cores + ALL seven `-any` bindings
 #   ci-windows.yaml  windows/amd64  windows-x64 core + the linux-x64 core (WSL2)
 #   ci-hub.yaml      (this file)    linux/amd64    depends_on: [ ci-macos, ci-windows ]
 #

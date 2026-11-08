@@ -8,8 +8,14 @@
 #
 # Channel: triggered ONLY by v*-rc* tags (tag-only, no PR/branch push) to save
 # GitHub Free minutes. Ships the pre-release SDK to KylinArtifacts (product
-# `kylinocr`, platforms `dart-any` / `python-any` for the bindings + per-platform
+# `kylinocr`, the seven `-any` bindings for the platform-independent half + per-platform
 # native cores), non-official. QA pulls via `kyart pull`. No GitHub prerelease, no Gitee mirror.
+#
+# This is a PUBLISHING path (`publish --strict`), so it must produce the SAME full
+# non-blocked slot set as the official track (plan R-17). The `-any` producers are
+# split by host: dart/python/rust/go/node on ubuntu, swift/java on macOS (the host
+# carrying the fleet's Swift + JDK 22 toolchains). A half-provisioned run now fails
+# the completeness gate instead of shipping a partial pre-release.
 
 name: KylinOCR Internal Test CI
 
@@ -41,7 +47,7 @@ env:
 jobs:
   # ── build + package the platform-independent SDK bindings ───────────────────
   build-test-package:
-    name: Build + package (dart-any + python-any)
+    name: Build + package (dart/python/rust/go/node any)
     if: contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: ubuntu-latest
     steps:
@@ -60,7 +66,7 @@ jobs:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           python3 scripts/build.py build --config release \
-            --lang dart,python --platform any --version "$VERSION" --strict
+            --lang dart,python,rust,go,node --platform any --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
 
@@ -70,15 +76,51 @@ jobs:
           path: build/dist/
           retention-days: 1
 
+  build-any-apple:
+    # R-17: `swift-any` (SwiftPM) and `java-any` (a COMPILED jar needing
+    # `javac --release 22`) are produced on a macOS host — the one carrying the
+    # fleet's Swift toolchain and a provisionable JDK 22. A Swift-less host SKIPS
+    # the SwiftPM manifest validation instead of failing, so putting swift on
+    # ubuntu would ship an unvalidated package; java would need a second JDK 22.
+    name: Build + package (swift/java any, macOS host)
+    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '22'
+
+      - name: Build + package (scripts/build.py — single source of truth)
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        run: |
+          # `--strict` fails here if the JDK is missing or older than 22: `java` is
+          # NOT in SOURCE_ONLY_BUILD_LANGS because its asset is compiled.
+          python3 scripts/build.py build --config release \
+            --lang swift,java --platform darwin-x64 --allow-cross --version "$VERSION" --strict
+          python3 scripts/build.py package --config release \
+            --platform darwin-x64 --allow-cross --version "$VERSION" --strict
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-any-apple
+          path: build/dist/
+          retention-days: 1
+
   # ── per-platform native cores ───────────────────────────────────────────
   # Each runner builds its target's native core via scripts/build.py and
   # uploads the resulting kylinocr-<ver>-<platform>.tar.gz. There is NO silent
   # skip path: `build.py` makes a missing core dependency (ONNX Runtime /
   # KylinMask) FATAL under `--strict`, so a row that cannot provision its
   # toolchain goes RED instead of shipping a pre-release with the platform's
-  # asset quietly missing. The platform-independent Dart / Python bindings (dart-any,
-  # python-any) ship from the `build-test-package` job above, which needs no C++
-  # toolchain.
+  # asset quietly missing. The platform-independent `-any` bindings ship from the
+  # two producer jobs above (`build-test-package` and `build-any-apple`); this job
+  # owns the per-platform native cores only.
   build-native:
     name: Build native core (${{ matrix.platform }})
     if: contains(github.event.inputs.RELEASE_TAG, '-rc')
@@ -275,7 +317,7 @@ jobs:
   publish-test-package:
     name: Publish to KylinArtifacts (internal QA)
     if: contains(github.event.inputs.RELEASE_TAG, '-rc')
-    needs: [build-test-package, build-native, test]
+    needs: [build-test-package, build-any-apple, build-native, test]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
@@ -330,9 +372,9 @@ jobs:
           echo "Internal test SDK published to KylinArtifacts:"
           echo "  product  kylinocr"
           echo "  version  ${{ github.event.inputs.RELEASE_TAG }}  (non-official)"
-          echo "  assets   dart-any + python-any + per-platform native cores"
+          echo "  assets   all seven -any bindings + per-platform native cores (complete slot set)"
           echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
-          echo "           (or --platform python-any for the Python binding)"
+          echo "           (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any)"
 
       # Rule 1 / Rule 2: once the QA packages are in the store the per-run
       # `upload-artifact` copies are dead weight (they count against the shared

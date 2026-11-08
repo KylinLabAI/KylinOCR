@@ -35,6 +35,30 @@ def _load(name):
 conf = _load("conformance")
 benchmark_report = _load("benchmark_report")
 
+
+def _load_build():
+    """Import `scripts/build.py` so lane contracts read the SAME slot constants.
+
+    Duplicating `EXPECTED_RELEASE_SLOTS` in a test would let the release contract
+    drift from the gate it is asserting: the test would stay green while the real
+    completeness assertion required a different set.
+    """
+    spec = importlib.util.spec_from_file_location("kylinocr_lane_build",
+                                                 SDK_ROOT / "scripts" / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+build = _load_build()
+
 FORBIDDEN = (
     "DEEPSEEK_API_KEY",
     "GLM_API_KEY",
@@ -833,6 +857,201 @@ class TierBJavaDesktopCellTest(unittest.TestCase):
         self.assertIn("msvcp140.dll", java_steps)
 
 
+# `build` (not `test`/`package`) is the subcommand that STAGES an asset. The
+# invocation spellings cover all three lanes (`scripts/build.py`, `$SCRIPT`,
+# `%SCRIPT%`) so a producer cannot hide behind a different call form.
+_BUILD_COMMAND = re.compile(
+    r"(?:scripts[\\/]build\.py|%SCRIPT%|\$\{?SCRIPT\}?)\"?\s+build\b")
+
+# `--lang node` stages the store's `ts-any` slot and `--lang js-lite` stages
+# `wasm-any`; every other `-any` binding keeps its language name.
+_ANY_STORE_TOKEN = {"node": "ts", "js-lite": "wasm"}
+
+
+def _build_commands(text):
+    """Every `… build …` command in a lane, one per folded logical line."""
+    return [command for command in _fold_commands(text).splitlines()
+            if _BUILD_COMMAND.search(command)]
+
+
+def _command_slots(command, matrix_platforms=()):
+    """The store slots one `build.py build` call stages.
+
+    Derived from the build path, not from a wish: `cpp` emits the per-platform
+    native core named by `--platform` (so `${{ matrix.platform }}` expands over
+    the job's matrix rows), while every `-any` language stages a
+    platform-INDEPENDENT `<token>-any` asset whichever host runs it.
+    """
+    languages = _flag_values(command, "--lang")
+    platforms = []
+    for value in _flag_values(command, "--platform"):
+        if "{{" in value:               # `${{ matrix.platform }}` -> the matrix rows
+            platforms.extend(matrix_platforms)
+        else:
+            platforms.append(value)
+    slots = []
+    for language in languages:
+        if language == "cpp":
+            slots.extend(platforms)
+        else:
+            slots.append(_ANY_STORE_TOKEN.get(language, language) + "-any")
+    return slots
+
+
+def _slots_from_text(text):
+    """Slots a single lane file's build commands stage."""
+    slots = []
+    for command in _build_commands(text):
+        slots.extend(_command_slots(command))
+    return slots
+
+
+def _github_publish_slots(text):
+    """Slots every asset-producing job of a GitHub workflow hands over.
+
+    A job is a producer when a STEP uploads `build/dist` — the same artifact the
+    publisher downloads — so `test`/`notify`/`mirror` jobs (which never upload)
+    cannot be mistaken for producers. Match the `uses:` line, not the substring:
+    the publisher's prose mentions `upload-artifact` when it explains why the
+    copies are deleted.
+    """
+    slots = []
+    for block in _github_jobs(text).values():
+        if not re.search(r"(?m)^\s*(?:- )?uses:\s*actions/upload-artifact@", block):
+            continue
+        for command in _build_commands(block):
+            slots.extend(_command_slots(command, list(_matrix_rows(block))))
+    return slots
+
+
+class ReleaseTrackCompletenessTest(unittest.TestCase):
+    """R-17: every publishing track must be able to produce the REQUIRED slot set.
+
+    `_assert_release_completeness()` fails `publish --strict` on any missing
+    non-blocked slot, so a track whose builders stage only a subset can never
+    release. These cases pin the lane side of that contract: the union of every
+    producer on a track must EQUAL `EXPECTED_RELEASE_SLOTS - BLOCKED_RELEASE_SLOTS`.
+    Both directions are asserted — a missing slot means the track cannot publish,
+    an extra slot means a producer is staging something the gate rejects (the
+    blocked `wasm-any`, or a bogus `any` platform).
+    """
+
+    def _required(self):
+        return {slot for slot in build.EXPECTED_RELEASE_SLOTS
+                if slot not in build.BLOCKED_RELEASE_SLOTS}
+
+    def _assert_track_covers(self, slots, track):
+        required = self._required()
+        produced = set(slots)
+        self.assertEqual(sorted(required - produced), [],
+                         "%s cannot stage required slot(s) %s; a release on this "
+                         "track would fail the completeness gate" %
+                         (track, sorted(required - produced)))
+        self.assertEqual(sorted(produced - required), [],
+                         "%s stages slot(s) outside the required set %s" %
+                         (track, sorted(produced - required)))
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    # BOTH GitHub publishing paths: the official track (`release.yml`) and the
+    # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
+    # held to the same completeness contract.
+    PUBLISHING_WORKFLOWS = (".github/workflows/release.yml",
+                            ".github/workflows/ci.yml")
+
+    def test_github_publish_tracks_produce_every_required_slot(self):
+        for rel in self.PUBLISHING_WORKFLOWS:
+            with self.subTest(track=rel):
+                self._assert_track_covers(_github_publish_slots(self._read(rel)), rel)
+
+    def test_woodpecker_release_track_produces_every_required_slot(self):
+        slots = []
+        for path in sorted((SDK_ROOT / ".woodpecker").glob("release-*.yaml")):
+            if path.name in ("release-hub.yaml", "release-verify.yaml"):
+                continue        # the hub publishes; verify-gate builds nothing
+            slots.extend(_slots_from_text(path.read_text(encoding="utf-8")))
+        self._assert_track_covers(slots, "Woodpecker release")
+
+    def test_a_track_that_cannot_produce_a_slot_is_missing_it(self):
+        # Mutation: drop ONE language from the Woodpecker producer. The mutation
+        # must add exactly that slot to what the macOS lane cannot cover (the
+        # Windows lane owns the other three, so the baseline is not empty).
+        text = self._read(".woodpecker/release-macos.yaml")
+        baseline = self._required() - set(_slots_from_text(text))
+        mutated = text.replace(
+            "--lang cpp,dart,python,rust,go,node,swift,java",
+            "--lang cpp,dart,python,rust,go,node,swift", 1)
+        self.assertNotEqual(mutated, text,
+                            "mutation did not apply — update the literal it targets")
+        missing = self._required() - set(_slots_from_text(mutated))
+        self.assertEqual(missing - baseline, {"java-any"},
+                         "dropping java must leave exactly java-any unproduced")
+
+    def test_a_track_missing_a_host_route_is_detected(self):
+        # Mutation: send the iOS core to a different host slug. ios-arm64 is then
+        # produced by nobody, which is exactly the R-17 partial-release shape.
+        text = self._read(".woodpecker/release-macos.yaml")
+        baseline = self._required() - set(_slots_from_text(text))
+        mutated = text.replace(
+            "build --platform ios-arm64 --lang cpp",
+            "build --platform android-arm64 --lang cpp", 1)
+        self.assertNotEqual(mutated, text,
+                            "mutation did not apply — update the literal it targets")
+        missing = self._required() - set(_slots_from_text(mutated))
+        self.assertEqual(missing - baseline, {"ios-arm64"},
+                         "a lost host route must surface as the missing slot")
+
+    def test_github_language_removal_is_detected(self):
+        mutated = self._read(".github/workflows/release.yml").replace(
+            "--lang dart,python,rust,go,node",
+            "--lang python,rust,go,node", 1)
+        self.assertNotEqual(mutated, self._read(".github/workflows/release.yml"),
+                            "mutation did not apply — update the literal it targets")
+        missing = self._required() - set(_github_publish_slots(mutated))
+        self.assertEqual(missing, {"dart-any"})
+
+    def test_github_matrix_row_removal_is_detected(self):
+        text = self._read(".github/workflows/release.yml")
+        start = text.index("          - platform: ios-arm64")
+        end = text.index("          - platform:", start + 1)
+        mutated = text[:start] + text[end:]
+        missing = self._required() - set(_github_publish_slots(mutated))
+        self.assertEqual(missing, {"ios-arm64"},
+                         "removing a native matrix row must surface as a missing slot")
+
+    def test_host_specific_languages_are_routed_not_bolted_on(self):
+        # R-17: the `-any` packages are platform-independent, but their TOOLCHAINS
+        # are not: `swift-any` needs a Swift toolchain to validate its SwiftPM
+        # manifest (a toolchain-less host silently SKIPS that check), and `java-any`
+        # is a COMPILED jar needing `javac --release 22`. Both publishing workflows
+        # therefore route them to the macOS producer instead of bolting them onto
+        # ubuntu — one properly-toolchained host, not two half-provisioned ones.
+        for rel, publish_job in ((".github/workflows/release.yml", "publish-release"),
+                                 (".github/workflows/ci.yml", "publish-test-package")):
+            with self.subTest(track=rel):
+                jobs = _github_jobs(self._read(rel))
+                ubuntu = _flag_values(
+                    _fold_commands(jobs["build-test-package"]), "--lang")
+                self.assertNotIn("swift", ubuntu)
+                self.assertNotIn("java", ubuntu)
+                apple = [block for block in jobs.values()
+                         if re.search(r"(?m)^\s*(?:- )?uses:\s*actions/upload-artifact@",
+                                      block)
+                         and re.search(r"runs-on:\s*macos", block)
+                         and {"swift", "java"} <= set(
+                             _flag_values(_fold_commands(block), "--lang"))]
+                self.assertTrue(
+                    apple, "%s: no macOS producer stages swift-any + java-any" % rel)
+                self.assertIn("actions/setup-java@v4", apple[0],
+                              "%s: the macOS producer must provision JDK 22" % rel)
+                self.assertRegex(apple[0], r"java-version:\s*'22'")
+                # ...and the publisher must wait for it, or `publish --strict` runs
+                # with those two slots missing.
+                self.assertRegex(jobs[publish_job],
+                                 r"needs:\s*\[[^\]]*build-any-apple")
+
+
 class SourceBindingProducerLaneTest(unittest.TestCase):
     """P5-D: the `-any` producer lane must actually emit `swift-any` / `java-any`.
 
@@ -843,24 +1062,25 @@ class SourceBindingProducerLaneTest(unittest.TestCase):
     """
 
     def test_the_any_producer_lane_builds_swift_and_java(self):
-        seen = 0
+        # R-17 splits the platform-independent `-any` producers by HOST (swift needs
+        # a Swift toolchain, java a JDK 22), so this is a UNION over every lane's
+        # build commands rather than one "the producer" command. It still fails if
+        # a refactor drops a language from every lane, and it does not care which
+        # host stages it: an `-any` asset is the same file wherever it is produced.
+        produced = set()
+        focused = set()
         for path in _lane_files():
-            rel = path.relative_to(SDK_ROOT)
-            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
-                if not re.search(
-                        r"(?:scripts[\\/]build\.py|%SCRIPT%|\$\{?SCRIPT\}?)\"?\s+build\b",
-                        command):
-                    continue
-                languages = _flag_values(command, "--lang")
-                if not {"rust", "go", "node"} & set(languages):
-                    continue  # not the platform-independent `-any` producer
-                seen += 1
-                self.assertIn("swift", languages,
-                              "%s: the -any producer must stage swift-any (P5-D)" % rel)
-                self.assertIn("java", languages,
-                              "%s: the -any producer must stage java-any (P5-D)" % rel)
-        self.assertGreater(seen, 0,
-                           "expected at least one lane producing the -any bindings")
+            for command in _build_commands(path.read_text(encoding="utf-8")):
+                languages = set(_flag_values(command, "--lang"))
+                produced.update(languages)
+                if languages & {"rust", "go", "node"}:
+                    focused.update(languages & {"swift", "java"})
+        for language in ("rust", "go", "node", "swift", "java"):
+            self.assertIn(language, produced,
+                          "no lane stages %s-any (P5-D/R-17)" % language)
+        self.assertTrue(focused,
+                        "the source-assembled `-any` producer must also stage the "
+                        "swift/java packages of the same group")
 
     def test_no_lane_or_doc_keeps_a_java_source_tarball_standin(self):
         offenders = []
