@@ -187,11 +187,11 @@ def _e2e_matrix_rows(block):
     rows = {}
     current = None
     for line in block.splitlines():
-        match = re.match(r"\s+-\s+platform:\s*(\S+)\s*$", line)
+        match = re.match(r"\s+-\s+platform:\s*(\S+)(?:\s+#.*)?\s*$", line)
         if match:
             current = match.group(1)
             rows[current] = False
-        elif current and re.match(r"\s+e2e:\s*true\s*$", line):
+        elif current and re.match(r"\s+e2e:\s*true(?:\s+#.*)?\s*$", line):
             rows[current] = True
     return rows
 
@@ -201,14 +201,15 @@ def _matrix_rows(block):
     rows = {}
     current = None
     for line in block.splitlines():
-        if re.match(r"\s+steps:\s*$", line):
+        if re.match(r"\s+steps:\s*(?:#.*)?$", line):
             break                       # the matrix is over; steps follow
-        match = re.match(r"\s+-\s+platform:\s*(\S+)\s*$", line)
+        match = re.match(r"\s+-\s+platform:\s*(\S+)(?:\s+#.*)?\s*$", line)
         if match:
             current = match.group(1)
             rows[current] = {}
             continue
-        pair = re.match(r"\s+([A-Za-z0-9_-]+):\s*(\S*)\s*$", line) if current else None
+        pair = (re.match(r"\s+([A-Za-z0-9_-]+):\s*(\S*)(?:\s+#.*)?\s*$", line)
+                if current else None)
         if pair:
             rows[current][pair.group(1)] = pair.group(2)
     return rows
@@ -351,13 +352,14 @@ class TierBRustDesktopCellTest(unittest.TestCase):
     """Plan §7 P5-C, language `rust`: the Tier B cell is RECORDED BLOCKED, not claimed.
 
     Measured on windows-x64 (2026-11-08, `--threads 1`): C01 0.9 s, but C02–C04 take
-    ~30 s each, and the full 13-case inventory was still CPU-bound after 536 s and had
-    to be killed; the cpp cell completes its 15 checks in ~2 s. That per-case slowdown
-    means the inventory cannot finish inside the E2E window, so registering `rust`
-    would produce a red lane, not evidence. No lane may claim the cell until the
-    slowdown is fixed: this contract fails on `--lang`/`--e2e-langs` registration (in
-    either argparse spelling) and on a direct sample invocation, so the fix has to
-    land together with the registration and its measured evidence.
+    ~30 s each, and the 13-case inventory was still CPU-bound when the run was killed
+    at 536 s — its TOTAL duration is unmeasured, not "cannot finish" (the same harness
+    ran `go` and `node` to completion; plan R-16). Registering `rust` now would call a
+    row green without ever having measured the full inventory, so no lane may claim
+    the cell until the slowdown is root-caused and the inventory is measured: this
+    contract fails on `--lang`/`--e2e-langs` registration (in either argparse spelling)
+    and on a direct sample invocation, so the fix has to land together with the
+    registration and its measured evidence.
     """
 
     def _read(self, rel):
@@ -461,6 +463,98 @@ class TierBGoDesktopCellTest(unittest.TestCase):
                     for flag in ("--e2e-langs", "--lang"):
                         self.assertNotIn("go", _flag_values(segment, flag),
                                          "%s: this agent cannot build cgo" % rel)
+
+
+class TierBNodeDesktopCellTest(unittest.TestCase):
+    """Plan §7 P5-C, language `node`: claimed where a lane can run koffi.
+
+    `node` is a koffi FFI binding — no compiler and no cgo — so the sample needs
+    only Node 22 plus an installed `koffi`. Every GitHub release runner carries
+    Node 22, and plan §6.1 requires node on every desktop-native row (darwin-arm64
+    included — unlike `go`, whose cgo toolchain is absent there), so node joins the
+    cell on all four. The Woodpecker agents cannot run it: the Windows agent
+    resolves DevEco's Node 18 while npm 11 refuses node < 20, and the Intel macOS
+    agent carries no node/npm (the release-hub Linux agent compiles nothing), so no
+    Woodpecker lane may claim it. Measured on windows-x64 2026-11-08: 15 pass /
+    0 fail / 0 skip / 3 n/a in ~8 min 31 s for the `cpp,node` gate — genuinely
+    green, but in the same per-case cost regime as `go`/`rust` (plan R-16).
+    """
+
+    # The currently schedulable desktop rows; extend this when the planned
+    # windows-arm64 / linux-arm64 rows enter the release matrix (plan §6.1).
+    NODE_ROWS = {"darwin-arm64", "darwin-x64", "linux-x64", "windows-x64"}
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def _sample_dir(self):
+        match = re.search(r'"node":\s*"([^"]+)"', self._read("scripts/build.py"))
+        self.assertIsNotNone(match, "SAMPLE_DIRS must map node to a sample")
+        return match.group(1)
+
+    def test_node_sample_route_exists_on_every_desktop_os(self):
+        sample = SDK_ROOT / "samples" / self._sample_dir()
+        self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
+        self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
+
+    def test_github_release_rows_claim_node_on_every_desktop_runner(self):
+        text = self._read(".github/workflows/release.yml")
+        rows = _matrix_rows(_github_jobs(text)["build-native"])
+        e2e_rows = {platform: row for platform, row in rows.items()
+                    if row.get("e2e") == "true"}
+        self.assertTrue(e2e_rows, "expected E2E rows in build-native")
+        for platform, row in e2e_rows.items():
+            self.assertIn("e2e-langs", row,
+                          "%s: an E2E row must declare e2e-langs" % platform)
+            # Membership, not the whole string: other Tier B languages join these
+            # rows without failing the node contract.
+            languages = [token.strip() for token in row["e2e-langs"].split(",")]
+            self.assertIn("cpp", languages, "%s: the cpp cell always runs" % platform)
+            if platform in self.NODE_ROWS:
+                self.assertIn("node", languages,
+                              "%s: node is required on this row (plan §6.1)" % platform)
+            else:
+                self.assertNotIn("node", languages,
+                                 "%s: the required language set has no node" % platform)
+        self.assertIn("--e2e-langs ${{ matrix.e2e-langs }}", _fold_commands(text),
+                      "the E2E gate must use the per-row language set")
+
+    def test_release_gate_provisions_koffi_before_claiming_node(self):
+        native = _github_jobs(self._read(".github/workflows/release.yml"))["build-native"]
+        commands = _fold_commands(native)
+        # `--strict` turns "koffi is not installed" into a hard failure, so a row
+        # that claims node must install it (and export where it lives) first — and
+        # before the gate runs, or the install is useless.
+        self.assertRegex(commands, r"""npm\s+(?:ci|install)\b[^\n]*koffi""",
+                         "the node cell needs koffi installed")
+        self.assertIn("NODE_PATH=$DEPS/node_modules", commands,
+                      "the installed koffi must be resolvable from the wrapper")
+        self.assertLess(commands.index("koffi"), commands.index("build.py test"),
+                        "koffi must be provisioned before the E2E gate runs")
+        # Only node rows may pay for (and depend on) the npm step: an unconditional
+        # install would make a cpp-only row fail on a host with no npm.
+        self.assertIn("matrix.e2e == true", commands,
+                      "the npm step must not run on non-E2E rows")
+        self.assertIn("contains(matrix.e2e-langs, 'node')", commands,
+                      "the npm step must be conditional on the row claiming node")
+
+    def test_woodpecker_agents_without_a_usable_node_do_not_claim_node(self):
+        sample = self._sample_dir()
+        for path in _lane_files():
+            if ".woodpecker" not in path.parts:
+                continue
+            rel = path.relative_to(SDK_ROOT)
+            for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
+                # Running the sample outside `build.py test` is the same claim in
+                # a different spelling.
+                self.assertNotIn(sample, command,
+                                 "%s: this agent has no usable node/koffi" % rel)
+                if not _TEST_COMMAND.search(command):
+                    continue
+                for segment in _test_segments(command):
+                    for flag in ("--e2e-langs", "--lang"):
+                        self.assertNotIn("node", _flag_values(segment, flag),
+                                         "%s: this agent has no usable node/koffi" % rel)
 
 
 if __name__ == "__main__":
