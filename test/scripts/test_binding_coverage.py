@@ -29,6 +29,7 @@ It also runs at the end of `scripts/build.py test`, so CI exercises it on every 
 import contextlib
 import importlib.util
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -234,7 +235,9 @@ class BindingCoverageTest(unittest.TestCase):
         self.assertEqual(sorted(detected), ["cpp", "js-lite", "node"])
         self.assertEqual(len(detected["node"]), 1, "node must keep exactly its own directory")
         self.assertEqual(markerless, [])
-        build.check_binding_coverage(self.root)  # js-lite is recorded, so this must not raise
+        # `js-lite` is DECLARED since P4.2b (it owns the `wasm-any` slot), so the
+        # gate must accept it — the pin is what keeps it from being credited to node.
+        build.check_binding_coverage(self.root)  # must not raise
 
     def test_pinned_directory_without_its_marker_is_still_markerless(self):
         """The pin resolves a TOKEN; it does not excuse a missing manifest."""
@@ -270,6 +273,116 @@ class BindingCoverageTest(unittest.TestCase):
         detected, markerless = build._detect_bindings(self.root)
         self.assertEqual(sorted(detected), ["cpp", "dart"])
         self.assertEqual(markerless, [], "a core module without a marker is not a binding")
+
+
+class ReleaseSlotContractTest(unittest.TestCase):
+    """Plan §7 P4.2b: `js-lite` is a DECLARED deliverable whose slot is BLOCKED.
+
+    Declaring the language without the slot would ship it nowhere; declaring the slot
+    and requiring it would make every honest release unpublishable; making the blocker
+    silent would let the slot be "satisfied" with a placeholder. All three are pinned
+    here, because the difference between "blocked" and "simulated" is one commit away.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="kylinocr-release-slot-")
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_js_lite_declared_with_a_wasm_token(self):
+        """`js-lite` delivers; its slot token is `wasm`, and that token IS nameable."""
+        self.assertIn("js-lite", build.LANGS)
+        self.assertNotIn("js-lite", build.UNDELIVERABLE_LANGS,
+                         "a declared language must not keep its source-only record")
+        self.assertEqual(build.JS_LITE_STORE_TOKEN, "wasm")
+        slot = build.JS_LITE_STORE_TOKEN + "-any"
+        self.assertIn(slot, build.EXPECTED_RELEASE_SLOTS)
+        self.assertIn(slot, build.BLOCKED_RELEASE_SLOTS)
+        # The hyphenated `js-lite` cannot be a `<language>` segment, which is exactly
+        # why the store token is a separate, registered value.
+        self.assertIsNotNone(build.ASSET_NAME_RE.match(
+            build.asset_name("v1.2.3", "any", ".tar.gz", language=build.JS_LITE_STORE_TOKEN)))
+
+    def test_blocked_slot_is_not_required_but_never_staged(self):
+        self._use_slots(("dart-any", "wasm-any"), {"wasm-any": "fixture: no producer"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            build._assert_release_completeness(["dart-any"], strict=True)  # must not raise
+        self.assertIn("blocked slot wasm-any", out.getvalue())
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                build._assert_release_completeness(["dart-any", "wasm-any"], strict=False)
+        self.assertNotEqual(ctx.exception.code, 0)
+        self.assertIn("can only be a simulation", buf.getvalue())
+
+    def test_blocked_slot_must_first_be_a_required_slot(self):
+        self._use_slots(("dart-any",), {"wasm-any": "fixture: orphan"})
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            with self.assertRaises(SystemExit):
+                build._assert_release_completeness(["dart-any"], strict=False)
+        self.assertIn("must first be a required one", buf.getvalue())
+
+    def test_blocked_package_stages_nothing(self):
+        """No core => no `-any` asset, and the reason names the blocker. Never a stub."""
+        self._set_core_env(None)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            build.assemble_js_lite_package(self.root, "v1.2.3", strict=False)
+        message = out.getvalue()
+        self.assertIn("BLOCKED, not simulated", message)
+        self.assertIn(build.WASM_CORE_ENV, message)
+        self.assertFalse((self.root / "pkg").exists(),
+                         "a blocked package must not stage a placeholder archive")
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                build.assemble_js_lite_package(self.root, "v1.2.3", strict=True)
+
+    def test_wasm_core_problem_distinguishes_absent_incomplete_and_placeholder(self):
+        self._set_core_env(None)
+        self.assertIn("R-10", build.wasm_core_problem())
+        (self.root / "core-file").write_text("", encoding="utf-8")
+        self._set_core_env(str(self.root / "core-file"))
+        self.assertIn("is not a directory", build.wasm_core_problem())
+        self._set_core_env(str(self.root))
+        self.assertIn("kylin_ocr.wasm", build.wasm_core_problem())  # both assets missing
+        (self.root / "kylin_ocr.js").write_text("// fixture glue\n", encoding="utf-8")
+        self.assertIn("kylin_ocr.wasm", build.wasm_core_problem())
+        # An empty file has the right NAME but is a placeholder - it must not package.
+        (self.root / "kylin_ocr.wasm").write_text("", encoding="utf-8")
+        self.assertIn("wasm magic", build.wasm_core_problem())
+        # A header-only stub is structurally a module but carries no section data.
+        (self.root / "kylin_ocr.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+        self.assertIn("8-byte header", build.wasm_core_problem())
+        # Magic + version 1 + one (empty) custom section is the smallest plausible module.
+        (self.root / "kylin_ocr.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00" + b"\x00\x01\x00")
+        self.assertEqual(build.wasm_core_problem(), "")
+        (self.root / "kylin_ocr.js").write_text("", encoding="utf-8")
+        self.assertIn("is empty", build.wasm_core_problem())
+
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    def _use_slots(self, expected, blocked):
+        originals = (build.EXPECTED_RELEASE_SLOTS, build.BLOCKED_RELEASE_SLOTS)
+        build.EXPECTED_RELEASE_SLOTS, build.BLOCKED_RELEASE_SLOTS = expected, blocked
+        self.addCleanup(setattr, build, "EXPECTED_RELEASE_SLOTS", originals[0])
+        self.addCleanup(setattr, build, "BLOCKED_RELEASE_SLOTS", originals[1])
+
+    def _set_core_env(self, value):
+        original = os.environ.get(build.WASM_CORE_ENV)
+
+        def restore():
+            if original is None:
+                os.environ.pop(build.WASM_CORE_ENV, None)
+            else:
+                os.environ[build.WASM_CORE_ENV] = original
+
+        self.addCleanup(restore)
+        if value is None:
+            os.environ.pop(build.WASM_CORE_ENV, None)
+        else:
+            os.environ[build.WASM_CORE_ENV] = value
 
 
 if __name__ == "__main__":

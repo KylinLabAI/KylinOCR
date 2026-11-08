@@ -95,7 +95,15 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 # `python` IS declared: it ships a platform-independent `python-any` ctypes binding
 # (wrappers/python) — no compiled extension, the native libs come from the per-platform
 # core assets, exactly like the dart-any pattern. See assemble_python_package().
-LANGS = ("cpp", "dart", "python", "rust", "go", "node")
+#
+# `js-lite` IS declared (plan §7 P4.2b): it ships `kylinocr-<version>-wasm-any.tar.gz`
+# (the `wasm` asset token — see JS_LITE_STORE_TOKEN) holding the binding plus the
+# platform-independent wasm32 core it wraps. That core is the one BLOCKED deliverable
+# in this repo: nothing here can produce it (plan R-10), so `run_step()` records the
+# blocker and `BLOCKED_RELEASE_SLOTS` keeps the slot out of the publish-completeness
+# gate. Declaring it is what makes the binding visible to every gate; the blocker is
+# stated loudly instead of leaving the language out of `LANGS` (a silent gap).
+LANGS = ("cpp", "dart", "python", "rust", "go", "node", "js-lite")
 
 # ── Binding-coverage record (the machine-readable half of the RECORDED GAP above) ──
 #
@@ -120,14 +128,11 @@ UNDELIVERABLE_LANGS = {
             "maven.compiler.release=22 (java.lang.foreign, JEP 454) and the CI fleet "
             "has JDK 21 with no mvn/gradle launcher, so it cannot be built under "
             "--strict. Ship it from source — see wrappers/README.md.",
-    # `js-lite` is pinned to its own directory token because `package.json` would
-    # otherwise be credited to `node` — see BINDING_DIR_LANGS.
-    "js-lite": "WASM (wasm32) binding for browser/webview consumers; the .wasm "
-               "core it wraps is not produced yet (plan R-10: no wasm32 slice of "
-               "ONNX Runtime or KylinMask, and no Emscripten toolchain in the build "
-               "matrix), so it stages no -any asset. Its sample "
-               "(samples/sampleWebJsLiteTest) fails loudly at the missing .wasm — "
-               "no JS fallback. See wrappers/README.md.",
+    # `js-lite` is NOT here anymore: it joined LANGS in P4.2b. Its deliverable is
+    # blocked on the wasm32 core (plan R-10), not on being undeclared — a blocked
+    # deliverable is recorded in BLOCKED_RELEASE_SLOTS, while this map means
+    # "ships nothing by design". Keeping an entry in both sets would be the
+    # "declared AND undeliverable" contradiction check_binding_coverage() warns on.
 }
 
 # Which file reveals a language. Deliberately NOT a whole-repo recursive scan: the
@@ -359,23 +364,55 @@ def store_slot(staged_product, language, platform_slug):
     return "-".join(p for p in (edition, language, platform_slug) if p)
 
 
+# `--lang js-lite` ships under the `wasm` asset token, NOT under `js-lite`: the
+# lang-token-map (ScriptContract §3.1 authority) registers `js-lite -> wasm`
+# (browser-only standalone package, `-wasm-any.*`). The hyphenated spelling is not
+# merely discouraged — `ASSET_NAME_RE`'s `<language>` segment is `[a-z][a-z0-9]*`,
+# which cannot express `js-lite`, so using it would collapse the binding onto the
+# bare `any` slot. Register a new value in that map first, never here.
+JS_LITE_STORE_TOKEN = "wasm"
+
+# The wasm32 core `js-lite` wraps: the Emscripten glue plus the module binary the
+# binding instantiates from `loadLibrary(dir)` (wrappers/js-lite/index.js WASM_ASSETS).
+# Consumed through one explicit contract — a prebuilt core directory — exactly like
+# KYLINMASK_DIR is for the native core. Nothing in this repo PRODUCES it (plan R-10),
+# so an unset/incomplete directory is the normal state and is recorded, not faked.
+WASM_CORE_ENV = "KYLIN_WASM_CORE_DIR"
+WASM_CORE_ASSETS = ("kylin_ocr.js", "kylin_ocr.wasm")
+
 # U-4 release completeness gate (ScriptContract §2.5): the exact KylinArtifacts
 # slots ONE complete KylinOCR release must contain. `publish` validates the merged
 # builder set against this BEFORE any network call, so a partial ci-hub (e.g. one
 # that gathered only the macOS builder) can never upload an incomplete SDK while the
 # run stays green. Slots are the store `platform` values the publish step forwards:
 #   * the four native cores (cpp) — darwin-x64, darwin-arm64, windows-x64, linux-x64
-#   * the FIVE platform-independent language bindings, each produced ONCE (on macOS):
-#     dart-any, python-any, rust-any, go-any, ts-any. `ts-any` is the store slot for
-#     the `node` binding (architecture baseline: `node (JS/TS)`).
+#   * the SIX platform-independent language bindings, each produced ONCE (on macOS):
+#     dart-any, python-any, rust-any, go-any, ts-any, wasm-any. `ts-any` is the store
+#     slot for the `node` binding (architecture baseline: `node (JS/TS)`); `wasm-any`
+#     is the `js-lite` slot (JS_LITE_STORE_TOKEN), and it is BLOCKED below.
 # A duplicate `*-any` producer (two builders both emitting `dart-any`) would either
 # collide in build/dist or surface here as a duplicate/unexpected slot — so the
 # Windows builder deliberately ships ONLY the cpp cores (see .woodpecker/ci-windows.yaml).
 EXPECTED_RELEASE_SLOTS = (
     "darwin-x64", "darwin-arm64", "windows-x64", "linux-x64",
     "ios-arm64", "android-arm64", "ohos-arm64",
-    "dart-any", "python-any", "rust-any", "go-any", "ts-any",
+    "dart-any", "python-any", "rust-any", "go-any", "ts-any", "wasm-any",
 )
+
+# Slots EXPECTED_RELEASE_SLOTS declares as part of a complete release but that NO
+# builder in this repo can produce today. They are subtracted from the completeness
+# requirement (so an honest release is still publishable) and — critically — their
+# APPEARANCE in a publish set is fatal: nobody can build the asset, so a staged
+# `wasm-any` can only be a simulation, and simulating it is precisely what the blocker
+# forbids (plan §7 P4.1 / R-10: a missing `.wasm` is a hard error, never a JS fallback).
+# Removing an entry is only correct together with actually producing the asset.
+BLOCKED_RELEASE_SLOTS = {
+    "wasm-any": "js-lite (P4.1): no wasm32 core exists — `core/local` links ONNX "
+                "Runtime's C API + KylinMask and neither has a wasm32 slice available "
+                "here (plan R-10), and `wasm32` is not in PRODUCIBLE_MATRIX. The "
+                "`js-lite` binding and its sample are authored and unit-verified; the "
+                "asset is BLOCKED, never simulated.",
+}
 
 # OutputFolder §0 / §2: which subdirectories of build/<p>/<c>/ hold DELIVERY-READY
 # assets. `pkg/` is always packaging output. `bin`/`lib` are only collected for
@@ -403,7 +440,12 @@ DART_PKG_EXCLUDED = (".dart_tool", ".packages")
 # with no cargo, no go and no node, and under --strict a missing routed toolchain
 # would otherwise abort the whole build row (ScriptContract §3.4). `test` is NOT
 # exempt — its validators invoke the real compiler, so a skip there is a real gap.
-SOURCE_ONLY_BUILD_LANGS = frozenset({"rust", "go", "node"})
+# `js-lite` belongs here for the same reason AND a stronger one: its build only copies
+# the JS binding and a PREBUILT wasm core into a tarball, and `_js_lite_check` already
+# degrades without node — so a host with no node must still reach the blocked-vs-built
+# decision (`wasm_core_problem()`) instead of dying at the toolchain probe with
+# "missing toolchain", which would hide the real blocker (plan R-10).
+SOURCE_ONLY_BUILD_LANGS = frozenset({"rust", "go", "node", "js-lite"})
 
 # Executable names of each language's standard tools -- used only for "toolchain readiness" probing (ScriptContract §3.4)
 LANG_TOOL_PROBES = {
@@ -714,10 +756,19 @@ def resolve_platform(platform_arg, allow_cross):
              % (host, platform_arg))
     producible = PRODUCIBLE_MATRIX[host]
     if platform_arg not in producible:
+        hint = ""
+        if platform_arg == "wasm32":
+            # The one row whose absence is a RECORDED decision, not a missing config.
+            # ci-wasm.yaml is registered-but-unscheduled for exactly this reason, so a
+            # forced run must fail here with the real cause, never stage a placeholder.
+            hint = (" — for wasm32 the missing toolchain IS the deliverable: core/local "
+                    "links ONNX Runtime's C API + KylinMask and neither has a wasm32 "
+                    "slice available here (plan R-10); the `js-lite` asset is recorded "
+                    "BLOCKED in BLOCKED_RELEASE_SLOTS, never simulated")
         fail("KylinOCR does not implement '%s' from host '%s'; the capability matrix "
              "allows it in principle, but run_step() has no matching target toolchain "
              "(BuildScriptCreator: intersect capability with the repo's producible set)"
-             % (platform_arg, host))
+             "%s" % (platform_arg, host, hint))
     if platform_arg != host_native():
         if not allow_cross:
             fail("'%s' is not a host-native target; must explicitly add --allow-cross (ScriptContract §3.2)" % platform_arg)
@@ -1358,13 +1409,20 @@ def assemble_python_package(root, version):
         shutil.rmtree(str(stage), ignore_errors=True)
 
 
-def assemble_source_binding_package(root, version, language, source_dir, ignore, validate):
+def assemble_source_binding_package(root, version, language, source_dir, ignore, validate,
+                                    extras=(), dependencies=None):
     """Assemble a platform-independent `<language>-any` binding asset (plan §7 P3).
 
     rust/go/node are source-consumed exactly like dart/python: the compiled core
     stays a separate per-platform asset and the binding resolves it at run time.
     The archive carries the wrapper sources plus `assets/models/`, and `validate`
     runs against the STAGED copy so it checks what actually ships.
+
+    `extras` are `(source_path, relative_dest)` pairs staged INTO the archive. Only
+    `js-lite` passes them: its wasm32 core is platform-independent (it cannot be a
+    separate `wasm32` core slice — that slug is build-stage-only), so the binding
+    package carries it under `wasm/`, exactly like the native loaders resolve a
+    sibling core directory at run time.
     """
     archive = root / "pkg" / asset_name(version, "any", ".tar.gz", language=language)
     if DRY_RUN:
@@ -1374,6 +1432,11 @@ def assemble_source_binding_package(root, version, language, source_dir, ignore,
     try:
         shutil.copytree(str(source_dir), str(stage), dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns(*ignore))
+        for src_path, rel_dest in extras:
+            dest = stage / rel_dest
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(src_path), str(dest))
+            log("  staged %s -> %s" % (src_path.name, rel_dest))
         models_src = REPO_ROOT / "core" / "local" / "models"
         if models_src.is_dir():
             shutil.copytree(str(models_src), str(stage / "assets" / "models"),
@@ -1390,7 +1453,7 @@ def assemble_source_binding_package(root, version, language, source_dir, ignore,
                 shutil.rmtree(str(path), ignore_errors=True)
             elif path.exists():
                 path.unlink()
-        write_product_metadata(stage, "any", version)
+        write_product_metadata(stage, "any", version, dependencies=dependencies)
         with tarfile.open(str(archive), "w:gz") as tf:
             for item in sorted(stage.iterdir()):
                 tf.add(str(item), arcname=item.name, recursive=True)
@@ -1429,6 +1492,109 @@ def _node_check(stage):
         log("  node: node not on PATH — skipping `node --check` (the source package still ships)")
         return
     run([node, "--check", str(Path(stage) / "index.js")], cwd=stage)
+
+
+def wasm_core_problem():
+    """Why the wasm32 core `js-lite` wraps is unavailable, or "" when it is usable.
+
+    The binding instantiates `kylin_ocr.js` + `kylin_ocr.wasm` from a directory the
+    consumer supplies; the core itself is an Emscripten build of `core/local` (plan
+    §7 P4.1) and NOTHING in this repo produces it — the core links ONNX Runtime's C
+    API and KylinMask, neither of which has a wasm32 slice available here, and no
+    Emscripten toolchain is provisioned (plan R-10). `wasm32` is likewise absent from
+    `PRODUCIBLE_MATRIX`, so `build --platform wasm32` is rejected at argument time.
+
+    The state is therefore reported, never worked around: an unset or incomplete
+    `KYLIN_WASM_CORE_DIR` is the normal state on every host, and the caller turns it
+    into a loud `skip [js-lite]` / `--strict` failure rather than a placeholder asset.
+    """
+    configured = os.environ.get(WASM_CORE_ENV, "").strip()
+    if not configured:
+        return ("no wasm32 core staged: %s is not set (the Emscripten build of "
+                "core/local has no wasm32 slice of ONNX Runtime + KylinMask here — "
+                "plan R-10)" % WASM_CORE_ENV)
+    core_dir = Path(configured)
+    if not core_dir.is_dir():
+        return ("%s=%s is not a directory — it must hold %s"
+                % (WASM_CORE_ENV, configured, " + ".join(WASM_CORE_ASSETS)))
+    missing = [name for name in WASM_CORE_ASSETS if not (core_dir / name).is_file()]
+    if missing:
+        return ("%s=%s is missing %s (the wasm32 core is not complete)"
+                % (WASM_CORE_ENV, configured, ", ".join(missing)))
+    # Presence is not enough: a zero-byte or truncated file would package and look like a
+    # deliverable while failing at the consumer's first call. These checks are the
+    # smallest evidence that the directory really holds an Emscripten module — the glue
+    # must be non-empty, and the module must be a version-1 wasm image with data after
+    # the 8-byte header. A HAND-WRITTEN PLACEHOLDER (the exact thing the blocker forbids)
+    # fails every one of them. `stat()`/reads live inside the try: a path can disappear
+    # between `is_file()` and the read, and that must be the blocker message, not a trace.
+    try:
+        if (core_dir / "kylin_ocr.js").stat().st_size == 0:
+            return ("%s=%s/kylin_ocr.js is empty — a placeholder glue file must never be "
+                    "packaged" % (WASM_CORE_ENV, configured))
+        module = core_dir / "kylin_ocr.wasm"
+        size = module.stat().st_size
+        with open(str(module), "rb") as handle:
+            head = handle.read(8)
+    except OSError as exc:
+        return ("%s=%s cannot be read (%s) — the wasm32 core is not complete"
+                % (WASM_CORE_ENV, configured, exc))
+    # Structural only: magic + version 1 + at least one byte after the header. This is
+    # enough to reject an empty file, a random blob, or a hand-written stub, and it is
+    # deliberately NOT an authenticity check — the authoritative gate is publish, where
+    # a staged blocked slot is fatal ("nobody can build it, so it can only be simulated").
+    if head[:4] != b"\x00asm":
+        return ("%s=%s/kylin_ocr.wasm does not start with the wasm magic — a corrupt "
+                "or placeholder module must never be packaged"
+                % (WASM_CORE_ENV, configured))
+    if head[4:8] != b"\x01\x00\x00\x00":
+        return ("%s=%s/kylin_ocr.wasm declares wasm version %s — only version 1 is "
+                "supported by Emscripten glue" % (WASM_CORE_ENV, configured,
+                                                   head[4:8].hex() or "missing"))
+    if size <= 8:
+        return ("%s=%s/kylin_ocr.wasm holds only an 8-byte header — a header-only "
+                "stub must never be packaged" % (WASM_CORE_ENV, configured))
+    return ""
+
+
+def _js_lite_check(stage):
+    """Structural check of the STAGED js-lite package (the tree that ships)."""
+    for name in WASM_CORE_ASSETS:
+        shipped = Path(stage) / "wasm" / name
+        if not shipped.is_file():
+            fail("js-lite: the staged package is missing wasm/%s — the binding is "
+                 "useless without the core it instantiates (no JS fallback)" % name)
+    _node_check(stage)
+
+
+def assemble_js_lite_package(root, version, strict):
+    """Stage `kylinocr-<version>-wasm-any.tar.gz` — or record that it is BLOCKED.
+
+    The package is the binding plus the platform-independent wasm32 core under
+    `wasm/` (see assemble_source_binding_package's `extras`). The core is the BLOCKED
+    deliverable (BLOCKED_RELEASE_SLOTS / plan R-10), so this is the one packaging
+    branch that normally does NOT produce an asset: without a staged core it must say
+    so loudly. Under `--strict` that is fatal — CI must never report a wasm-any asset
+    that was not really built — and locally it is the documented `skip [lang]` tier
+    (ScriptContract §3.4), exactly like a missing toolchain.
+    """
+    problem = wasm_core_problem()
+    if problem:
+        msg = "js-lite: %s — kylinocr-%s-%s-any.tar.gz is BLOCKED, not simulated" % (
+            problem, version, JS_LITE_STORE_TOKEN)
+        if strict:
+            fail(msg + "\n  the wasm32 core is P4.1 (plan R-10); there is deliberately "
+                 "no JS fallback (E2E C14). Do not stage a placeholder .wasm.")
+        log("  skip [js-lite]: " + msg)
+        return
+    core_dir = Path(os.environ[WASM_CORE_ENV].strip())
+    assemble_source_binding_package(
+        root, version, JS_LITE_STORE_TOKEN, REPO_ROOT / "wrappers" / "js-lite",
+        ("node_modules", ".git", ".DS_Store"), _js_lite_check,
+        extras=[(core_dir / name, "wasm/" + name) for name in WASM_CORE_ASSETS],
+        # The core travels INSIDE the package, so there is no external runtime
+        # requirement to declare — a KylinMask dependency here would be unsatisfiable.
+        dependencies=())
 
 
 def _missing_core_dep(what, how, strict):
@@ -1717,6 +1883,32 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                 shutil.rmtree(str(stub), ignore_errors=True)
             return
         return
+    if lang == "js-lite":
+        if phase == "build":
+            # Ships `kylinocr-<version>-wasm-any.tar.gz` (JS_LITE_STORE_TOKEN), or
+            # records the BLOCKED wasm32 core — never a placeholder .wasm.
+            assemble_js_lite_package(root, version, strict)
+            return
+        if phase == "test":
+            # Structural tier only, same shape as node: the binding is plain JS, so
+            # `node --check` proves it parses without needing a core or a model. The
+            # E2E case set is BLOCKED with the wasm32 core (plan R-10) and is reported
+            # by sample_toolchain_problem() when the sample is selected.
+            if not toolchain_present(lang):
+                log("  skip [js-lite]: toolchain not on PATH")
+                return
+            stub = Path(tempfile.mkdtemp(prefix="kylinocr-js-lite-check-"))
+            try:
+                shutil.copytree(str(REPO_ROOT / "wrappers" / "js-lite"), str(stub / "js-lite"),
+                                ignore=shutil.ignore_patterns(
+                                    "node_modules", ".git", ".DS_Store"))
+                _node_check(stub / "js-lite")
+            finally:
+                shutil.rmtree(str(stub), ignore_errors=True)
+            log("  js-lite: structural tier only (node --check); the sample's case set "
+                "needs the blocked wasm32 core")
+            return
+        return
     # `wrappers/swift` and `wrappers/java` are NOT declared in LANGS — they are recorded
     # in UNDELIVERABLE_LANGS with the reason, and check_binding_coverage() keeps that
     # record honest — so there is deliberately no branch for them here.
@@ -1926,6 +2118,10 @@ SAMPLE_DIRS = {
     # asset yet, so they are reachable only through --e2e-langs.
     "kotlin": "sampleAndroidKotlinTest",
     "arkts": "sampleOhosArktsTest",
+    # Plan §7 P4: the WASM sample runs on Node against the wasm32 stage. It is listed
+    # here so `--e2e-langs js-lite` is a known value (and `test --lang js-lite` cannot
+    # silently drop it); sample_toolchain_problem() reports the blocked core.
+    "js-lite": "sampleWebJsLiteTest",
 }
 
 # Plan §7 P2: the device samples. The platform is part of the key because `dart`
@@ -2005,6 +2201,16 @@ def sample_toolchain_problem(lang, platform_slug):
                                check=False, capture_output=True)
         if probe.returncode != 0:
             return "koffi is not installed (run `npm install koffi` or set NODE_PATH)"
+    if lang == "js-lite":
+        # The sample's first action is to instantiate the wasm32 core; without it the
+        # runner exits 2 with the blocker text and writes no report. Reporting the
+        # blocker HERE keeps "the deliverable is blocked" distinguishable from "the
+        # binding is broken", which is the whole point of this function.
+        problem = wasm_core_problem()
+        if problem:
+            return problem + " — the js-lite sample cannot run (no JS fallback)"
+        if not shutil.which("node"):
+            return "no node on PATH"
     return ""
 
 
@@ -2279,16 +2485,35 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         log("  skip [e2e %s]: %s" % (lang, problem))
         return None
     runner = sample_runner(root, platform_slug, lang)
-    stage_lib = root / "stage" / "lib"
-    if not runner.is_file() or not stage_lib.is_dir():
+    if lang == "js-lite":
+        # The WASM sample resolves the core DIRECTORY (kylin_ocr.js + kylin_ocr.wasm),
+        # not the native `stage/lib` slice: js-lite links no native library, and its
+        # core is never a per-platform asset (that is what makes the slot `wasm-any`).
+        # sample_toolchain_problem() has already proved the core usable, so this is a
+        # defence-in-depth existence check, not the primary gate. No cwd fallback: an
+        # unset/empty env must read as "no core", never as "the repo root might do".
+        configured = os.environ.get(WASM_CORE_ENV, "").strip()
+        stage_lib = Path(configured) if configured else root / "stage" / "wasm"
+        lib_ready = bool(configured) and all(
+            (stage_lib / name).is_file() for name in WASM_CORE_ASSETS)
+    else:
+        stage_lib = root / "stage" / "lib"
+        lib_ready = stage_lib.is_dir()
+    if not runner.is_file() or not lib_ready:
         # CI runs build → test, but a local `test` on an unbuilt tree is still a
         # skip: only `--strict` promises a runner. `--strict` is the release gate,
         # where "nothing ran" must never be green (R-12), so it fails there.
         if strict:
             fail("e2e [%s]: no runner at %s — `--strict` requires a runner"
                  % (lang, runner))
-        log("  skip [e2e %s]: no runner at %s — run `build --lang cpp` first"
-            % (lang, runner))
+        if lang == "js-lite":
+            # The blocker normally fires earlier (sample_toolchain_problem), so this
+            # branch is the TOCTOU / missing-runner case — say which one it is.
+            hint = ("stage the wasm32 core in %s" % WASM_CORE_ENV if not lib_ready
+                    else "the js-lite sample runner is missing")
+        else:
+            hint = "run `build --lang cpp` first"
+        log("  skip [e2e %s]: no runner at %s — %s" % (lang, runner, hint))
         return None
     outcome = root / "test" / "e2e" / (lang + ".json")
     outcome.parent.mkdir(parents=True, exist_ok=True)
@@ -2661,7 +2886,7 @@ def declared_dependencies():
     return out
 
 
-def write_product_metadata(staging, platform_slug, version, exclude=()):
+def write_product_metadata(staging, platform_slug, version, exclude=(), dependencies=None):
     """Write the in-package `<product>.json` into a package staging tree.
 
     Call this LAST, after every other file is staged, so its per-file sha256 list covers
@@ -2677,6 +2902,11 @@ def write_product_metadata(staging, platform_slug, version, exclude=()):
     the archive's OWN skip set: recording a file the archive omits would make the sha256
     list describe a package that does not exist, which is exactly what a consumer (or
     app-release-artifact-gate's `structure` check) verifies against.
+
+    `dependencies=None` keeps this package's OWN declared requirement (the normal case:
+    the core links the published KylinMask cdylib). Pass `()` for a package that VENDORS
+    its core — `wasm-any` carries the wasm32 module under `wasm/`, so it must not tell a
+    consumer to pull a native KylinMask slice that has no wasm32 form (plan R-10).
     """
     meta_name = PRODUCT + ".json"
     excluded = set(exclude)
@@ -2690,7 +2920,7 @@ def write_product_metadata(staging, platform_slug, version, exclude=()):
                           "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
     meta = {"product": PRODUCT, "version": version, "platforms": [platform_slug],
             "files": files}
-    deps = declared_dependencies()
+    deps = declared_dependencies() if dependencies is None else dependencies
     if deps:
         meta["dependencies"] = deps
     (staging / meta_name).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -2909,19 +3139,44 @@ def kyart_cli(explicit_dir=None):
 def _assert_release_completeness(slots, strict):
     """U-4 release completeness gate (ScriptContract §2.5).
 
-    A complete KylinOCR release MUST contain exactly EXPECTED_RELEASE_SLOTS. Validated
-    BEFORE any `kyart publish` call, so a partial ci-hub gather (missing a builder's
-    delivery staging) fails loudly instead of shipping an incomplete SDK.
+    A complete KylinOCR release MUST contain every non-blocked EXPECTED_RELEASE_SLOTS
+    entry (and nothing else beyond the blocked ones). Validated BEFORE any `kyart publish`
+    call, so a partial ci-hub gather (missing a builder's delivery staging) fails loudly
+    instead of shipping an incomplete SDK.
 
     The gate is a no-op when EXPECTED_RELEASE_SLOTS is empty (a repo that has not yet
     declared its release matrix); once declared, a missing slot is always fatal, and an
     extra (unexpected) slot is fatal under --strict (it usually means a duplicate `*-any`
     producer or a mis-tagged asset) and a loud warning otherwise.
+
+    BLOCKED_RELEASE_SLOTS are subtracted from the REQUIRED set — a declared slot whose
+    producer does not exist yet must not make an honest release unpublishable — but a
+    blocked slot that actually SHOWS UP is fatal in every mode: nobody can build it, so
+    its presence can only mean someone simulated the asset, which is exactly the
+    behaviour the blocker forbids (plan §7 P4.1 / R-10).
     """
     expected = set(EXPECTED_RELEASE_SLOTS)
+    blocked = set(BLOCKED_RELEASE_SLOTS)
+    # Validated even when the required set is empty: a "blocked" slot that was never
+    # declared is an incoherent record, not a no-op — and this is the one check that
+    # would otherwise silently disappear on a repo that declares no slots.
+    orphan = blocked - expected
+    if orphan:
+        fail("release contract: BLOCKED_RELEASE_SLOTS %s is not declared in "
+             "EXPECTED_RELEASE_SLOTS — a blocked slot must first be a required one"
+             % sorted(orphan))
     if not expected:
         return
     seen = set(slots)
+    simulated = blocked & seen
+    if simulated:
+        fail("release contract: blocked slot(s) %s were staged. No builder in this repo "
+             "can produce them (see BLOCKED_RELEASE_SLOTS), so a staged asset can only "
+             "be a simulation — the blocked deliverable must stay a recorded gap, never "
+             "a fabricated artefact." % sorted(simulated))
+    for slot in sorted(blocked):
+        log("  blocked slot %s: %s" % (slot, BLOCKED_RELEASE_SLOTS[slot]))
+    expected -= blocked
     missing = expected - seen
     extra = seen - expected
     if missing:
@@ -3130,7 +3385,8 @@ def main():
     add_common(p_test)
     p_test.add_argument("--e2e-langs", default="", metavar="LIST",
                         help="comma-separated sample languages for the cross-language "
-                             "E2E gate (cpp,python,dart,java,swift); default = the selected "
+                             "E2E gate (cpp,python,dart,rust,go,node,js-lite,java,swift,"
+                             "kotlin,arkts); default = the selected "
                              "--lang values that have a sample. Never changes what "
                              "build/package/publish produce.")
     p_clean = subparsers.add_parser("clean", help="graded cleanup (ScriptContract §2.3)")
