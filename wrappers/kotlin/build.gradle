@@ -1,0 +1,81 @@
+// kylinocr-kotlin — Android library binding for the KylinOCR C ABI.
+//
+// Thin binding only: every operation delegates to the prebuilt core
+// (libkylin_cls / libkylin_det / libkylin_rec / libkylin_ocr) through the JNI
+// bridge in src/main/cpp/. No OCR logic and no pure-Kotlin fallback lives here.
+//
+// The staged core is passed in at build time:
+//   -Pkylin.core.dir=<stage root with include/kylin/** + lib/*.so>
+//   -Pkylin.ort.dir=<onnxruntime-android root with headers/ + jni/<abi>/*.so>
+//   -Pkylin.kylinmask.dir=<kylinmask android SDK root with include/>
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.9.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+def kylinCoreDir = project.findProperty('kylin.core.dir') ?: ''
+def kylinOrtDir = project.findProperty('kylin.ort.dir') ?: ''
+def kylinMaskDir = project.findProperty('kylin.kylinmask.dir') ?: ''
+
+android {
+    namespace 'tech.kylinlab.kylin.ocr'
+    compileSdk 35
+    // Unified NDK baseline across all KylinLab Android projects.
+    ndkVersion "28.2.13676358"
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs 'src/main/kotlin'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.28.3'
+        }
+    }
+
+    defaultConfig {
+        minSdk 24
+
+        externalNativeBuild {
+            cmake {
+                // KYLIN_CORE_DIR / ONNXRUNTIME_ANDROID_DIR / KYLINMASK_ANDROID_DIR
+                // are consumed (and validated) by src/main/cpp/CMakeLists.txt.
+                arguments "-DKYLIN_CORE_DIR=${kylinCoreDir}",
+                        "-DONNXRUNTIME_ANDROID_DIR=${kylinOrtDir}",
+                        "-DKYLINMASK_ANDROID_DIR=${kylinMaskDir}"
+                cFlags '-O2', '-fvisibility=hidden'
+                cppFlags '-O2', '-fvisibility=hidden', '-fexceptions'
+            }
+        }
+
+        ndk {
+            // arm64-v8a only: KylinMask publishes android-arm64 only.
+            abiFilters 'arm64-v8a'
+        }
+    }
+}
+
+dependencies {
+}

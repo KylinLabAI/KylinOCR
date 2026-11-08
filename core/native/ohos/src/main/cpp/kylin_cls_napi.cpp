@@ -11,17 +11,19 @@
 //
 // Exports:
 //   createCls(modelPath: string): number
-//   clsClassify(handle: number, pixelMap: image.PixelMap): number
+//   clsClassify(handle: number, image, width?, height?): number
 //   destroyCls(handle: number): void
+//   lastError(): string
 #include "napi/native_api.h"
 #include <multimedia/image_framework/image/pixelmap_native.h>
 
 #include "kylin_cls.h"
+#include "kylin_napi_common.h"
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
-#include <vector>
 
 namespace {
 
@@ -32,21 +34,6 @@ KylinCls* HandleFromValue(napi_env env, napi_value value) {
         return nullptr;
     }
     return reinterpret_cast<KylinCls*>(handle_int);
-}
-
-// Read a JS string into a UTF-8 std::string. Returns empty on failure.
-std::string StringFromValue(napi_env env, napi_value value) {
-    size_t len = 0;
-    if (napi_get_value_string_utf8(env, value, nullptr, 0, &len) != napi_ok) {
-        return std::string();
-    }
-    std::string out(len, '\0');
-    size_t written = 0;
-    if (napi_get_value_string_utf8(env, value, &out[0], len + 1, &written) != napi_ok) {
-        return std::string();
-    }
-    out.resize(written);
-    return out;
 }
 
 napi_value MakeInt32(napi_env env, int32_t v) {
@@ -74,7 +61,7 @@ static napi_value CreateCls(napi_env env, napi_callback_info info) {
         napi_throw_type_error(env, nullptr, "modelPath (string) required");
         return MakeInt64(env, 0);
     }
-    std::string model_path = StringFromValue(env, args[0]);
+    std::string model_path = kylin_napi::StringFromValue(env, args[0]);
     if (model_path.empty()) {
         napi_throw_type_error(env, nullptr, "modelPath must be non-empty");
         return MakeInt64(env, 0);
@@ -84,12 +71,13 @@ static napi_value CreateCls(napi_env env, napi_callback_info info) {
 }
 
 // -------------------------------------------------------------------
-//  clsClassify(handle: number, pixelMap: image.PixelMap): number
+//  clsClassify(handle: number, image, width?, height?): number
+//    `image` is a PixelMap, or a raw RGB HWC buffer with width/height.
 //    Returns 0 = upright, 1 = 180°, -1 = error.
 // -------------------------------------------------------------------
 static napi_value ClsClassify(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] = {nullptr};
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
     if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok || argc < 2) {
         napi_throw_type_error(env, nullptr, "(handle, pixelMap) required");
         return MakeInt32(env, -1);
@@ -100,57 +88,19 @@ static napi_value ClsClassify(napi_env env, napi_callback_info info) {
         return MakeInt32(env, -1);
     }
 
-    // Obtain a native PixelMap handle from the JS PixelMap object.
-    OH_PixelMapNative* native_pixelmap = nullptr;
-    int32_t err = OH_PixelMapNative_CreateNativePixelMap(env, args[1], &native_pixelmap);
-    if (err != 0 || native_pixelmap == nullptr) {
+    int32_t width = 0;
+    int32_t height = 0;
+    if (argc >= 4) {
+        napi_get_value_int32(env, args[2], &width);
+        napi_get_value_int32(env, args[3], &height);
+    }
+
+    kylin_napi::RgbImage image;
+    if (!kylin_napi::ReadRgbImage(env, args[1], width, height, &image)) {
         return MakeInt32(env, -1);
     }
 
-    OhosPixelMapInfo pm_info;
-    err = OH_PixelMapNative_GetImageInfo(native_pixelmap, &pm_info);
-    if (err != 0) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
-        return MakeInt32(env, -1);
-    }
-
-    const int width = static_cast<int>(pm_info.width);
-    const int height = static_cast<int>(pm_info.height);
-    if (width <= 0 || height <= 0) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
-        return MakeInt32(env, -1);
-    }
-
-    // Access raw pixel data. HarmonyOS NEXT PixelMaps created via
-    // imageSource.createPixelMap() default to RGBA_8888 (4 bytes/pixel).
-    void* pixels = nullptr;
-    err = OH_PixelMapNative_AccessPixels(native_pixelmap, &pixels);
-    if (err != 0 || pixels == nullptr) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
-        return MakeInt32(env, -1);
-    }
-
-    // Convert RGBA_8888 → RGB HWC, honoring rowSize (bytes per row, may
-    // include stride padding).
-    const int pixel_count = width * height;
-    std::vector<uint8_t> rgb(static_cast<size_t>(pixel_count) * 3);
-    const uint8_t* src = static_cast<const uint8_t*>(pixels);
-    const int32_t row_bytes = pm_info.rowSize;
-    for (int y = 0; y < height; ++y) {
-        const uint8_t* row = src + static_cast<size_t>(y) * row_bytes;
-        for (int x = 0; x < width; ++x) {
-            const uint8_t* px = row + static_cast<size_t>(x) * 4;  // RGBA
-            uint8_t* dst = &rgb[(static_cast<size_t>(y) * width + x) * 3];
-            dst[0] = px[0];  // R
-            dst[1] = px[1];  // G
-            dst[2] = px[2];  // B
-        }
-    }
-
-    OH_PixelMapNative_UnAccessPixels(native_pixelmap);
-    OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
-
-    int cls_result = kylin_cls_classify(handle, rgb.data(), width, height);
+    int cls_result = kylin_cls_classify(handle, image.rgb.data(), image.width, image.height);
     return MakeInt32(env, cls_result);
 }
 
@@ -172,6 +122,15 @@ static napi_value DestroyCls(napi_env env, napi_callback_info info) {
 }
 
 // -------------------------------------------------------------------
+//  lastError(): string
+// -------------------------------------------------------------------
+static napi_value LastError(napi_env env, napi_callback_info) {
+    const char* message = kylin_cls_last_error_message();
+    return kylin_napi::MakeString(
+        env, message, message ? std::strlen(message) : 0);
+}
+
+// -------------------------------------------------------------------
 //  Module registration
 // -------------------------------------------------------------------
 EXTERN_C_START
@@ -180,6 +139,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"createCls",   nullptr, CreateCls,   nullptr, nullptr, nullptr, napi_default, nullptr},
         {"clsClassify", nullptr, ClsClassify, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"destroyCls",  nullptr, DestroyCls,  nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"lastError",   nullptr, LastError,   nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     return exports;

@@ -1,0 +1,94 @@
+# .woodpecker/ci-android.yaml
+#
+# KylinOCR SDK — Android device-sample gate (plan §7 P2.2 / P2.3 / P2.5).
+#
+# OFF BY DEFAULT (`MOBILE_E2E=1`). Requirements this workflow does not invent:
+# the core is arm64-only, so the agent must present an arm64 device or an arm64
+# emulator through the Android debug bridge, plus a JDK, the Android SDK/NDK and
+# Gradle. A linux-x64 agent with an x86_64 emulator CANNOT run these samples —
+# the core would not load, and grading that would be a false negative.
+#
+# Contract: `scripts/build.py` is the ONLY entry point (Rule 0), and the device
+# sample contract is build → test. Two bindings are covered here:
+#   * kotlin — the thin JNI binding under wrappers/kotlin + sampleAndroidKotlinTest
+#   * dart   — the existing FFI wrapper on Android via sampleAndroidDartTest
+labels: { platform: darwin/amd64 }
+when:
+  event: [ manual, tag ]
+  evaluate: 'MOBILE_E2E == "1"'
+steps:
+  - name: android-e2e
+    image: bash
+    environment:
+      PRODUCT: kylinocr
+      SCRIPT: scripts/build.py
+      KYLINARTIFACTS_VERSION: master
+      KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
+      KYLINARTIFACTS_DIR: /tmp/kylinartifacts
+      PUB_HOSTED_URL: https://pub.flutter-io.cn
+      FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
+      GH_CI_PUBLIC_TOKEN:
+        from_secret: GH_CI_PUBLIC_TOKEN
+      GITEE_RELEASE_TOKEN:
+        from_secret: GITEE_RELEASE_TOKEN
+    commands:
+      - export TAG="${RELEASE_TAG:-${CI_COMMIT_TAG:-mobile}}"
+      - set -e
+      - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
+      - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+      # Gitee git access for the private tooling clone, through git's env-config
+      # (the same shape as ci-macos.yaml): nothing written to disk, no token on a
+      # command line, and child git processes inherit it. `$${...}` keeps the
+      # secret for the shell (a secret is not in the parse-time env). The empty
+      # proxy entries keep the block identical to the hub's.
+      - export GIT_CONFIG_COUNT=4
+      - export GIT_CONFIG_KEY_0="http.proxy"
+      - export GIT_CONFIG_VALUE_0=""
+      - export GIT_CONFIG_KEY_1="https.proxy"
+      - export GIT_CONFIG_VALUE_1=""
+      - export GIT_CONFIG_KEY_2="url.https://oauth2:$${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
+      - export GIT_CONFIG_VALUE_2="https://gitee.com/"
+      - export GIT_CONFIG_KEY_3="credential.helper"
+      - export GIT_CONFIG_VALUE_3=""
+      - command -v python3 >/dev/null || { echo "ERROR: no python3 on this agent"; exit 1; }
+      # Device/toolchain preconditions (bridge presence, gradle/flutter, arm64 ABI)
+      # are asserted by scripts/build.py itself — one entry point, no device command
+      # duplicated in CI text.
+      - rm -rf "$KYLINARTIFACTS_DIR"
+      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      # ONNX Runtime for Android: arm64-v8a jni lib + headers from the Maven AAR.
+      - export ONNX_ANDROID_DIR="$HOME/dev-tools/onnxruntime-android-1.19.2"
+      - |
+        if [ ! -f "$ONNX_ANDROID_DIR/jni/arm64-v8a/libonnxruntime.so" ]; then
+          mkdir -p "$HOME/dev-tools"
+          curl -fsSL -o /tmp/ort-android.aar "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.19.2/onnxruntime-android-1.19.2.aar"
+          rm -rf "$ONNX_ANDROID_DIR" && mkdir -p "$ONNX_ANDROID_DIR"
+          (cd "$ONNX_ANDROID_DIR" && unzip -o -q /tmp/ort-android.aar)
+        fi
+      - export ONNXRUNTIME_LIBDIR="$ONNX_ANDROID_DIR/jni/arm64-v8a"
+      - export ONNXRUNTIME_INCLUDE_DIR="$ONNX_ANDROID_DIR/headers"
+      - export ONNXRUNTIME_ANDROID_DIR="$ONNX_ANDROID_DIR"
+      # KylinMask android-arm64 slice, normalized into the `lib/<slug>/` store layout.
+      - rm -rf vendor-kylinmask-android && mkdir -p vendor-kylinmask-android/pkg
+      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android
+      - |
+        python3 - <<'PY'
+        import glob, os, shutil, tarfile
+        fs = glob.glob('vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz')
+        if not fs:
+            raise SystemExit('android kylinmask tarball missing')
+        root = 'vendor-kylinmask-android/pkg'
+        tarfile.open(fs[0]).extractall(root)
+        lib = os.path.join(root, 'lib')
+        target = os.path.join(lib, 'android-arm64')
+        os.makedirs(target, exist_ok=True)
+        for name in os.listdir(lib):
+            path = os.path.join(lib, name)
+            if os.path.isfile(path):
+                shutil.move(path, os.path.join(target, name))
+        PY
+      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
+      - export KYLINMASK_ANDROID_DIR="$PWD/vendor-kylinmask-android/pkg"
+      - test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR: kylinmask android-arm64 slice not normalized"; exit 1; }
+      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" test --platform android-arm64 --lang cpp --e2e-langs kotlin,dart --version "$TAG" --allow-cross --strict

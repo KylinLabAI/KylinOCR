@@ -1,0 +1,109 @@
+# XcodeGen spec for the iOS E2E sample. The repo cannot carry a hand-written
+# .pbxproj, so the project is generated on a macOS runner:
+#   xcodegen generate && xcodebuild test -scheme SampleIosSwiftTest ...
+#
+# The staged iOS core is located through KYLIN_CORE_DIR, which callers override
+# on the xcodebuild command line; it defaults to the standard build.py stage.
+name: SampleIosSwiftTest
+
+options:
+  bundleIdPrefix: com.kylinlab
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ARCHS: arm64
+    VALID_ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    CLANG_ENABLE_MODULES: YES
+    # The post-build copy phase writes into the app bundle outside the derived
+    # sources tree, which Xcode 15's default script sandbox forbids.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  SampleIosSwiftTest:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SampleIosSwiftTest
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kylinlab.SampleIosSwiftTest
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        SWIFT_OBJC_BRIDGING_HEADER: SampleIosSwiftTest/SampleIosSwiftTest-Bridging-Header.h
+        KYLIN_CORE_DIR: ../../build/ios-arm64/release/stage
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/Support
+          - $(KYLIN_CORE_DIR)/include
+          - $(KYLIN_CORE_DIR)/include/kylin/cls
+          - $(KYLIN_CORE_DIR)/include/kylin/det
+          - $(KYLIN_CORE_DIR)/include/kylin/rec
+          - $(KYLIN_CORE_DIR)/include/kylin/ocr
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - $(KYLIN_CORE_DIR)/lib
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lkylin_ocr
+          - -lkylin_det
+          - -lkylin_rec
+          - -lkylin_cls
+          - -lonnxruntime
+          - -lkylinmask
+    postBuildScripts:
+      - name: Copy E2E models and fixtures
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          destination="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          copy_tree() {
+            source_dir="$1"
+            name="$2"
+            if [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
+              echo "note: $name not bundled (source '${source_dir:-unset}' is not a directory)"
+              return 0
+            fi
+            rm -rf "${destination:?}/$name"
+            mkdir -p "$destination"
+            cp -R "$source_dir" "$destination/$name"
+          }
+          copy_tree "${KYLIN_E2E_MODELS:-}" models
+          copy_tree "${KYLIN_E2E_FIXTURES:-}" fixtures
+
+  SampleIosSwiftTestTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SampleIosSwiftTestTests
+    dependencies:
+      - target: SampleIosSwiftTest
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kylinlab.SampleIosSwiftTestTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SampleIosSwiftTest.app/SampleIosSwiftTest
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  SampleIosSwiftTest:
+    build:
+      targets:
+        SampleIosSwiftTest: all
+        SampleIosSwiftTestTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: SampleIosSwiftTestTests

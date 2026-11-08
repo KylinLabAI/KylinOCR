@@ -1765,6 +1765,21 @@ SAMPLE_DIRS = {
     "dart": "sampleMacDartTest",
     "java": "sampleMacJavaTest",
     "swift": "sampleMacSwiftTest",
+    # Plan §7 P2: mobile bindings have a sample but no publishable language
+    # asset yet, so they are reachable only through --e2e-langs.
+    "kotlin": "sampleAndroidKotlinTest",
+    "arkts": "sampleOhosArktsTest",
+}
+
+# Plan §7 P2: the device samples. The platform is part of the key because `dart`
+# owns both a desktop and an Android sample, and a mobile toolchain produces an
+# app bundle rather than a publishable `<lang>-any` asset — which is why these
+# are driven by their own `run.sh` (build|test) instead of `run_step()`.
+MOBILE_SAMPLES = {
+    ("ios-arm64", "swift"): "sampleIosSwiftTest",
+    ("android-arm64", "kotlin"): "sampleAndroidKotlinTest",
+    ("android-arm64", "dart"): "sampleAndroidDartTest",
+    ("ohos-arm64", "arkts"): "sampleOhosArktsTest",
 }
 
 
@@ -1774,10 +1789,14 @@ def sample_runner(root, platform_slug, lang):
     cpp is a compiled binary under the build root; every wrapper sample is a
     source-tree runner (`main.py` or the sample's own `run.cmd` / `run.sh`), which
     is what makes a wrapper judged by exactly the code a consumer would write.
+    A mobile sample's `run.sh` takes `build` or `test` as its first argument.
     """
     if lang == "cpp":
         exe = SAMPLE_CPP_DIR + (".exe" if platform_slug.startswith("windows") else "")
         return root / "obj" / "sample" / "bin" / exe
+    mobile = MOBILE_SAMPLES.get((platform_slug, lang))
+    if mobile:
+        return REPO_ROOT / "samples" / mobile / "run.sh"
     base = REPO_ROOT / "samples" / SAMPLE_DIRS[lang]
     if lang == "python":
         return base / "main.py"
@@ -1815,6 +1834,93 @@ def sample_toolchain_problem(lang, platform_slug):
     if lang == "python" and not (shutil.which("python3") or shutil.which("python")):
         return "no python interpreter on PATH"
     return ""
+
+
+def mobile_sample_problem(lang, platform_slug):
+    """Why a DEVICE sample cannot run here, or "" when it can (plan §7 P2).
+
+    A mobile toolchain is not expressible on the host→target matrix: Xcode only
+    exists on macOS, Android needs an arm64 device/emulator behind adb, and
+    HarmonyOS needs the DevEco SDK plus an arm64 device. Reporting the reason
+    (instead of letting run.sh fail) keeps "toolchain absent" distinguishable
+    from "the binding is broken", exactly like sample_toolchain_problem().
+    """
+    if (platform_slug, lang) not in MOBILE_SAMPLES:
+        return ""
+    if not (shutil.which("bash") or shutil.which("sh")):
+        return "no POSIX shell to drive the %s sample recipe" % lang
+    if platform_slug == "ios-arm64":
+        if not sys.platform.startswith("darwin"):
+            return ("iOS samples need a macOS host with Xcode (this is %s)"
+                    % platform_mod.system())
+        if not shutil.which("xcodebuild"):
+            return "no xcodebuild on PATH"
+        if not shutil.which("xcodegen"):
+            return "no xcodegen on PATH (brew install xcodegen)"
+    elif platform_slug == "android-arm64":
+        android = shutil.which("adb")
+        if not android:
+            return "no adb on PATH (an arm64 device or emulator is required)"
+        if lang == "kotlin" and not shutil.which("gradle"):
+            return "no gradle on PATH"
+        if lang == "dart" and not shutil.which("flutter"):
+            return "no flutter on PATH"
+        # An arm64 ABI is a hard precondition: the core is arm64-only, so an
+        # x86_64 device would fail to load it and grading that would be a false
+        # negative. The probe lives here (not in a workflow) because toolchain /
+        # device preconditions are the build script's job (Rule 0).
+        if android:
+            try:
+                abi = subprocess.run([android, "shell", "getprop", "ro.product.cpu.abi"],
+                                     check=False, capture_output=True, text=True,
+                                     timeout=30).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                abi = ""
+            if abi and not abi.startswith("arm64"):
+                return ("attached Android device ABI is %r; the core is arm64-only" % abi)
+    elif platform_slug == "ohos-arm64":
+        if not shutil.which("hvigorw"):
+            return "no hvigorw on PATH (the DevEco SDK is required)"
+        if not (shutil.which("hdc") or os.environ.get("HDC")):
+            return "no hdc on PATH (a HarmonyOS arm64 device is required)"
+        if not os.environ.get("OHOS_SDK_ROOT"):
+            return "OHOS_SDK_ROOT is not set (the DevEco SDK root is required)"
+    return ""
+
+
+def e2e_fixture_dir():
+    return Path(tempfile.gettempdir()) / "KylinOCR" / "fixtures"
+
+
+def prepare_e2e_fixtures():
+    """Derive the `.rgb` fixtures once from test/core/testfiles (Pillow/numpy)."""
+    target = e2e_fixture_dir()
+    if (target / "manifest.json").is_file():
+        return target
+    code = ("import sys;sys.path.insert(0,%r);import fixtures;fixtures.prepare(%r)"
+            % (str(REPO_ROOT / "test" / "e2e"), str(target)))
+    if run([sys.executable, "-c", code], cwd=REPO_ROOT, check=False) != 0:
+        fail("e2e: fixtures could not be derived in %s (Pillow and numpy are "
+             "required)" % target)
+    return target
+
+
+def mobile_env(root, platform_slug):
+    """Environment every device sample recipe reads (plan §4.5 uniform contract)."""
+    env = {
+        "KYLIN_CORE_DIR": str(root / "stage"),
+        "KYLIN_E2E_MODELS": str(REPO_ROOT / "core" / "local" / "models"),
+        "KYLIN_E2E_FIXTURES": str(e2e_fixture_dir()),
+        "KYLIN_E2E_PLATFORM": platform_slug,
+    }
+    for source, target in (("ONNXRUNTIME_ANDROID_DIR", "KYLIN_ORT_DIR"),
+                           ("ONNXRUNTIME_IOS_DIR", "KYLIN_ORT_DIR"),
+                           ("KYLINMASK_ANDROID_DIR", "KYLIN_KYLINMASK_DIR"),
+                           ("KYLINMASK_IOS_DIR", "KYLIN_KYLINMASK_DIR"),
+                           ("OHOS_SDK_ROOT", "KYLIN_OHOS_SDK")):
+        if os.environ.get(source):
+            env[target] = os.environ[source]
+    return env
 
 
 def _windows_msvc_crt_dir():
@@ -1910,6 +2016,69 @@ def build_cpp_sample(root, platform_slug, config, strict):
     return sample_bin
 
 
+def _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers):
+    """Run `lang`'s DEVICE sample and grade the capture it leaves behind (plan §7 P2).
+
+    The desktop contract is preserved exactly: the sample is the runner, the
+    harness owns golden comparison, and a capture that does not exist is
+    infrastructure, never a grade. The only difference is transport — the
+    report is written on the device and copied into `KYLIN_REPORT_DIR` by the
+    sample's `run.sh test`, so the harness is invoked with `--report`.
+    """
+    name = MOBILE_SAMPLES[(platform_slug, lang)]
+    problem = mobile_sample_problem(lang, platform_slug)
+    if problem:
+        if strict:
+            fail("e2e [%s/%s]: %s" % (lang, platform_slug, problem))
+        log("  skip [e2e %s]: %s" % (lang, problem))
+        return None
+    script = REPO_ROOT / "samples" / name / "run.sh"
+    if not script.is_file():
+        if strict:
+            fail("e2e [%s]: no runner at %s — `--strict` requires a runner" % (lang, script))
+        log("  skip [e2e %s]: no runner at %s" % (lang, script))
+        return None
+    prepare_e2e_fixtures()
+    report_dir = Path(tempfile.gettempdir()) / "KylinOCR" / "device-reports" / platform_slug
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report = report_dir / (lang + ".json")
+    if report.exists():
+        report.unlink()
+    env = mobile_env(root, platform_slug)
+    env["KYLIN_REPORT_DIR"] = str(report_dir)
+    # Build then test, matching the desktop `build` → `test` contract: a device
+    # recipe's `test` mode assumes an artifact exists (the OHOS one only installs
+    # a HAP, it does not assemble one), so the build half must be explicit here.
+    run(["bash", str(script), "build"], cwd=script.parent, env=env, check=False)
+    # A non-zero recipe exit is not trusted as the verdict (the instrumented
+    # runner exits non-zero when a case fails, yet its capture is gradeable);
+    # the capture is the verdict, exactly as on the desktop path.
+    run(["bash", str(script), "test"], cwd=script.parent, env=env, check=False)
+    if not report.is_file():
+        if strict:
+            fail("e2e [%s/%s]: %s ran but left no capture at %s"
+                 % (lang, platform_slug, name, report))
+        log("  skip [e2e %s]: %s left no device capture at %s"
+            % (lang, name, report))
+        return None
+    outcome = root / "test" / "e2e" / (lang + ".json")
+    outcome.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable, str(harness),
+        "--report", str(report),
+        "--golden", str(REPO_ROOT / "test" / "e2e" / "golden.json"),
+        "--out", str(outcome),
+        "--expect-lang", lang,
+    ]
+    for peer in peers:
+        cmd += ["--compare-with", str(peer)]
+    if strict:
+        cmd.append("--strict")
+    if run(cmd, cwd=REPO_ROOT, check=False) != 0:
+        fail("e2e: case set failed for %s/%s (see %s)" % (lang, platform_slug, outcome))
+    return report
+
+
 def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
     """Run the cross-language E2E harness against `lang`'s sample.
 
@@ -1921,7 +2090,7 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
     Returns the raw capture path (usable as a peer for the next language) or
     None when the language was skipped.
     """
-    if platform_slug not in DESKTOP_SLUGS:
+    if platform_slug not in DESKTOP_SLUGS and (platform_slug, lang) not in MOBILE_SAMPLES:
         return None
     harness = REPO_ROOT / "test" / "e2e" / "run_e2e.py"
     if not harness.is_file():
@@ -1929,6 +2098,8 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
             fail("e2e: %s is missing — the conformance gate cannot run" % harness)
         log("  skip [e2e %s]: %s not found" % (lang, harness))
         return None
+    if (platform_slug, lang) in MOBILE_SAMPLES:
+        return _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers)
     problem = sample_toolchain_problem(lang, platform_slug)
     if problem:
         if strict:
@@ -2077,7 +2248,15 @@ def cmd_test(args):
     root = ensure_layout(platform_slug, args.config)
     version = resolve_version(args.version, args.strict)
     log("test %s %s %s (%s)" % (PRODUCT, version, platform_slug, args.config))
+    host_native = platform_slug == resolve_platform(None, False)
     for lang in langs:
+        if not host_native:
+            # A cross target's binaries cannot execute on the build host (an
+            # android-arm64 test binary is not a linux-x64 process). This is a
+            # structural impossibility, not a missing toolchain, so it must not
+            # be a --strict failure — the device samples below are the real gate.
+            log("  skip [test %s]: %s binaries cannot run on this host" % (lang, platform_slug))
+            continue
         run_step(lang, "test", root / "test", platform_slug, args.config, version,
                  strict=args.strict)
     # Plan §7 P0/P1: the cross-language conformance gate runs from this entry point

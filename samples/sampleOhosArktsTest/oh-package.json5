@@ -1,0 +1,13 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "sampleohosarktstest",
+  "version": "1.0.0",
+  "description": "KylinOCR cross-language E2E sample for HarmonyOS NEXT (ArkTS).",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

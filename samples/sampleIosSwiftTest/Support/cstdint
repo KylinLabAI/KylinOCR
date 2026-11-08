@@ -1,0 +1,11 @@
+// C-mode shim for the core's public headers.
+//
+// kylin_cls.h / kylin_det.h / kylin_rec.h / kylin_ocr.h are authored for C++
+// translation units and pull in <cstdint>. A Swift bridging header is compiled
+// as Objective-C, where the SDK's <cstdint> opens `namespace std` and fails, so
+// Support/ is placed ahead of the SDK on HEADER_SEARCH_PATHS and resolves the
+// include to this C-compatible equivalent.
+#ifndef KYLIN_IOS_CSTDINT_SHIM
+#define KYLIN_IOS_CSTDINT_SHIM
+#include <stdint.h>
+#endif

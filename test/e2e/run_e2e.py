@@ -455,11 +455,14 @@ def capture_golden(raw):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Cross-language OCR E2E harness.")
-    parser.add_argument("--sample", required=True,
+    parser.add_argument("--sample", default=None,
                         help="path to the language sample executable (the runner)")
-    parser.add_argument("--models", required=True,
+    parser.add_argument("--report", default=None, metavar="RAW_JSON",
+                        help="grade an already-produced raw capture instead of running "
+                             "a sample (mobile jobs: the report is pulled off the device)")
+    parser.add_argument("--models", default=None,
                         help="model directory (cls/ det/ rec/ layout)")
-    parser.add_argument("--lib-dir", required=True, help="staged core lib directory")
+    parser.add_argument("--lib-dir", default=None, help="staged core lib directory")
     parser.add_argument("--loader-dir", action="append", default=[],
                         help="extra runtime directory on the loader path "
                              "(e.g. ONNX Runtime); repeatable")
@@ -483,11 +486,16 @@ def main(argv=None):
     parser.add_argument("--no-prep", action="store_true",
                         help="reuse the existing fixture directory")
     args = parser.parse_args(argv)
+    if bool(args.sample) == bool(args.report):
+        print("e2e: exactly one of --sample (run a sample) or --report (grade a "
+              "capture) is required", file=sys.stderr)
+        return EXIT_NO_RUNNER
     # Absolute paths only: Windows ignores relative entries in PATH when it
     # resolves a DLL, which would make a perfectly good stage look unloadable.
-    args.sample = str(Path(args.sample).resolve())
-    args.models = str(Path(args.models).resolve())
-    args.lib_dir = str(Path(args.lib_dir).resolve())
+    args.sample = str(Path(args.sample).resolve()) if args.sample else None
+    args.report = str(Path(args.report).resolve()) if args.report else None
+    args.models = str(Path(args.models).resolve()) if args.models else None
+    args.lib_dir = str(Path(args.lib_dir).resolve()) if args.lib_dir else None
     args.loader_dir = [str(Path(directory).resolve()) for directory in args.loader_dir]
     args.fixtures = str(Path(args.fixtures).resolve())
     args.out = str(Path(args.out).resolve())
@@ -496,18 +504,32 @@ def main(argv=None):
     # R-12: a missing runner is detected BEFORE fixture prep so the harness never
     # needs Pillow/numpy on a host where nothing was built (and `--strict` fails
     # for the right reason: no runner, not a missing imaging dependency).
-    if not os.path.isfile(args.sample):
-        print("e2e: no runner at %s (the sample is the runner; run "
-              "`scripts/build.py build --lang cpp` first)" % args.sample,
-              file=sys.stderr)
-        return EXIT_NO_RUNNER
-    if not args.no_prep:
-        fixtures.prepare(args.fixtures)
-        print("e2e: fixtures prepared in %s" % args.fixtures, file=sys.stderr)
+    if args.report:
+        # The device produced this capture; there is nothing to build or prepare
+        # here. A missing capture is an infrastructure failure, never a grade.
+        if not os.path.isfile(args.report):
+            print("e2e: no device capture at %s — the mobile sample reported "
+                  "nothing to grade" % args.report, file=sys.stderr)
+            return EXIT_NO_RUNNER
+        try:
+            raw = json.loads(Path(args.report).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            print("e2e: device capture %s is unreadable: %s"
+                  % (args.report, error), file=sys.stderr)
+            return EXIT_NO_RUNNER
+    else:
+        if not os.path.isfile(args.sample):
+            print("e2e: no runner at %s (the sample is the runner; run "
+                  "`scripts/build.py build --lang cpp` first)" % args.sample,
+                  file=sys.stderr)
+            return EXIT_NO_RUNNER
+        if not args.no_prep:
+            fixtures.prepare(args.fixtures)
+            print("e2e: fixtures prepared in %s" % args.fixtures, file=sys.stderr)
 
-    raw, status = _run_sample(args)
-    if raw is None:
-        return status
+        raw, status = _run_sample(args)
+        if raw is None:
+            return status
 
     issues = []
     if raw.get("schema") != SCHEMA:
@@ -561,12 +583,57 @@ def main(argv=None):
             continue
         if case_id == "C14":
             # Plan §5.2 C14: the probe re-invokes the runner with an empty lib dir.
+            # A device capture cannot be re-invoked from here, so the case is
+            # reported as not-applicable rather than assumed green.
+            if not args.sample:
+                results.append({
+                    "id": case_id, "name": case["name"], "scope": "pipeline",
+                    "status": "na",
+                    "reason": "device capture — C14 requires a host-side runner probe",
+                })
+                continue
             passed, reason, message = _probe_missing_core(args)
             results.append({
                 "id": case_id, "name": case["name"], "scope": "pipeline",
                 "status": "pass" if passed else "fail",
                 "reason": reason if not passed else message,
             })
+            continue
+        if case_id == "C16":
+            # Plan §5.2 C16: a mobile capture proves the binding on the device.
+            # The pairing is pinned by cases.MOBILE_SURFACES so a desktop `dart`
+            # run can never satisfy the mobile surface. A declared surface alone
+            # is not proof: the same capture must have LOADED the core, so C01
+            # (load) is required to pass before C16 may.
+            surface = (raw.get("lang"), str(raw.get("platform", "")))
+            if surface in cases.MOBILE_SURFACES:
+                c01 = next((result for result in results
+                            if result["id"] == "C01"), None)
+                if c01 is not None and c01["status"] == "pass":
+                    results.append({
+                        "id": case_id, "name": case["name"], "scope": "pipeline",
+                        "status": "pass",
+                        "detail": {"lang": surface[0], "platform": surface[1]},
+                        "reason": "",
+                        "message": "%s on %s" % surface,
+                    })
+                else:
+                    state = ("missing from the capture" if c01 is None
+                             else "status %r" % c01["status"])
+                    results.append({
+                        "id": case_id, "name": case["name"], "scope": "pipeline",
+                        "status": "fail",
+                        "detail": {"lang": surface[0], "platform": surface[1]},
+                        "reason": "declared mobile surface %s/%s, but C01 (load) is %s"
+                                  % (surface[0], surface[1], state),
+                    })
+            else:
+                results.append({
+                    "id": case_id, "name": case["name"], "scope": "pipeline",
+                    "status": "na",
+                    "reason": "capture is %s/%s — not a declared mobile surface"
+                              % surface,
+                })
             continue
         if case["scope"] == "pipeline":
             results.append({

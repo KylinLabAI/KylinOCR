@@ -1,0 +1,30 @@
+name: sample_android_dart_test
+description: On-device Android Flutter E2E sample for the KylinOCR Dart wrapper.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.3
+  ffi: ^2.1.0
+  kylin_ocr:
+    path: ../../wrappers/dart
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  # Declared so `rootBundle` can see whatever `run.sh` staged. The binaries
+  # themselves are never committed (see .gitignore).
+  assets:
+    - assets/models/
+    - assets/fixtures/

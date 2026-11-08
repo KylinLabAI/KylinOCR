@@ -1,0 +1,25 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    // Builds the four KylinOCR NAPI bridges (libcls/libdet/librec/libocr_napi.so)
+    // from the SDK tree. The two slice roots are read from the environment by the
+    // CMakeLists (ONNXRUNTIME_OHOS_DIR / KYLINMASK_OHOS_DIR), so no absolute
+    // build-host path is committed here.
+    "externalNativeOptions": {
+      "path": "../../../core/native/ohos/src/main/cpp/CMakeLists.txt",
+      "arguments": "",
+      "cppFlags": "",
+      "abiFilters": [
+        "arm64-v8a"
+      ]
+    }
+  },
+  "targets": [
+    {
+      "name": "default"
+    },
+    {
+      "name": "ohosTest"
+    }
+  ]
+}
