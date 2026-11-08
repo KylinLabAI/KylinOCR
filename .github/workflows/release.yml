@@ -87,6 +87,14 @@ jobs:
         # by the E2E step below, which fails loudly under `--strict` without it.
         # `rust` needs only cargo (no cgo, no system C compiler), and the GitHub
         # desktop images ship Rust stable: it joins the rows plan §6.1 lists it for.
+        # `java` (plan §7 P5-F) needs MORE than a preinstalled toolchain: the sample
+        # compiles the wrapper with `javac --release 22` (FINAL Panama/FFM, JEP 454),
+        # so the row must provision JDK 22, and the JVM survives the core's ONNX
+        # Runtime import only when the JDK's bundled MSVC runtime is aligned with the
+        # runtime on the loader path (both steps below are java-conditional). The cell
+        # was measured on windows-x64 only, so that is the only row that claims it —
+        # unlike cargo, the other desktop rows bring no JDK 22 and one of them cannot
+        # even run the sample's `.cmd` route.
         include:
           - platform: darwin-arm64
             runner: macos-latest
@@ -107,7 +115,7 @@ jobs:
           - platform: windows-x64
             runner: windows-latest
             e2e: true
-            e2e-langs: cpp,go,node,rust
+            e2e-langs: cpp,go,node,rust,java
           - platform: ohos-arm64
             runner: windows-latest
     steps:
@@ -251,6 +259,36 @@ jobs:
           mkdir -p "$DEPS"
           npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
           echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+      # Plan §7 P5-F (`java`): the sample drives the wrapper, and the wrapper targets
+      # the FINAL Panama/FFM API (`java.lang.foreign`, JEP 454) — it compiles with
+      # `javac --release 22` only. The hosted images carry a JDK 21, which is too old,
+      # so the row provisions JDK 22. Conditional on the row declaring java: a row
+      # that does not claim the cell must not pay for a JDK download.
+      - name: Provision JDK 22 (Java FFI sample)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'java') }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '22'
+      # Temurin 22.0.2 bundles `MSVCP140.dll` 14.36 in `$JAVA_HOME/bin`, and the
+      # executable's OWN directory is searched before System32 for native
+      # dependencies — so every DLL the JVM loads binds that copy. Both builds used
+      # for this cell (1.18.1 on CI, 1.28.0 locally) failed to initialize under 14.36
+      # (`error 1114`, DllMain), which kills the JVM in native code before a single
+      # case runs (measured on windows-x64, 2026-11-08). Stage the OS's current
+      # runtime next to the JVM instead. If the JDK ships no `msvcp140.dll` there is
+      # nothing to shadow and the step is a no-op.
+      - name: Align the JDK's MSVC runtime (java rows)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'java') && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:JAVA_HOME 'bin\msvcp140.dll'
+          if (Test-Path $dst) {
+            Copy-Item (Join-Path $env:SystemRoot 'System32\MSVCP140.dll') $dst -Force
+            "JDK runtime aligned: $((Get-Item $dst).VersionInfo.FileVersion)"
+          } else {
+            "The JDK ships no msvcp140.dll in bin; nothing to align."
+          }
       - name: E2E gate (scripts/build.py test)
         if: ${{ matrix.e2e == true }}
         env:

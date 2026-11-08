@@ -2722,17 +2722,21 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         # CI runs build → test, but a local `test` on an unbuilt tree is still a
         # skip: only `--strict` promises a runner. `--strict` is the release gate,
         # where "nothing ran" must never be green (R-12), so it fails there.
+        core_fix = ("stage the wasm32 core in %s" % WASM_CORE_ENV if lang == "js-lite"
+                    else "run `build --lang cpp` first")
         if strict:
-            fail("e2e [%s]: no runner at %s — `--strict` requires a runner"
-                 % (lang, runner))
-        if lang == "js-lite":
-            # The blocker normally fires earlier (sample_toolchain_problem), so this
-            # branch is the TOCTOU / missing-runner case — say which one it is.
-            hint = ("stage the wasm32 core in %s" % WASM_CORE_ENV if not lib_ready
-                    else "the js-lite sample runner is missing")
+            # Two different causes, two different fixes — saying "no runner" when the
+            # runner is present but the staged core is missing sends the reader to the
+            # wrong place (observed on a fresh worktree, 2026-11-08).
+            if not runner.is_file():
+                fail("e2e [%s]: no runner at %s — `--strict` requires a runner"
+                     % (lang, runner))
+            fail("e2e [%s]: no staged core at %s — %s" % (lang, stage_lib, core_fix))
+        if not runner.is_file():
+            log("  skip [e2e %s]: the sample runner is missing at %s" % (lang, runner))
         else:
-            hint = "run `build --lang cpp` first"
-        log("  skip [e2e %s]: no runner at %s — %s" % (lang, runner, hint))
+            log("  skip [e2e %s]: no staged core at %s — %s"
+                % (lang, stage_lib, core_fix))
         return None
     outcome = root / "test" / "e2e" / (lang + ".json")
     outcome.parent.mkdir(parents=True, exist_ok=True)
@@ -2761,7 +2765,17 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
     crt_dir = _windows_msvc_crt_dir()
     if crt_dir:
         cmd += ["--loader-dir", str(crt_dir)]
-    if run(cmd, cwd=REPO_ROOT, check=False) != 0:
+    # The loader path is enough for a native process, but not for a JVM: the
+    # executable's own directory and System32 are searched before PATH, and
+    # Windows ships its own onnxruntime.dll in System32 (Windows ML). The Java
+    # runner therefore preloads the resolved runtime by absolute path, and this is
+    # where it is told which one — the same directory the loader path names.
+    # `run()` merges this onto the ambient environment, so the override is only
+    # what the java leg needs on top of it.
+    env = {}
+    if lang == "java" and onnx_opt and onnx_opt[0]:
+        env["KYLIN_ORT_LIBDIR"] = str(onnx_opt[0])
+    if run(cmd, cwd=REPO_ROOT, env=env, check=False) != 0:
         fail("e2e: case set failed for %s/%s (see %s)" % (lang, platform_slug, outcome))
     return outcome.with_name(outcome.stem + ".raw.json")
 

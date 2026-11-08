@@ -708,6 +708,131 @@ class TierBJsLiteWasmCellTest(unittest.TestCase):
                               "an unscheduled row must not claim a test/case gate")
 
 
+class TierBJavaDesktopCellTest(unittest.TestCase):
+    """Plan §7 P5-F, language `java`: a Tier B cell that was EXECUTED here.
+
+    Measured on windows-x64 2026-11-08:
+      `test --lang java --e2e-langs java --strict` -> exit 0;
+      report summary `{"pass": 14, "fail": 0, "skip": 0, "na": 4}`, the four `na`
+      cases (C09/C13/C15/C16) each carrying their concrete reason.
+
+    The cell is claimed ONLY on windows-x64: the other E2E rows bring no JDK 22,
+    and the sample's `.cmd` route exists because the measured host is Windows —
+    the macOS agents claim `java` in `.woodpecker`, but nothing here measured it
+    there, so no test may treat that as a pass.
+
+    Two defects the measurement exposed are pinned below so neither can regress:
+    the wrapper's dispatch used `h.invoke(args)`, which binds an `Object[]` as ONE
+    argument (C02 threw ClassCastException), and the JVM took a same-named ONNX
+    Runtime ahead of PATH (Windows searches the app dir and System32 first), so the
+    runner has to bind the declared runtime by absolute path.
+    """
+
+    JAVA_ROWS = {"windows-x64"}
+
+    def _read(self, rel):
+        return (SDK_ROOT / rel).read_text(encoding="utf-8")
+
+    def _sample_dir(self):
+        match = re.search(r'"java":\s*"([^"]+)"', self._read("scripts/build.py"))
+        self.assertIsNotNone(match, "SAMPLE_DIRS must map java to a sample")
+        return match.group(1)
+
+    def test_sample_route_exists(self):
+        sample = SDK_ROOT / "samples" / self._sample_dir()
+        self.assertTrue((sample / "SampleMacJavaTest.java").is_file())
+        self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
+        self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
+
+    def test_runners_bind_the_declared_runtime(self):
+        # The harness names the ONNX Runtime the sample must bind; without it the
+        # Windows loader answers with System32's Windows-ML build (API 1..17).
+        build = self._read("scripts/build.py")
+        self.assertIn('if lang == "java"', build)
+        self.assertIn('env["KYLIN_ORT_LIBDIR"] = str(onnx_opt[0])', build)
+
+        sample = SDK_ROOT / "samples" / self._sample_dir()
+        cmd = (sample / "run.cmd").read_text(encoding="utf-8")
+        sh = (sample / "run.sh").read_text(encoding="utf-8")
+        for text, name in ((cmd, "run.cmd"), (sh, "run.sh")):
+            self.assertIn("KYLIN_ORT_LIBDIR", text, name)
+            self.assertIn("-Dkylin.ocr.runtime.lib=", text, name)
+            # A crash log landing in the repo tree is a hygiene violation, so the
+            # runners aim the JVM's error file at the temp dir.
+            self.assertIn("-XX:ErrorFile=", text, name)
+        self.assertIn("onnxruntime.dll", cmd, "run.cmd binds the Windows spelling")
+        self.assertRegex(sh, r"libonnxruntime\.dylib libonnxruntime\.so onnxruntime\.dll")
+        # `if defined A if exist B (x) else (y)` binds `else` to the INNER if: with A
+        # unset, cmd skips the whole statement and the sample "passes" running nothing.
+        # The nested `if` may only ASSIGN the flag; dispatch happens afterwards.
+        nested = [line for line in cmd.splitlines()
+                  if line.startswith("if defined KYLIN_ORT_LIBDIR if exist")]
+        self.assertEqual(len(nested), 1)
+        self.assertRegex(nested[0], r' set "PRELOAD=',
+                         "the nested `if` must only assign the flag")
+        self.assertEqual(len([line for line in cmd.splitlines()
+                              if line.startswith('java "')]), 2,
+                         "exactly one invocation per branch")
+        self.assertIn("if defined PRELOAD goto with_preload", cmd,
+                      "dispatch must not depend on a parenthesized else-block")
+        # The resolved flag must actually reach the JVM, in both runners.
+        self.assertIn('"%PRELOAD%"', cmd)
+        self.assertIn('${PRELOAD:+"$PRELOAD"}', sh)
+
+    def test_wrapper_dispatches_the_argument_array(self):
+        wrapper = self._read(
+            "wrappers/java/src/main/java/tech/kylinlab/kylin/ocr/KylinOcr.java")
+        self.assertIn("(T) h.invokeWithArguments(args)", wrapper)
+        # The comment above `call` QUOTES the broken spelling; only code counts.
+        code = "\n".join(line for line in wrapper.splitlines()
+                         if not line.lstrip().startswith(("*", "//")))
+        self.assertNotIn("h.invoke(args)", code,
+                         "`h.invoke(args)` binds the Object[] as one argument (C02)")
+        self.assertIn("System.load", code)
+        self.assertIn('"kylin.ocr.runtime.lib"', code)
+        # The preload is useless unless it resolves BEFORE the core is loaded.
+        self.assertLess(code.index("preloadDeclaredRuntime();"),
+                        code.index('SymbolLookup.libraryLookup(findLib("kylin_ocr"'),
+                        "the declared runtime must bind before the core is opened")
+
+    def test_release_matrix_claims_java_only_on_the_measured_row(self):
+        native = _github_jobs(self._read(".github/workflows/release.yml"))["build-native"]
+        rows = _matrix_rows(native)
+        claimed = {platform for platform, row in rows.items()
+                   if "java" in [token.strip()
+                                 for token in row.get("e2e-langs", "").split(",")]}
+        self.assertEqual(claimed, self.JAVA_ROWS,
+                         "java ran on windows-x64 only; every other row is unmeasured")
+        for platform, row in rows.items():
+            if row.get("e2e") == "true":
+                self.assertIn("cpp", [token.strip()
+                                      for token in row.get("e2e-langs", "").split(",")],
+                              "%s: an E2E row must still claim cpp" % platform)
+        self.assertIn("--e2e-langs ${{ matrix.e2e-langs }}", _fold_commands(native),
+                      "the E2E gate must use the per-row language set")
+
+    def test_release_gate_provisions_the_toolchain_and_aligns_the_runtime(self):
+        text = self._read(".github/workflows/release.yml")
+        # Scope to the two java steps: asserting a bare `matrix.e2e == true` would be
+        # satisfied by the pre-existing koffi/E2E-gate steps and prove nothing.
+        start = text.index("Provision JDK 22")
+        end = text.index("E2E gate (scripts/build.py test)")
+        self.assertLess(start, end, "the JDK must be provisioned before the gate")
+        java_steps = text[start:end]
+        # `javac --release 22` needs JDK 22 (final FFM); no row ships it preinstalled.
+        self.assertEqual(
+            java_steps.count("matrix.e2e == true && "
+                             "contains(matrix.e2e-langs, 'java')"), 2,
+            "both java steps need the row AND the language guard")
+        self.assertIn("contains(matrix.e2e-langs, 'java') && runner.os == 'Windows'",
+                      java_steps, "the runtime swap is Windows-only")
+        self.assertIn("actions/setup-java@v4", java_steps)
+        self.assertRegex(java_steps, r"java-version:\s*'22'")
+        # Temurin 22 bundles an old msvcp140.dll in bin/, which shadows System32 for
+        # every native dependency and fails ONNX Runtime's DllMain (Win32 1114).
+        self.assertIn("msvcp140.dll", java_steps)
+
+
 class SourceBindingProducerLaneTest(unittest.TestCase):
     """P5-D: the `-any` producer lane must actually emit `swift-any` / `java-any`.
 
