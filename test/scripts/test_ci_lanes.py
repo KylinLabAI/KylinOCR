@@ -349,18 +349,26 @@ class ReleaseGateTests(unittest.TestCase):
 
 
 class TierBRustDesktopCellTest(unittest.TestCase):
-    """Plan §7 P5-C, language `rust`: the Tier B cell is RECORDED BLOCKED, not claimed.
+    """Plan §7 P5-E (R-16): `rust` is claimed exactly where a lane can build it.
 
-    Measured on windows-x64 (2026-11-08, `--threads 1`): C01 0.9 s, but C02–C04 take
-    ~30 s each, and the 13-case inventory was still CPU-bound when the run was killed
-    at 536 s — its TOTAL duration is unmeasured, not "cannot finish" (the same harness
-    ran `go` and `node` to completion; plan R-16). Registering `rust` now would call a
-    row green without ever having measured the full inventory, so no lane may claim
-    the cell until the slowdown is root-caused and the inventory is measured: this
-    contract fails on `--lang`/`--e2e-langs` registration (in either argparse spelling)
-    and on a direct sample invocation, so the fix has to land together with the
-    registration and its measured evidence.
+    R-16 root cause (measured on windows-x64, 2026-11-08, `--threads 1`):
+    the sample loaded a fresh `Library` for every case and dropped it at the end
+    of that case, which unloaded ONNX Runtime; the next case's first engine
+    creation then repaid ORT's ~20 s initialization. A single process-wide handle
+    (C01 still performs its own `Library::load` to exercise the load path) drops
+    the 13-case inventory from 471.3 s to 231.8 s, all 13 cases passing — the
+    same order as `cpp` (385.4 s for 14 cases), not the ~200x the per-case-process
+    measurement implied.
+
+    `rust` needs cargo only (no cgo, no system C compiler), and the GitHub desktop
+    images ship Rust stable, so it joins the cell on windows-x64, linux-x64 and
+    darwin-arm64 — the rows plan §6.1 lists it for. darwin-x64's required set has
+    no rust. No Woodpecker lane runs the rust E2E sample (the Windows agents carry
+    cargo but do not claim the cell; the Intel macOS agent carries no cargo), so
+    none of them may claim it.
     """
+
+    RUST_ROWS = {"darwin-arm64", "linux-x64", "windows-x64"}
 
     def _read(self, rel):
         return (SDK_ROOT / rel).read_text(encoding="utf-8")
@@ -375,21 +383,56 @@ class TierBRustDesktopCellTest(unittest.TestCase):
         self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
         self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
 
-    def test_no_lane_claims_the_blocked_rust_cell(self):
+    def test_the_sample_holds_one_library_for_the_process(self):
+        """R-16 regression pin: no case may re-load (and therefore unload) the core.
+
+        `Library::load` in `run()` is the process-wide handle and C01's own load is
+        the load-path check; a third occurrence means a case is back to the per-case
+        pattern that re-initialized ONNX Runtime every case.
+        """
+        source = (SDK_ROOT / "samples" / self._sample_dir() / "src" / "main.rs").read_text(
+            encoding="utf-8")
+        self.assertEqual(source.count("Library::load"), 2,
+                         "expected one process-wide load plus C01's load-path check")
+        self.assertIn("library: Library", source,
+                      "Context must own the shared handle")
+
+    def test_github_release_rows_claim_rust_where_cargo_exists(self):
+        text = self._read(".github/workflows/release.yml")
+        rows = _matrix_rows(_github_jobs(text)["build-native"])
+        e2e_rows = {platform: row for platform, row in rows.items()
+                    if row.get("e2e") == "true"}
+        self.assertTrue(e2e_rows, "expected E2E rows in build-native")
+        for platform, row in e2e_rows.items():
+            self.assertIn("e2e-langs", row,
+                          "%s: an E2E row must declare e2e-langs" % platform)
+            languages = [token.strip() for token in row["e2e-langs"].split(",")]
+            self.assertIn("cpp", languages, "%s: the cpp cell always runs" % platform)
+            if platform in self.RUST_ROWS:
+                self.assertIn("rust", languages,
+                              "%s: rust is required on this row (plan §6.1)" % platform)
+            else:
+                self.assertNotIn("rust", languages,
+                                 "%s: the required language set has no rust" % platform)
+        self.assertIn("--e2e-langs ${{ matrix.e2e-langs }}", _fold_commands(text),
+                      "the E2E gate must use the per-row language set")
+
+    def test_woodpecker_lanes_do_not_claim_rust(self):
         sample = self._sample_dir()
         for path in _lane_files():
+            if ".woodpecker" not in path.parts:
+                continue
             rel = path.relative_to(SDK_ROOT)
             for command in _fold_commands(path.read_text(encoding="utf-8")).splitlines():
-                # Running the sample anywhere (even outside `build.py test`) is
-                # the claim this record forbids.
                 self.assertNotIn(sample, command,
-                                 "%s: the rust cell is blocked, not runnable" % rel)
+                                 "%s: no Woodpecker lane runs the rust E2E sample" % rel)
                 if not _TEST_COMMAND.search(command):
                     continue
                 for segment in _test_segments(command):
                     for flag in ("--e2e-langs", "--lang"):
                         self.assertNotIn("rust", _flag_values(segment, flag),
-                                         "%s: the rust cell is blocked, not runnable" % rel)
+                                         "%s: no Woodpecker lane runs the rust E2E sample"
+                                         % rel)
 
 
 class TierBGoDesktopCellTest(unittest.TestCase):
@@ -477,7 +520,8 @@ class TierBNodeDesktopCellTest(unittest.TestCase):
     agent carries no node/npm (the release-hub Linux agent compiles nothing), so no
     Woodpecker lane may claim it. Measured on windows-x64 2026-11-08: 15 pass /
     0 fail / 0 skip / 3 n/a in ~8 min 31 s for the `cpp,node` gate — genuinely
-    green, but in the same per-case cost regime as `go`/`rust` (plan R-16).
+    green; its own per-case cost was not re-profiled in P5-E (R-16 was the rust
+    sample's handle lifetime, not the binding boundary).
     """
 
     # The currently schedulable desktop rows; extend this when the planned
