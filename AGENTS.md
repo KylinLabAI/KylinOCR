@@ -244,15 +244,16 @@ Rules:
 This SDK ships Dart/Flutter and Python wrappers + example packages. The toolchain
 needed to lint and test them locally is installed and shared across projects:
 
-- **Flutter SDK**: `~/tool/flutter` (Flutter 3.44.7, Dart 3.12.2). Satisfies the
+- **Flutter SDK**: `~/dev-tools/flutter-3.47.2` (Flutter 3.47.2, Dart 3.13.2) — the single
+  canonical install on this host and on the Windows builder. Satisfies the
   package constraints `sdk: ^3.5.0` / `flutter: >=3.24.0`. Note: mirror-resolved
   transitive deps (e.g. `ffi 2.2.0`, `vm_service 15.3.0`, `test_api 0.7.11`) raise
   the *effective* minimum to Dart ≥3.10 for `wrappers/dart` and
   `examples/dart_with_wrapper`, and ≥3.7 for `examples/dart_with_core`; the
-  installed 3.12.2 SDK satisfies all of them.
+  installed 3.13.2 SDK satisfies all of them.
 - On a fresh shell it is already on `PATH` via the block added to `~/.zshrc`
   (plain `flutter` command). HarmonyOS builds use the separate `flutter_ohos()`
-  shell function (OpenHarmony fork at `~/tool/flutter_ohos`); never mix the two
+  shell function (OpenHarmony fork at `~/dev-tools/flutter_ohos`); never mix the two
   for the same build.
 - Upstream `storage.googleapis.com` is unreachable in this environment, so pub/
   engine fetches use the China mirror via env vars exported in `~/.zshrc`:
