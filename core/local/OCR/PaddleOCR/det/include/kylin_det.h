@@ -13,7 +13,7 @@
 // is implemented in pure C++ without OpenCV.
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

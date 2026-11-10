@@ -1,0 +1,24 @@
+// CKylinOCR — the clang module over the KylinOCR public C ABI headers.
+//
+// ONE module for the whole public ABI so the Swift binding imports the REAL
+// declarations (struct layouts, function signatures) instead of hand-written
+// mirrors that drift (kylin-sdk-architecture.md §4: "Swift | C interop (clang
+// module)"). The internal C++ helpers under common/ (kylin_image.h,
+// kylin_geometry.h, kylin_log.h, kylin_ort_path.h) are NOT part of the public
+// ABI and are deliberately not declared here.
+//
+// The header tree this map reads is STAGED, not committed: the canonical
+// sources stay `core/local/**/include`, and `scripts/build.py`
+// (stage_swift_module_headers) copies those committed headers into include/ —
+// before the swift e2e cell runs a sample, and when the `swift-any` package
+// is assembled. A raw `swift build` with no prior staging step fails loudly
+// (include/ is gitignored, so the header files are absent), the same
+// "build --lang cpp first" contract the cpp sample has.
+module CKylinOCR {
+    header "include/kylin/cls/kylin_cls.h"
+    header "include/kylin/det/kylin_det.h"
+    header "include/kylin/rec/kylin_rec.h"
+    header "include/kylin/ocr/kylin_ocr.h"
+    header "include/kylin/common/kylin_abi.h"
+    export *
+}

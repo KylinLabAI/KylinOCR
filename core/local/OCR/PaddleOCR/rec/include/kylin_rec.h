@@ -11,7 +11,7 @@
 // with CTC greedy decoding.
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

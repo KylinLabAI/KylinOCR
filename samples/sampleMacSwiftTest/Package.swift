@@ -1,12 +1,14 @@
 // swift-tools-version:5.9
 // Wrapper-driven Swift E2E runner for the KylinOCR SDK (Phase 1).
 //
-// NOTE: authored without a Swift toolchain on this host — compile/run is
-// unverified. The code intentionally mirrors the Dart sample mechanically.
+// The platform floor must be >= the wrapper product's (.macOS(.v11)): SwiftPM
+// derives the executable's floor from the dependency otherwise and refuses to
+// resolve at all.
 import PackageDescription
 
 let package = Package(
     name: "SampleMacSwiftTest",
+    platforms: [.macOS(.v11)],
     dependencies: [
         // For path dependencies SwiftPM derives the identity from the last
         // path component, hence the product reference uses `package: "swift"`.

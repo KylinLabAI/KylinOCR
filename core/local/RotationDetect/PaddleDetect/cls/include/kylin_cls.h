@@ -10,7 +10,7 @@
 // interop (JNI / C interop / P-Invoke / NAPI).
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

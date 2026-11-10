@@ -5,9 +5,6 @@
 // oracle: it reports measured values and test/e2e/run_e2e.py compares them
 // with golden.json.
 //
-// NOTE: no Swift toolchain exists on the authoring host, so this file is
-// compile/run UNVERIFIED. It intentionally tracks bin/main.dart mechanically.
-//
 // Exit codes: 0 all cases pass, 3 at least one case failed (JSON still written),
 // 2 usage/load/infrastructure failure.
 #if canImport(Darwin)
@@ -17,6 +14,9 @@ import Glibc
 #endif
 import Foundation
 import Dispatch
+
+// The wrapper-under-test (SwiftPM path dependency, package "swift").
+import KylinOCR
 
 let schemaName = "kylinocr-e2e/v1"
 let sampleName = "sampleMacSwiftTest"
@@ -939,18 +939,24 @@ struct Options {
 func parseOptions() -> Options {
     var options = Options()
     var iterator = CommandLine.arguments.dropFirst().makeIterator()
+    // Swift 6: `?? die(...)` no longer typechecks (Never is not inferred as
+    // the Wrapped type), so the missing-value bail lives in this helper.
+    func next(_ message: String) -> String {
+        guard let value = iterator.next() else { die(message) }
+        return value
+    }
     while let arg = iterator.next() {
         switch arg {
         case "--fixtures":
-            options.fixtures = iterator.next() ?? die("missing value for \(arg)")
+            options.fixtures = next("missing value for \(arg)")
         case "--models":
-            options.models = iterator.next() ?? die("missing value for \(arg)")
+            options.models = next("missing value for \(arg)")
         case "--lib-dir":
-            options.libDir = iterator.next() ?? die("missing value for \(arg)")
+            options.libDir = next("missing value for \(arg)")
         case "--out":
-            options.out = iterator.next() ?? die("missing value for \(arg)")
+            options.out = next("missing value for \(arg)")
         case "--case":
-            options.onlyCase = iterator.next() ?? die("missing value for \(arg)")
+            options.onlyCase = next("missing value for \(arg)")
         case "--threads":
             options.threads = Int(iterator.next() ?? "") ?? 4
         case "--help", "-h":

@@ -113,3 +113,8 @@ samples/sampleWinGoTest/bin/
 # scripts/sync_ios_core.sh at build time (see scripts/sync_ios_core.sh). Never
 # commit this copy — always edit core/native/ios/KylinOcrCore.swift.
 wrappers/dart/ios/Classes/KylinOcrCore.swift
+
+# Swift clang module headers: staged from the built core into the package by
+# scripts/build.py (stage_swift_module_headers); the canonical sources stay
+# core/local/**/include and the module map is committed.
+wrappers/swift/Sources/CKylinOCR/include/
