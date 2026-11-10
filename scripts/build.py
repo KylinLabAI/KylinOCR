@@ -1584,6 +1584,73 @@ def _swift_check(stage):
     run([swift, "package", "dump-package"], cwd=stage)
 
 
+# The clang module surface (wrappers/swift/Sources/CKylinOCR/module.modulemap)
+# declares the public C headers; this maps each declared module header to its
+# CANONICAL source under core/local. The staged copy inside the Swift package is
+# a generated artifact (gitignored): one source of truth, no hand-maintained
+# second copy to drift (the F-02 class the module exists to remove). A headline
+# declared in the map without a rule here fails the build, not silently.
+SWIFT_MODULE_HEADER_SOURCES = {
+    "include/kylin/cls/kylin_cls.h":
+        "core/local/RotationDetect/PaddleDetect/cls/include/kylin_cls.h",
+    "include/kylin/det/kylin_det.h":
+        "core/local/OCR/PaddleOCR/det/include/kylin_det.h",
+    "include/kylin/rec/kylin_rec.h":
+        "core/local/OCR/PaddleOCR/rec/include/kylin_rec.h",
+    "include/kylin/ocr/kylin_ocr.h":
+        "core/local/OCR/PaddleOCR/include/kylin_ocr.h",
+    "include/kylin/common/kylin_abi.h":
+        "core/local/common/include/kylin_abi.h",
+}
+
+# Path of the Swift package's C target (the module map + the staged headers).
+SWIFT_MODULE_TARGET = Path("wrappers") / "swift" / "Sources" / "CKylinOCR"
+
+
+def stage_swift_module_headers():
+    """Stage the public C headers into the Swift package's clang module tree.
+
+    The committed module map reads `include/kylin/...` inside the package; those
+    files are generated HERE from the canonical core headers (never hand-copied).
+    Runs before the swift sample builds (e2e) and whenever the swift-any package
+    is assembled — including its structural check — so the package that ships and
+    the package the sample compiles are the same tree.
+    """
+    package_root = REPO_ROOT / SWIFT_MODULE_TARGET
+    module_map = package_root / "module.modulemap"
+    if not module_map.is_file():
+        fail("swift: the module map is missing (%s)" % module_map)
+    if DRY_RUN:
+        log("  [dry-run] would stage the swift module headers")
+        return
+    declared = re.findall(r'^\s*header\s+"([^"]+)"', module_map.read_text(
+        encoding="utf-8"), re.MULTILINE)
+    if not declared:
+        fail("swift: %s declares no headers — the module has no surface"
+             % module_map)
+    unmapped = [name for name in declared if name not in SWIFT_MODULE_HEADER_SOURCES]
+    if unmapped:
+        fail("swift: the module map declares %s but no canonical source is "
+             "registered in SWIFT_MODULE_HEADER_SOURCES — keep the two in sync"
+             % ", ".join(unmapped))
+    stale = [name for name in SWIFT_MODULE_HEADER_SOURCES if name not in declared]
+    if stale:
+        fail("swift: SWIFT_MODULE_HEADER_SOURCES registers %s but the module map "
+             "never declares it — keep the two in sync" % ", ".join(stale))
+    dest_root = package_root / "include"
+    if dest_root.is_dir():
+        rmtree(dest_root)
+    for name in declared:
+        source = REPO_ROOT / SWIFT_MODULE_HEADER_SOURCES[name]
+        if not source.is_file():
+            fail("swift: the canonical header for %s is missing (%s)"
+                 % (name, source))
+        destination = package_root / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(source), str(destination))
+    log("  swift: staged %d module headers from core/local" % len(declared))
+
+
 # The `java` binding calls the FINAL Panama API (`java.lang.foreign`, JEP 454), which
 # is standard from JDK 22. A JDK 21 `javac` rejects `--release 22` outright, and the
 # JDK 21 PREVIEW spelling of the same API differs (the final `allocateFrom`/`getString`
@@ -2154,7 +2221,11 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
     if lang == "swift":
         if phase == "build":
             # `swift-any`: the SwiftPM SOURCE package, same shape as rust/go/node
-            # (`core` is a separate per-platform asset, so nothing native is embedded).
+            # (`core` is a separate per-platform asset, so nothing native is
+            # embedded). The clang module headers are staged from the canonical
+            # core headers into the package BEFORE it is copied, so the shipped
+            # tree carries them (and never hand-maintains a second copy).
+            stage_swift_module_headers()
             assemble_source_binding_package(
                 root, version, "swift", REPO_ROOT / "wrappers" / "swift",
                 ("bin", ".build", ".git", ".DS_Store"), _swift_check)
@@ -2803,6 +2874,11 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
             log("  skip [e2e %s]: no staged core at %s — %s"
                 % (lang, stage_lib, core_fix))
         return None
+    if lang == "swift":
+        # The sample builds the Swift package when it runs (`swift run` via
+        # run.sh); the CKylinOCR module reads the public C headers staged from
+        # the canonical core sources into the package tree.
+        stage_swift_module_headers()
     outcome = root / "test" / "e2e" / (lang + ".json")
     outcome.parent.mkdir(parents=True, exist_ok=True)
     cmd = [

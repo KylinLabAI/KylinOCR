@@ -18,7 +18,7 @@
 // this pipeline. See RotationDetect/PaddleDetect/cls/ for the cls API.
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

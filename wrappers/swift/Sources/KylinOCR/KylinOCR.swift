@@ -1,4 +1,21 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+// The public C ABI surface — struct layouts, function signatures, the frozen
+// ABI contract (kylin/common/kylin_abi.h). Everything the old hand-written
+// binding mirrored (offset constants, @convention(c) typealiases) comes from
+// this module now; nothing here re-declares the ABI.
+import CKylinOCR
+
+// The C-side types under module-qualified aliases: the public Swift structs
+// below deliberately keep the consumer-facing names (`KylinOcrResult` …), so
+// the C struct is referenced through these aliases everywhere in this file.
+typealias COcrResult = CKylinOCR.KylinOcrResult
+typealias CTextBox = CKylinOCR.KylinTextBox
 
 /// A single OCR result — the Swift-side mirror of the C `KylinOcrResult`.
 public struct KylinOcrResult {
@@ -24,7 +41,7 @@ public enum KylinOcrError: Error {
 public struct KylinTextBox {
     public let x: [Float]   // 4 corner x coordinates (clockwise from top-left)
     public let y: [Float]   // 4 corner y coordinates
-    public let score: Float // detection confidence (0.0 – 1.0)
+    public let score: Float // detection confidence (0.0–1.0)
     public init(x: [Float], y: [Float], score: Float) {
         self.x = x
         self.y = y
@@ -34,8 +51,8 @@ public struct KylinTextBox {
 
 /// A single-line recognition result — text + average confidence.
 public struct KylinRecResult {
-    public let text: String      // recognized UTF-8 text
-    public let confidence: Float // 0.0 – 1.0
+    public let text: String      // recognized text
+    public let confidence: Float // average confidence
     public init(text: String, confidence: Float) {
         self.text = text
         self.confidence = confidence
@@ -43,107 +60,110 @@ public struct KylinRecResult {
 }
 
 /// Thin Swift binding over `libkylin_ocr` + `libkylin_cls` + `libkylin_det`
-/// + `libkylin_rec` (C ABI).
+/// + `libkylin_rec` (C ABI, imported through the CKylinOCR clang module).
 ///
 /// All OCR computation happens in the native core. This wrapper only:
 ///  - locates & loads the prebuilt libraries (via `dlopen`, search path or an
 ///    explicit directory the consumer staged),
-///  - marshals Swift buffers to/from C pointers, and
+///  - marshals Swift buffers to/from C, and
 ///  - maps the core's `last_error_message()` into Swift.
 ///
-/// Layout of the C `KylinOcrResult` (derived from kylin_ocr.h):
-///   box[8]    : offset 0   (32 bytes)
-///   text_len  : offset 32  (4 bytes, authoritative UTF-8 length)
-///   text[1024]: offset 36  (1024 bytes, UTF-8)
-///   confidence: offset 1060 (4 bytes)  → structSize = 1064
+/// The ABI layout (`KylinOcrResult` / `KylinTextBox` sizes and offsets) is read
+/// from the module — a layout change that forgets this binding breaks the
+/// load-time probe instead of corrupting results at runtime (kylin-sdk-
+/// architecture.md §2.2 / §4). The per-symbol `@convention(c)` call types are
+/// transcribed once in ABI order; the C-side export set they mirror (25
+/// symbols, version-1 contract) is pinned by `test/scripts/test_abi_contract.py`
+/// and the e2e C19 case.
 public final class KylinOcr {
 
-    // MARK: - C function signatures (matching core/local/.../kylin_ocr.h)
+    // MARK: - Layout primitives (from the module — no hardcoded offsets)
 
-    private typealias CCreate = @convention(c) (
-        UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?
-    ) -> OpaquePointer?
+    /// `sizeof(KylinOcrResult)` and the field offsets, as the compiler sees
+    /// them for the target being built.
+    static var ocrResultSize: Int { MemoryLayout<COcrResult>.size }
+    static var textBoxSize: Int { MemoryLayout<CTextBox>.size }
+    private static var textOffset: Int {
+        MemoryLayout<COcrResult>.offset(of: \COcrResult.text)!
+    }
 
-    private typealias CRecognize = @convention(c) (
-        OpaquePointer?, UnsafePointer<UInt8>?, CInt, CInt,
-        UnsafeMutableRawPointer?, CInt, UnsafeMutablePointer<CInt>?
-    ) -> CInt
+    /// `char text[1024]` in `KylinOcrResult` (the contract's byte capacity).
+    private static var textCapacity: Int {
+        // The `text` field is exactly the bytes between it and the trailing
+        // `confidence` field — layout-queried, never a pasted 1024.
+        MemoryLayout<COcrResult>.offset(of: \COcrResult.confidence)!
+            - KylinOcr.textOffset
+    }
 
-    private typealias CDestroy = @convention(c) (OpaquePointer?) -> Void
-
-    private typealias CLastError = @convention(c) () -> UnsafePointer<CChar>?
-
-    private typealias ClsCreate = @convention(c) (UnsafePointer<CChar>?) -> OpaquePointer?
-    private typealias ClsClassify = @convention(c) (
-        OpaquePointer?, UnsafePointer<UInt8>?, CInt, CInt
-    ) -> CInt
-    private typealias ClsDestroy = @convention(c) (OpaquePointer?) -> Void
-
-    private typealias CRotate180 = @convention(c) (
-        UnsafePointer<UInt8>?, CInt, CInt, UnsafeMutableRawPointer?
-    ) -> Void
-
-    private typealias DetCreate = @convention(c) (UnsafePointer<CChar>?) -> OpaquePointer?
-    private typealias DetDetect = @convention(c) (
-        OpaquePointer?, UnsafePointer<UInt8>?, CInt, CInt,
-        UnsafeMutableRawPointer?, CInt, UnsafeMutablePointer<CInt>?
-    ) -> CInt
-    private typealias DetDestroy = @convention(c) (OpaquePointer?) -> Void
-
-    private typealias RecCreate = @convention(c) (
-        UnsafePointer<CChar>?, UnsafePointer<CChar>?
-    ) -> OpaquePointer?
-    private typealias RecRecognize = @convention(c) (
-        OpaquePointer?, UnsafePointer<UInt8>?, CInt, CInt,
-        UnsafeMutableRawPointer?, CInt, UnsafeMutablePointer<Float>?
-    ) -> CInt
-    private typealias RecDestroy = @convention(c) (OpaquePointer?) -> Void
-
-    // MARK: - C struct layouts (derived from kylin_ocr.h / kylin_det.h)
-
-    private static let floatSize = MemoryLayout<Float>.size
-    private static let int32Size = MemoryLayout<Int32>.size
-
-    static let boxBytes = 8 * floatSize
-    static let textLenOffset = boxBytes
-    static let textOffset = textLenOffset + int32Size
-    /// ABI constant: `char text[1024]` in `KylinOcrResult` (kylin_ocr.h).
-    static let textCapacity = 1024
-    static let confidenceOffset = textOffset + textCapacity
-    static let structSize = confidenceOffset + floatSize
-
-    static let textBoxYOffset = 4 * floatSize
-    static let textBoxScoreOffset = textBoxYOffset + 4 * floatSize
-    static let textBoxSize = textBoxScoreOffset + floatSize
-
-    // MARK: - Loaded symbols
+    // MARK: - Loaded libraries
 
     private let ocrLib: UnsafeMutableRawPointer
     private let clsLib: UnsafeMutableRawPointer?
     private let detLib: UnsafeMutableRawPointer
     private let recLib: UnsafeMutableRawPointer
 
-    private let create: CCreate
-    private let recognize: CRecognize
-    private let destroy: CDestroy
-    private let lastError: CLastError
+    // MARK: - Resolved symbols (cast to the ABI's C-call form)
 
-    private let clsCreate: ClsCreate?
-    private let clsClassify: ClsClassify?
-    private let clsDestroy: ClsDestroy?
-    private let clsLastError: CLastError?
+    // The stored type of each `let` is the ABI signature in `@convention(c)`
+    // form: the C loader can only hand out a thin C function pointer, and
+    // Swift's *generic* metadata for a module-imported C function is a thick
+    // (context) value, so the cast target must come from the assignment's
+    // `@convention(c)` type here — never from a generic function-value anchor.
+    // Signatures stay transcribed in ABI order; `test_abi_contract.py` + the
+    // e2e C19 case keep the 25-symbol export set pinned from the core side.
+    private let create: @convention(c) (
+        UnsafePointer<CChar>?, UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?) -> OpaquePointer?
+    private let recognize: @convention(c) (
+        OpaquePointer?, UnsafePointer<UInt8>?, Int32, Int32,
+        UnsafeMutablePointer<COcrResult>?, Int32,
+        UnsafeMutablePointer<Int32>?) -> Int32
+    private let destroy: @convention(c) (OpaquePointer?) -> Void
+    private let lastError: @convention(c) () -> UnsafePointer<CChar>?
+    private let abiVersionFn: @convention(c) () -> Int32
+    private let resetLastErrorFn: @convention(c) () -> Void
+    private let rotate180: @convention(c) (
+        UnsafePointer<UInt8>?, Int32, Int32,
+        UnsafeMutablePointer<UInt8>?) -> Void
 
-    private let rotate180: CRotate180
+    private let clsCreate: (@convention(c) (
+        UnsafePointer<CChar>?) -> OpaquePointer?)?
+    private let clsClassify: (@convention(c) (
+        OpaquePointer?, UnsafePointer<UInt8>?, Int32, Int32) -> Int32)?
+    private let clsDestroy: (@convention(c) (OpaquePointer?) -> Void)?
+    private let clsLastError: (@convention(c) () -> UnsafePointer<CChar>?)?
 
-    private let detCreate: DetCreate
-    private let detDetect: DetDetect
-    private let detDestroy: DetDestroy
-    private let detLastError: CLastError
+    private let detCreate: @convention(c) (
+        UnsafePointer<CChar>?) -> OpaquePointer?
+    private let detDetect: @convention(c) (
+        OpaquePointer?, UnsafePointer<UInt8>?, Int32, Int32,
+        UnsafeMutablePointer<CTextBox>?, Int32,
+        UnsafeMutablePointer<Int32>?) -> Int32
+    private let detDestroy: @convention(c) (OpaquePointer?) -> Void
+    private let detLastError: @convention(c) () -> UnsafePointer<CChar>?
 
-    private let recCreate: RecCreate
-    private let recRecognize: RecRecognize
-    private let recDestroy: RecDestroy
-    private let recLastError: CLastError
+    private let recCreate: @convention(c) (
+        UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> OpaquePointer?
+    private let recRecognize: @convention(c) (
+        OpaquePointer?, UnsafePointer<UInt8>?, Int32, Int32,
+        UnsafeMutablePointer<CChar>?, Int32,
+        UnsafeMutablePointer<Float>?) -> Int32
+    private let recDestroy: @convention(c) (OpaquePointer?) -> Void
+    private let recLastError: @convention(c) () -> UnsafePointer<CChar>?
+
+    /// Resolves `name` on `handle` and casts the thin C function pointer to
+    /// `T`. `T` is supplied by the assignment context (a `@convention(c)`
+    /// bound property type) — a plain/thick Swift function type can never be
+    /// the bit-cast target of a dlsym pointer, so the only valid inference is
+    /// the caller's declared C-call form.
+    private static func symbol<T>(
+        _ name: String, on handle: UnsafeMutableRawPointer
+    ) throws -> T {
+        guard let pointer = dlsym(handle, name) else {
+            throw KylinOcrError.symbolNotFound(name)
+        }
+        return unsafeBitCast(pointer, to: T.self)
+    }
 
     /// Loads the native libraries.
     /// - Parameter libDir: optional directory containing `libkylin_ocr`,
@@ -165,53 +185,40 @@ public final class KylinOcr {
         }
         recLib = recHandle
 
-        func sym<T>(_ name: String) throws -> T {
-            guard let p = dlsym(ocrLib, name) else {
-                throw KylinOcrError.symbolNotFound(name)
-            }
-            return unsafeBitCast(p, to: T.self)
-        }
-        create = try sym("kylin_ocr_create")
-        recognize = try sym("kylin_ocr_recognize")
-        destroy = try sym("kylin_ocr_destroy")
-        lastError = try sym("kylin_ocr_last_error_message")
-        rotate180 = try sym("kylin_image_rotate180")
+        create = try KylinOcr.symbol("kylin_ocr_create", on: ocrLib)
+        recognize = try KylinOcr.symbol("kylin_ocr_recognize", on: ocrLib)
+        destroy = try KylinOcr.symbol("kylin_ocr_destroy", on: ocrLib)
+        lastError = try KylinOcr.symbol("kylin_ocr_last_error_message", on: ocrLib)
+        // TODO-003's frozen-contract surface: wrong-version-core detection at
+        // load time, and an explicit error reset for bracketing a call.
+        abiVersionFn = try KylinOcr.symbol("kylin_ocr_abi_version", on: ocrLib)
+        resetLastErrorFn = try KylinOcr.symbol("kylin_ocr_reset_last_error",
+                                               on: ocrLib)
+        rotate180 = try KylinOcr.symbol("kylin_image_rotate180", on: ocrLib)
 
         if let cls = clsLib {
-            func csym<T>(_ name: String) -> T? {
-                guard let p = dlsym(cls, name) else { return nil }
-                return unsafeBitCast(p, to: T.self)
-            }
-            clsCreate = csym("kylin_cls_create")
-            clsClassify = csym("kylin_cls_classify")
-            clsDestroy = csym("kylin_cls_destroy")
-            clsLastError = csym("kylin_cls_last_error_message")
+            clsCreate = try? KylinOcr.symbol("kylin_cls_create", on: cls)
+            clsClassify = try? KylinOcr.symbol("kylin_cls_classify", on: cls)
+            clsDestroy = try? KylinOcr.symbol("kylin_cls_destroy", on: cls)
+            clsLastError = try? KylinOcr.symbol("kylin_cls_last_error_message",
+                                                on: cls)
         } else {
-            clsCreate = nil; clsClassify = nil; clsDestroy = nil; clsLastError = nil
+            clsCreate = nil; clsClassify = nil; clsDestroy = nil
+            clsLastError = nil
         }
 
         // det/rec symbols live on their own library handles (never the ocr lib).
-        func dsym<T>(_ name: String) throws -> T {
-            guard let p = dlsym(detLib, name) else {
-                throw KylinOcrError.symbolNotFound(name)
-            }
-            return unsafeBitCast(p, to: T.self)
-        }
-        detCreate = try dsym("kylin_det_create")
-        detDetect = try dsym("kylin_det_detect")
-        detDestroy = try dsym("kylin_det_destroy")
-        detLastError = try dsym("kylin_det_last_error_message")
+        detCreate = try KylinOcr.symbol("kylin_det_create", on: detLib)
+        detDetect = try KylinOcr.symbol("kylin_det_detect", on: detLib)
+        detDestroy = try KylinOcr.symbol("kylin_det_destroy", on: detLib)
+        detLastError = try KylinOcr.symbol("kylin_det_last_error_message",
+                                           on: detLib)
 
-        func rsym<T>(_ name: String) throws -> T {
-            guard let p = dlsym(recLib, name) else {
-                throw KylinOcrError.symbolNotFound(name)
-            }
-            return unsafeBitCast(p, to: T.self)
-        }
-        recCreate = try rsym("kylin_rec_create")
-        recRecognize = try rsym("kylin_rec_recognize")
-        recDestroy = try rsym("kylin_rec_destroy")
-        recLastError = try rsym("kylin_rec_last_error_message")
+        recCreate = try KylinOcr.symbol("kylin_rec_create", on: recLib)
+        recRecognize = try KylinOcr.symbol("kylin_rec_recognize", on: recLib)
+        recDestroy = try KylinOcr.symbol("kylin_rec_destroy", on: recLib)
+        recLastError = try KylinOcr.symbol("kylin_rec_last_error_message",
+                                           on: recLib)
     }
 
     deinit {
@@ -223,11 +230,20 @@ public final class KylinOcr {
 
     // MARK: - Public API
 
+    /// The frozen C ABI major version of the loaded core
+    /// (`KYLIN_ABI_VERSION_MAJOR`, kylin/common/kylin_abi.h). Consumers may
+    /// assert it to detect a wrong-version core at load time.
+    public var abiVersionValue: Int32 { abiVersionFn() }
+
     /// Last error message from the native ocr module (thread-local).
     public var lastErrorMessage: String? {
         guard let p = lastError() else { return nil }
         return String(cString: p)
     }
+
+    /// Clears the ocr module's thread-local last error, so a caller can
+    /// bracket a call and test whether it failed on this thread.
+    public func resetLastError() { resetLastErrorFn() }
 
     /// Last error message from the native det module (thread-local).
     public var detLastErrorMessage: String? {
@@ -262,29 +278,25 @@ public final class KylinOcr {
     /// Returns nil on error.
     public func detect(engine: OpaquePointer, rgb: [UInt8], width: Int, height: Int,
                        maxBoxes: Int) -> [KylinTextBox]? {
-        let outPtr = UnsafeMutableRawPointer.allocate(
-            byteCount: KylinOcr.textBoxSize * maxBoxes, alignment: 4)
-        defer { outPtr.deallocate() }
-        var outCount: CInt = 0
-        let ret = rgb.withUnsafeBytes { ptr in
-            detDetect(engine, ptr.bindMemory(to: UInt8.self), CInt(width), CInt(height),
-                      outPtr, CInt(maxBoxes), &outCount)
+        // The buffer and its stride come from the module's view of KylinTextBox;
+        // nothing here assumes 36 bytes or a 16-byte y offset.
+        let boxes = UnsafeMutablePointer<CTextBox>.allocate(capacity: maxBoxes)
+        defer { boxes.deallocate() }
+        var outCount: Int32 = 0
+        let ret = rgb.withUnsafeBufferPointer { ptr in
+            detDetect(engine, ptr.baseAddress, Int32(width), Int32(height),
+                      boxes, Int32(maxBoxes), &outCount)
         }
         if ret != 0 { return nil }
 
-        var boxes: [KylinTextBox] = []
+        var converted: [KylinTextBox] = []
         for i in 0..<Int(outCount) {
-            let base = outPtr + i * KylinOcr.textBoxSize
-            let xPtr = base.bindMemory(to: Float.self, capacity: 4)
-            let yPtr = (base + KylinOcr.textBoxYOffset)
-                .bindMemory(to: Float.self, capacity: 4)
-            let x = (0..<4).map { xPtr[$0] }
-            let y = (0..<4).map { yPtr[$0] }
-            let score = (base + KylinOcr.textBoxScoreOffset)
-                .bindMemory(to: Float.self, capacity: 1).pointee
-            boxes.append(KylinTextBox(x: x, y: y, score: score))
+            let box = boxes[i]
+            converted.append(KylinTextBox(x: [box.x.0, box.x.1, box.x.2, box.x.3],
+                                      y: [box.y.0, box.y.1, box.y.2, box.y.3],
+                                      score: box.score))
         }
-        return boxes
+        return converted
     }
 
     /// Creates a rec (text recognition) engine. Returns nil on failure.
@@ -302,19 +314,17 @@ public final class KylinOcr {
     /// Returns nil on error.
     public func recognizeLine(engine: OpaquePointer, rgb: [UInt8], width: Int,
                               height: Int, outTextSize: Int) -> KylinRecResult? {
-        let textPtr = UnsafeMutableRawPointer.allocate(
-            byteCount: outTextSize, alignment: 1)
+        let textPtr = UnsafeMutablePointer<CChar>.allocate(capacity: outTextSize)
         defer { textPtr.deallocate() }
         var confidence: Float = 0
-        let ret = rgb.withUnsafeBytes { ptr in
-            recRecognize(engine, ptr.bindMemory(to: UInt8.self), CInt(width), CInt(height),
-                         textPtr, CInt(outTextSize), &confidence)
+        let ret = rgb.withUnsafeBufferPointer { ptr in
+            recRecognize(engine, ptr.baseAddress, Int32(width), Int32(height),
+                         textPtr, Int32(outTextSize), &confidence)
         }
         if ret != 0 { return nil }
 
-        let chars = textPtr.bindMemory(to: CChar.self, capacity: outTextSize)
         var len = 0
-        while len < outTextSize && chars[len] != 0 { len += 1 }
+        while len < outTextSize && textPtr[len] != 0 { len += 1 }
         let bytes = UnsafeRawBufferPointer(start: textPtr, count: len)
         return KylinRecResult(text: String(bytes: bytes, encoding: .utf8) ?? "",
                               confidence: confidence)
@@ -331,8 +341,8 @@ public final class KylinOcr {
     /// Classify text direction: 0 = upright, 1 = upside-down, nil = unavailable/error.
     public func classifyDirection(engine: OpaquePointer, rgb: [UInt8], width: Int, height: Int) -> Int? {
         guard let run = clsClassify else { return nil }
-        return rgb.withUnsafeBytes { ptr in
-            Int(run(engine, ptr.bindMemory(to: UInt8.self), CInt(width), CInt(height)))
+        return rgb.withUnsafeBufferPointer { ptr in
+            Int(run(engine, ptr.baseAddress, Int32(width), Int32(height)))
         }
     }
 
@@ -344,13 +354,11 @@ public final class KylinOcr {
     /// (`kylin_image_rotate180`). Returns a new buffer of `rgb.count` bytes.
     /// All pixel computation stays in core (kylin-sdk-architecture.md).
     public func rotate180(rgb: [UInt8], width: Int, height: Int) -> [UInt8] {
-        let out = UnsafeMutableRawPointer.allocate(
-            byteCount: rgb.count, alignment: 1)
+        let out = UnsafeMutablePointer<UInt8>.allocate(capacity: max(rgb.count, 1))
         defer { out.deallocate() }
-        let ret = rgb.withUnsafeBytes { ptr in
-            rotate180(ptr.bindMemory(to: UInt8.self), CInt(width), CInt(height), out)
+        rgb.withUnsafeBufferPointer { ptr in
+            rotate180(ptr.baseAddress, Int32(width), Int32(height), out)
         }
-        _ = ret
         return Array(UnsafeRawBufferPointer(start: out, count: rgb.count))
     }
 
@@ -365,46 +373,83 @@ public final class KylinOcr {
         }
         defer { destroy(engine) }
 
-        let outPtr = UnsafeMutableRawPointer.allocate(
-            byteCount: KylinOcr.structSize * maxResults, alignment: 4)
-        defer { outPtr.deallocate() }
-        var outCount: CInt = 0
-        let ret = rgb.withUnsafeBytes { ptr in
-            recognize(engine, ptr.bindMemory(to: UInt8.self), CInt(width), CInt(height),
-                      outPtr, CInt(maxResults), &outCount)
+        let results = UnsafeMutablePointer<COcrResult>.allocate(
+            capacity: max(maxResults, 1))
+        defer { results.deallocate() }
+        var outCount: Int32 = 0
+        let ret = rgb.withUnsafeBufferPointer { ptr in
+            recognize(engine, ptr.baseAddress, Int32(width), Int32(height),
+                      results, Int32(maxResults), &outCount)
         }
         if ret != 0 { throw KylinOcrError.recognizeFailed }
 
-        var results: [KylinOcrResult] = []
+        var converted: [KylinOcrResult] = []
+        // Decode by raw pointer arithmetic over the C-written buffer (stride +
+        // field offsets from the module) instead of copying each imported
+        // struct value: the 1024-byte `text` tuple made value copies unreliable
+        // under -O (scalars survived; the tuple blob read back as garbage), so
+        // the bytes are now read exactly where the core wrote them.
+        let stride = MemoryLayout<COcrResult>.stride
+        let textLenOff = MemoryLayout<COcrResult>.offset(
+            of: \COcrResult.text_len)!
+        let textOff = KylinOcr.textOffset
+        let confOff = MemoryLayout<COcrResult>.offset(
+            of: \COcrResult.confidence)!
+        let boxOff = MemoryLayout<COcrResult>.offset(of: \COcrResult.box)!
+        let buffer = UnsafeRawPointer(results)
         for i in 0..<Int(outCount) {
-            let base = outPtr + i * KylinOcr.structSize
-            let boxPtr = base.bindMemory(to: Float.self, capacity: 8)
-            let box = (0..<8).map { boxPtr[$0] }
-            let textLen = Int((base + KylinOcr.textLenOffset)
-                .bindMemory(to: CInt.self, capacity: 1).pointee)
+            let base = buffer.advanced(by: i * stride)
+            let textLen = Int(base.loadUnaligned(fromByteOffset: textLenOff,
+                                                 as: Int32.self))
             // Defensive clamp: trust the contract (text_len <= 1023) but never
             // read past the text buffer into the neighbouring struct.
             let len = textLen > 0 ? min(textLen, KylinOcr.textCapacity) : 0
             let text: String
             if len > 0 {
-                text = String(bytes: UnsafeRawBufferPointer(
-                    start: base + KylinOcr.textOffset, count: len),
-                              encoding: .utf8) ?? ""
+                // The `text` field's byte address comes from the module's
+                // layout query, and the bytes are read at the AUTHORITATIVE
+                // text_len — never by scanning for a NUL. Strict UTF-8 first;
+                // a lossy decode is the fallback for malformed bytes.
+                let bytes = UnsafeRawBufferPointer(
+                    start: base.advanced(by: textOff), count: len)
+                text = String(bytes: bytes, encoding: .utf8)
+                    ?? String(decoding: bytes, as: UTF8.self)
             } else { text = "" }
-            let conf = (base + KylinOcr.confidenceOffset)
-                .bindMemory(to: Float.self, capacity: 1).pointee
-            results.append(KylinOcrResult(box: box, text: text, confidence: conf))
+            var box = [Float]()
+            box.reserveCapacity(8)
+            for f in 0..<8 {
+                box.append(base.loadUnaligned(
+                    fromByteOffset: boxOff + f * MemoryLayout<Float>.size,
+                    as: Float.self))
+            }
+            converted.append(KylinOcrResult(
+                box: box,
+                text: text,
+                confidence: base.loadUnaligned(fromByteOffset: confOff,
+                                               as: Float.self)))
         }
-        return results
+        return converted
     }
 
-    // MARK: - dlopen/dlsym helpers
+    // MARK: - dlopen helper
 
     /// Opens `name` (e.g. "libkylin_ocr") from `dir` if present, else from the
     /// platform loader search path.
     private static func dlopen(name: String, dir: String?) -> UnsafeMutableRawPointer? {
         if let dir = dir {
-            let full = (dir as NSString).appendingPathComponent(name)
+            // The staged core dir carries the platform file NAMES the loader
+            // expects ("libkylin_ocr.dylib" / "libkylin_ocr.so"), so the
+            // candidate must carry the suffix before `fileExists` is
+            // trustworthy; a unchecked bare name silently misses the file and
+            // falls back to the search path (libraryNotFound on macOS —
+            // surfaced by the sample's first real run, 2026-11-10).
+            let suffix: String
+            #if canImport(Darwin)
+            suffix = ".dylib"
+            #else
+            suffix = ".so"
+            #endif
+            let full = (dir as NSString).appendingPathComponent(name + suffix)
             if FileManager.default.fileExists(atPath: full),
                let h = Foundation.dlopen(full, RTLD_NOW) { return h }
         }
