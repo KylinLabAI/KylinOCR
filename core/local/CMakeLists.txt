@@ -45,8 +45,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # other target keeps the shared-library deliverable the wrappers dlopen.
 # `build.py` drives the iOS slice with `-DCMAKE_OSX_SYSROOT=iphoneos` without a
 # toolchain file, so CMAKE_SYSTEM_NAME stays "Darwin"; testing the system name
-# alone would leave the iOS slice shared. Match either signal.
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_OSX_SYSROOT MATCHES "iphone")
+# alone would leave the iOS slice shared. CMake also normalizes the sysroot to
+# the full SDK path (/Applications/…/iPhoneOS26.5.sdk), which the old
+# case-sensitive `iphone` regex never matched — that silently shipped the iOS
+# core as .dylib despite this rule (F-03 regression). The quoted-operand form is
+# required: CMake's `if(VAR MATCHES ...)` does not dereference through the
+# bracket expression the way `"${VAR}"` does. Match the path so both the device
+# (iPhoneOS) and simulator (iPhoneSimulator) sysroots select static archives.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR "${CMAKE_OSX_SYSROOT}" MATCHES "iPhone")
     set(KYLIN_CORE_LIB_TYPE STATIC)
 else()
     set(KYLIN_CORE_LIB_TYPE SHARED)
