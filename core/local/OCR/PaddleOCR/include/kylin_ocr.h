@@ -89,6 +89,18 @@ void kylin_image_rotate180(const uint8_t* src_rgb, int width, int height,
 /// @return UTF-8, NUL-terminated message, or "" if no error since last reset.
 const char* kylin_ocr_last_error_message(void);
 
+/// Returns the frozen ABI major version of this library (currently 1).
+/// Callers may assert it at load time to detect a wrong-version core. The
+/// value is single-sourced from KYLIN_ABI_VERSION_MAJOR in
+/// kylin/common/kylin_abi.h, which also carries the full contract
+/// (versioning, threading, NULL-handle and string rules).
+int kylin_ocr_abi_version(void);
+
+/// Clears this module's thread-local last-error buffer, so a caller can
+/// bracket a call and test whether it failed on this thread. Contract:
+/// kylin/common/kylin_abi.h.
+void kylin_ocr_reset_last_error(void);
+
 #ifdef __cplusplus
 }
 #endif

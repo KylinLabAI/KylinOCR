@@ -10,6 +10,7 @@
 //
 // See kylin_cls.h for the public C API.
 #include "kylin_cls.h"
+#include "kylin_abi.h"
 #include "kylin_image.h"
 
 #include <onnxruntime_cxx_api.h>
@@ -41,6 +42,14 @@ static thread_local std::string g_cls_error;
 
 const char* kylin_cls_last_error_message(void) {
     return g_cls_error.c_str();
+}
+
+int kylin_cls_abi_version(void) {
+    return KYLIN_ABI_VERSION_MAJOR;
+}
+
+void kylin_cls_reset_last_error(void) {
+    g_cls_error.clear();
 }
 
 KylinCls* kylin_cls_create(const char* model_path) {

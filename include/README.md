@@ -6,6 +6,7 @@ convention:
 
 | Canonical source | Public ABI |
 |------------------|-----------|
+| `core/local/common/include/kylin_abi.h` | frozen ABI contract: `KYLIN_ABI_VERSION_MAJOR`, versioning/threading/NULL/string rules — header-only |
 | `core/local/common/include/kylin_image.h` | image ops (resize, `rotate_180`, crop) — header-only |
 | `core/local/common/include/kylin_geometry.h` | DB postprocessing helpers — header-only |
 | `core/local/common/include/kylin_log.h` | logger redaction API |
@@ -23,7 +24,11 @@ Per `kylin-sdk-architecture.md` §2.2 the ABI is **stable / additive-only**:
 - passes only opaque handles, POD structs, `int` error codes, and
   UTF-8 strings carried with an explicit `text_len` (no NUL dependence);
 - never throws across the boundary;
-- detailed errors are retrievable via `kylin_*_last_error_message()`.
+- detailed errors are retrievable via `kylin_*_last_error_message()`, clearable
+  via `kylin_*_reset_last_error()`;
+- the ABI major is introspectable at runtime via `kylin_*_abi_version()`;
+  `KYLIN_ABI_VERSION_MAJOR` and the full versioning/threading/NULL/string
+  contract are single-sourced in `core/local/common/include/kylin_abi.h`.
 
 > Note: the authoritative header source of truth is `core/local/.../include/`.
 > Keep this directory in sync (do not fork copies) so there is a single contract.

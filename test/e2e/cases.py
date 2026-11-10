@@ -30,6 +30,7 @@ CASES = [
     {"id": "C16", "name": "mobile surfaces", "scope": "pipeline"},
     {"id": "C17", "name": "determinism", "scope": "sample"},
     {"id": "C18", "name": "caller-buffer ownership", "scope": "sample"},
+    {"id": "C19", "name": "ABI contract", "scope": "pipeline"},
 ]
 
 # Phase 0 exit gate (plan §7): C01–C12 + C17 on desktop. C18 arrives with the
