@@ -214,6 +214,21 @@ PLATFORM_SLUGS = (
 # Engine §3 "build-time vs publish-time": these slugs are used only for directories and the matrix, never in asset names
 BUILD_STAGE_ONLY = ("wasm32", "ios-sim-x64", "ios-sim-arm64")
 
+# iOS simulator slices (build-stage-only, Engine §3): assembled INTO the ios-arm64
+# XCFramework (device + simulator slices, kylin-sdk-architecture.md §3.1) and never
+# published as assets of their own.
+IOS_SIM_SLUGS = ("ios-sim-arm64", "ios-sim-x64")
+# The four static core modules: each is built per variant, then merged into ONE
+# `libkylinocr.a` per variant (xcodebuild -create-xcframework keys a library by
+# its platform variant, so four modules cannot ride one xcframework as separate
+# archives).
+IOS_CORE_MODULES = ("cls", "det", "rec", "ocr")
+# The one iOS KylinMask slice the store publishes (device-arm64). The simulator
+# archives carry the same UNDEFINED KylinMask symbols as the device archive —
+# a static archive resolves nothing at build time — so a simulator consumer must
+# supply a simulator-sliced KylinMask (recorded follow-up; nothing is fabricated).
+IOS_KYLINMASK_SLICE = "ios-arm64"
+
 # Engine §3: host → target capability envelope (the SOLE authoritative matrix).
 # Keep these rows byte-faithful to that table; environment policy and this repo's
 # actually implemented targets are narrower and are represented separately below.
@@ -1092,7 +1107,7 @@ def _resolve_onnx_opt(platform_slug):
             # check report the missing include clearly.
             return None
         return env_lib, inc
-    if platform_slug == "ios-arm64":
+    if platform_slug in ("ios-arm64",) + IOS_SIM_SLUGS:
         # Pick the highest *semantic* version present (string sort would put
         # "1.9.0" above "1.18.0"); return the first complete install found so a
         # partial/newer directory does not shadow a usable older one.
@@ -1102,8 +1117,13 @@ def _resolve_onnx_opt(platform_slug):
         ios_dirs = sorted(
             glob.glob(os.path.expanduser("~/dev-tools/onnxruntime-ios-*")),
             key=_ver, reverse=True)
+        # The device slice lives at xcframework/ios-arm64; the simulator at
+        # xcframework/ios-arm64_x86_64-simulator (one fat framework for both sim
+        # arches, so ONE simulator archive build covers arm64 + x86_64).
+        slice_dir = ("ios-arm64" if platform_slug == "ios-arm64"
+                     else "ios-arm64_x86_64-simulator")
         for c in ios_dirs:
-            fw = Path(c) / "onnxruntime.xcframework" / "ios-arm64" / "onnxruntime.framework"
+            fw = Path(c) / "onnxruntime.xcframework" / slice_dir / "onnxruntime.framework"
             if (fw / "onnxruntime").exists():
                 return (fw.parent.as_posix(), (fw / "Headers").as_posix())
     return None
@@ -1183,7 +1203,8 @@ def target_osx_arch(platform_slug):
 # The native core ABIs that are cross-compiled from `core/local` (P0-3 follow-up),
 # as opposed to built host-native. The per-consumer wrappers under
 # core/native/{ios,android,ohos} still consume these slices.
-MOBILE_SLUGS = ("ios-arm64", "android-arm64", "ohos-arm64")
+MOBILE_SLUGS = ("ios-arm64", "ios-sim-arm64", "ios-sim-x64",
+                "android-arm64", "ohos-arm64")
 
 
 def cpp_mobile_toolchain(platform_slug):
@@ -1227,12 +1248,19 @@ def cpp_mobile_toolchain(platform_slug):
             "-DANDROID_PLATFORM=android-24",
             "-DANDROID_STL=c++_shared",
         ] + find_mode, None
-    if platform_slug == "ios-arm64":
-        # scope: owning-branch=ios-arm64; supplying-host=macOS agent; Xcode ships
-        # the iphoneos sysroot + arm64 clang.
+    if platform_slug in ("ios-arm64",) + IOS_SIM_SLUGS:
+        # scope: owning-branch=ios-arm64 (device) / IOS_SIM_SLUGS (simulator);
+        # supplying-host=macOS agent; Xcode ships the iphoneos / iphonesimulator
+        # sysroots plus the arm64/x86_64 clang.
+        if platform_slug == "ios-arm64":
+            sysroot, arch = "iphoneos", "arm64"
+        elif platform_slug == "ios-sim-arm64":
+            sysroot, arch = "iphonesimulator", "arm64"
+        else:
+            sysroot, arch = "iphonesimulator", "x86_64"
         return [
-            "-DCMAKE_OSX_SYSROOT=iphoneos",
-            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            "-DCMAKE_OSX_SYSROOT=" + sysroot,
+            "-DCMAKE_OSX_ARCHITECTURES=" + arch,
         ] + find_mode, None
     if platform_slug == "ohos-arm64":
         # scope: owning-branch=ohos-arm64; supplying-host=Windows agent; OHOS SDK
@@ -1266,7 +1294,13 @@ def cpp_scope_kylinmask(platform_slug, km_root):
         return None
     if platform_slug not in MOBILE_SLUGS:
         return km_root
-    slice_src = km_root / "lib" / platform_slug
+    # The iOS simulator slices share the published device KylinMask slice: it is
+    # the only iOS slice the store has, and a static ARCHIVE never resolves its
+    # dependency line at build time (the archive keeps the same undefined
+    # KylinMask symbols the consumer must satisfy). Never invent a stub for the
+    # missing simulator artifact — see the TODO-004 follow-up.
+    slice_slug = IOS_KYLINMASK_SLICE if platform_slug in IOS_SIM_SLUGS else platform_slug
+    slice_src = km_root / "lib" / slice_slug
     if not slice_src.is_dir():
         return km_root  # let the caller's dep check report the missing slice
     # Idempotent: a prior run may have copied read-only slices here, so clear the
@@ -1274,7 +1308,7 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     stage = BUILD_ROOT / "kylinmask-staging" / platform_slug
     if stage.is_dir():
         rmtree(stage)
-    lib_dir = stage / "lib" / platform_slug
+    lib_dir = stage / "lib" / slice_slug
     lib_dir.mkdir(parents=True, exist_ok=True)
     for f in slice_src.glob("libkylinmask.*"):
         dst = lib_dir / f.name
@@ -1284,7 +1318,13 @@ def cpp_scope_kylinmask(platform_slug, km_root):
         dst.chmod(0o644)
     inc = km_root / "include"
     if inc.is_dir():
-        shutil.copytree(str(inc), str(stage / "include"), dirs_exist_ok=True)
+        dest_inc = stage / "include"
+        shutil.copytree(str(inc), str(dest_inc), dirs_exist_ok=True)
+        # kyart installs the package READ-ONLY and copytree carries the mode
+        # over, so a read-only staging include breaks the NEXT run's cleanup
+        # (this function's idempotency promise). Normalize to writable.
+        for path in [dest_inc] + sorted(dest_inc.rglob("*")):
+            os.chmod(str(path), 0o755 if path.is_dir() else 0o644)
     return stage
 
 
@@ -1796,6 +1836,130 @@ def _missing_core_dep(what, how, strict):
         "(best-effort tier; --strict makes this fatal)")
 
 
+def build_cpp_core_slice(platform_slug, config, strict, root=None):
+    """Configure + build + install ONE native core slice (the single CMake path).
+
+    Shared by `run_step` (the `build` command) and `assemble_ios_xcframework`
+    (the packaging step builds the simulator slices on demand), so a slice is
+    always produced by the same toolchain resolution and never by a second,
+    drifting invocation (Rule 0: `scripts/build.py` is the only build entry).
+
+    Resolves the mobile cross toolchain / ONNX Runtime / KylinMask slice for
+    `platform_slug`, runs cmake into build/<p>/<c>/obj/cmake, installs into
+    build/<p>/<c>/stage, and applies the darwin rpath fix. Missing deps follow
+    ScriptContract §3.4's two tiers: skip locally, fatal under --strict.
+    """
+    if root is None:
+        root = ensure_layout(platform_slug, config)
+    # P0-3 follow-up: the iOS / Android / OHOS native cores are NOW produced
+    # centrally here (cross-compiled from `core/local`) and consumed by the
+    # per-consumer wrappers under core/native/{ios,android,ohos}. The cross
+    # toolchain is resolved from the agent's NDK / OHOS SDK / Xcode; a missing
+    # toolchain is a hard failure under --strict (never a silently mislabeled
+    # host library under an ios/android/ohos name).
+    tc_args = []
+    if platform_slug in MOBILE_SLUGS:
+        tc_args, tc_err = cpp_mobile_toolchain(platform_slug)
+        if tc_err:
+            _missing_core_dep("cross toolchain for %s" % platform_slug, tc_err, strict)
+            return
+        # Mobile MUST link a target-specific ONNX Runtime, never the host
+        # /usr/local one (which would silently produce a host-lib core slice).
+        # Resolve it from explicit env OR the dev-tools default; bail only if
+        # neither is available (so a bare `build --platform ios-arm64
+        # --allow-cross` works once ONNX is installed under ~/dev-tools).
+        onnx = _resolve_onnx_opt(platform_slug)
+        if onnx is None:
+            hint = ("set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR to the "
+                    "%s ONNX Runtime (mobile) package" % platform_slug)
+            if platform_slug == "ios-arm64":
+                hint += (", or install it under ~/dev-tools/onnxruntime-ios-<ver>")
+            _missing_core_dep("ONNX Runtime (%s)" % platform_slug, hint, strict)
+            return
+        os.environ["ONNXRUNTIME_LIBDIR"] = onnx[0]
+        os.environ["ONNXRUNTIME_INCLUDE_DIR"] = onnx[1]
+    # The native core needs two external C++ deps: the KylinMask SDK (pulled from
+    # KylinArtifacts — see scripts/pull-kylinmask.py) and ONNX Runtime. When one is
+    # absent the step follows ScriptContract §3.4's two tiers: `skip [lang]` for a
+    # developer, FATAL under `--strict` (see _missing_core_dep — a green CI run with
+    # no native core is the failure mode this exists to prevent).
+    km = _resolve_kylinmask_opt()
+    if km is None:
+        _missing_core_dep(
+            "KylinMask SDK",
+            "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
+            "KYLINMASK_DIR at a package root holding "
+            "include/kylinmask.hpp + lib/", strict)
+        return
+    # Scope the KylinMask slice to the requested ABI so the core CMake's
+    # `lib/*` glob cannot resolve a sibling slug (e.g. android-arm64 while
+    # building ios-arm64). No-op for host-native targets.
+    km = cpp_scope_kylinmask(platform_slug, km)
+    km_slice = IOS_KYLINMASK_SLICE if platform_slug in IOS_SIM_SLUGS else platform_slug
+    if platform_slug in MOBILE_SLUGS and not (km / "lib" / km_slice).is_dir():
+        _missing_core_dep(
+            "KylinMask (%s)" % km_slice,
+            "the %s KylinMask slice is missing (pull it via kyart / "
+            "scripts/pull-kylinmask.py)" % km_slice, strict)
+        return
+    if not _onnx_present():
+        _missing_core_dep(
+            "ONNX Runtime",
+            "set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR, or install ONNX "
+            "Runtime under /usr/local", strict)
+        return
+    build_dir = root / "obj" / "cmake"
+    stage_dir = root / "stage"
+    # OutputFolder §5.1: redirect EVERY cmake output into the three-way layout
+    # under `root` (single artifact root, no second build script — ScriptContract §0
+    # / §2: the build-script is the ONLY build entry point and calls the standard
+    # tool directly). Runtime shared libs land in `bin/`, the import library in
+    # `lib/`, and the install prefix is the staging dir consumed by `package`.
+    onnx_libdir = os.environ.get("ONNXRUNTIME_LIBDIR") or "/usr/local/lib"
+    onnx_incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR") or "/usr/local/include/onnxruntime"
+    # Pin the macOS build arch to the REQUESTED target (ScriptContract §6.2:
+    # arch is explicit, never inferred from the runner); an explicit
+    # CMAKE_OSX_ARCHITECTURES env still wins for a caller that knows better.
+    arch = os.environ.get("CMAKE_OSX_ARCHITECTURES", "").strip() or target_osx_arch(platform_slug)
+    cmake_cfg = {
+        "debug": "Debug", "release": "Release",
+        "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
+        "asan": "RelWithDebInfo",
+    }.get(config, "Release")
+    configure = [
+        "cmake", "-S", str(REPO_ROOT / "core" / "local"),
+        "-B", str(build_dir),
+    ]
+    configure += cmake_generator_args()
+    configure += tc_args  # mobile cross toolchain (empty for host-native)
+    configure += [
+        "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
+        "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + str(root / "bin"),
+        "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + str(root / "bin"),
+        "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=" + str(root / "lib"),
+        "-DCMAKE_INSTALL_PREFIX=" + str(stage_dir),
+        "-DONNXRUNTIME_LIBDIR=" + onnx_libdir,
+        "-DONNXRUNTIME_INCLUDE_DIR=" + onnx_incdir,
+        "-DKYLINMASK_DIR=" + str(km),
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    ]
+    if arch:
+        configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
+    if config == "asan":
+        # Plan §5.3: an instrumented core for the C10/C12 evidence. Deliberately
+        # no `tsan` config — MSVC has no ThreadSanitizer, so a race-checked
+        # build needs a clang/Linux row rather than a Windows one.
+        configure.append("-DKYLIN_SANITIZE=address")
+    run(configure, cwd=REPO_ROOT)
+    run(["cmake", "--build", str(build_dir), "--config", cmake_cfg])
+    run(["cmake", "--install", str(build_dir), "--config", cmake_cfg])
+    # F-04: rewrite the install tree before metadata/tar so the published
+    # slice is self-contained (relative ids, bundled runtime deps).
+    if platform_slug in ("darwin-x64", "darwin-arm64"):
+        _fix_darwin_rpaths(stage_dir, km, onnx_libdir)
+    log("%s=%s" % (ENVVAR, root / "lib"))
+
+
 def run_step(lang, phase, root, platform_slug, config, version, strict):
     """KylinOCR toolchain glue (ScriptContract §0: thin wrapper, zero business logic).
 
@@ -1814,115 +1978,15 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             return
         if phase != "build":
             return
-        # P0-3 follow-up: the iOS / Android / OHOS native cores are NOW produced
-        # centrally here (cross-compiled from `core/local`) and consumed by the
-        # per-consumer wrappers under core/native/{ios,android,ohos}. The cross
-        # toolchain is resolved from the agent's NDK / OHOS SDK / Xcode; a missing
-        # toolchain is a hard failure under --strict (never a silently mislabeled
-        # host library under an ios/android/ohos name).
-        tc_args = []
-        if platform_slug in MOBILE_SLUGS:
-            tc_args, tc_err = cpp_mobile_toolchain(platform_slug)
-            if tc_err:
-                _missing_core_dep("cross toolchain for %s" % platform_slug, tc_err, strict)
-                return
-            # Mobile MUST link a target-specific ONNX Runtime, never the host
-            # /usr/local one (which would silently produce a host-lib core slice).
-            # Resolve it from explicit env OR the dev-tools default; bail only if
-            # neither is available (so a bare `build --platform ios-arm64
-            # --allow-cross` works once ONNX is installed under ~/dev-tools).
-            onnx = _resolve_onnx_opt(platform_slug)
-            if onnx is None:
-                if platform_slug == "ios-arm64":
-                    hint = ("set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR to the "
-                            "ios-arm64 ONNX Runtime (mobile) package, or install it "
-                            "under ~/dev-tools/onnxruntime-ios-<ver>")
-                else:
-                    hint = ("set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR to the "
-                            "%s ONNX Runtime (mobile) package" % platform_slug)
-                _missing_core_dep("ONNX Runtime (%s)" % platform_slug, hint, strict)
-                return
-            os.environ["ONNXRUNTIME_LIBDIR"] = onnx[0]
-            os.environ["ONNXRUNTIME_INCLUDE_DIR"] = onnx[1]
-        # The native core needs two external C++ deps: the KylinMask SDK (pulled from
-        # KylinArtifacts — see scripts/pull-kylinmask.py) and ONNX Runtime. When one is
-        # absent the step follows ScriptContract §3.4's two tiers: `skip [lang]` for a
-        # developer, FATAL under `--strict` (see _missing_core_dep — a green CI run with
-        # no native core is the failure mode this exists to prevent).
-        km = _resolve_kylinmask_opt()
-        if km is None:
-            _missing_core_dep(
-                "KylinMask SDK",
-                "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
-                "KYLINMASK_DIR at a package root holding "
-                "include/kylinmask.hpp + lib/", strict)
+        build_cpp_core_slice(platform_slug, config, strict, root)
+        if platform_slug == "ios-arm64":
+            # F-03: the iOS deliverable is a static XCFramework (device +
+            # simulator slices), assembled by `package --platform ios-arm64`;
+            # the stage stays as the sample's link input and is never the asset.
+            log("  ios: static archives staged; the XCFramework asset is assembled "
+                "by `package --platform ios-arm64`")
             return
-        # Scope the KylinMask slice to the requested ABI so the core CMake's
-        # `lib/*` glob cannot resolve a sibling slug (e.g. android-arm64 while
-        # building ios-arm64). No-op for host-native targets.
-        km = cpp_scope_kylinmask(platform_slug, km)
-        if platform_slug in MOBILE_SLUGS and not (km / "lib" / platform_slug).is_dir():
-            _missing_core_dep(
-                "KylinMask (%s)" % platform_slug,
-                "the %s KylinMask slice is missing (pull it via kyart / "
-                "scripts/pull-kylinmask.py)" % platform_slug, strict)
-            return
-        if not _onnx_present():
-            _missing_core_dep(
-                "ONNX Runtime",
-                "set ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR, or install ONNX "
-                "Runtime under /usr/local", strict)
-            return
-        build_dir = root / "obj" / "cmake"
         stage_dir = root / "stage"
-        # OutputFolder §5.1: redirect EVERY cmake output into the three-way layout
-        # under `root` (single artifact root, no second build script — ScriptContract §0
-        # / §2: the build-script is the ONLY build entry point and calls the standard
-        # tool directly). Runtime shared libs land in `bin/`, the import library in
-        # `lib/`, and the install prefix is the staging dir consumed by `package`.
-        onnx_libdir = os.environ.get("ONNXRUNTIME_LIBDIR") or "/usr/local/lib"
-        onnx_incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR") or "/usr/local/include/onnxruntime"
-        # Pin the macOS build arch to the REQUESTED target (ScriptContract §6.2:
-        # arch is explicit, never inferred from the runner); an explicit
-        # CMAKE_OSX_ARCHITECTURES env still wins for a caller that knows better.
-        arch = os.environ.get("CMAKE_OSX_ARCHITECTURES", "").strip() or target_osx_arch(platform_slug)
-        cmake_cfg = {
-            "debug": "Debug", "release": "Release",
-            "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
-            "asan": "RelWithDebInfo",
-        }.get(config, "Release")
-        configure = [
-            "cmake", "-S", str(REPO_ROOT / "core" / "local"),
-            "-B", str(build_dir),
-        ]
-        configure += cmake_generator_args()
-        configure += tc_args  # mobile cross toolchain (empty for host-native)
-        configure += [
-            "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
-            "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + str(root / "bin"),
-            "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + str(root / "bin"),
-            "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=" + str(root / "lib"),
-            "-DCMAKE_INSTALL_PREFIX=" + str(stage_dir),
-            "-DONNXRUNTIME_LIBDIR=" + onnx_libdir,
-            "-DONNXRUNTIME_INCLUDE_DIR=" + onnx_incdir,
-            "-DKYLINMASK_DIR=" + str(km),
-            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-        ]
-        if arch:
-            configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
-        if config == "asan":
-            # Plan §5.3: an instrumented core for the C10/C12 evidence. Deliberately
-            # no `tsan` config — MSVC has no ThreadSanitizer, so a race-checked
-            # build needs a clang/Linux row rather than a Windows one.
-            configure.append("-DKYLIN_SANITIZE=address")
-        run(configure, cwd=REPO_ROOT)
-        run(["cmake", "--build", str(build_dir), "--config", cmake_cfg])
-        run(["cmake", "--install", str(build_dir), "--config", cmake_cfg])
-        # F-04: rewrite the install tree before metadata/tar so the published
-        # slice is self-contained (relative ids, bundled runtime deps).
-        if platform_slug in ("darwin-x64", "darwin-arm64"):
-            _fix_darwin_rpaths(stage_dir, km, onnx_libdir)
-        log("%s=%s" % (ENVVAR, root / "lib"))
         # Package the platform-specific native core as a deliverable asset
         # (kylinocr-<version>-<platform>.tar.gz): libs + public headers. The
         # `any` slug is platform-independent (the Dart/Python bindings), so it
@@ -2838,14 +2902,28 @@ def cmd_build(args):
     # it here: under `--strict` the core tarball is mandatory for every real
     # <os>-<arch> target (ios-arm64 / android-arm64 / ohos-arm64 are now real,
     # producible targets and DO reach this point; only the build-stage-only
-    # slugs are excluded by the guard below).
+    # slugs are excluded by the guard below). ios-arm64 is the one exception by
+    # DESIGN: its asset is the static XCFramework assembled by `package`
+    # (F-03), so the build-side guard asserts the staged static archives instead
+    # of the tarball the packaging step now owns.
     if args.strict and "cpp" in langs and platform_slug not in ("any",) + BUILD_STAGE_ONLY:
-        core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
-        if not core_tar.is_file():
-            fail("cpp: the native core deliverable '%s' was not produced — the build "
-                 "commands succeeded but staged nothing (install-rule drift). CI must "
-                 "never report green without the declared core (see _missing_core_dep)."
-                 % core_tar.name)
+        if platform_slug == "ios-arm64":
+            missing = [module for module in IOS_CORE_MODULES
+                       if not (root / "stage" / "lib"
+                               / ("libkylin_%s.a" % module)).is_file()]
+            if missing:
+                fail("ios: the static core archives (%s) were not staged — the build "
+                     "commands succeeded but installed nothing (install-rule drift; "
+                     "F-03: iOS ships a static core). CI must never report green "
+                     "without the declared core (see _missing_core_dep)."
+                     % ", ".join("libkylin_%s.a" % m for m in missing))
+        else:
+            core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
+            if not core_tar.is_file():
+                fail("cpp: the native core deliverable '%s' was not produced — the build "
+                     "commands succeeded but staged nothing (install-rule drift). CI must "
+                     "never report green without the declared core (see _missing_core_dep)."
+                     % core_tar.name)
     # after build, must print the local direct-connect environment variable hint (ScriptContract §2.1 / Consumption §3)
     log("%s=%s" % (ENVVAR, root / "lib"))
     # Plan §4.5: the sample compiles against the staged core via this ONE entry point.
@@ -2961,6 +3039,132 @@ def package_target_name(item_name, version, platform_slug):
     return asset_name(version, platform_slug, ext)
 
 
+def assemble_ios_xcframework(root, config, version, strict):
+    """Package step for ios-arm64: ONE static XCFramework, device + simulator.
+
+    F-03 / kylin-sdk-architecture.md §3.1: a dylib inside an app bundle has no
+    stable @rpath slot and the App Store forbids dynamic loading of downloaded
+    code, so the iOS asset is a static XCFramework whose device slice and
+    simulator slices (arm64 + x86_64, merged with `lipo`) are built from the
+    build-stage-only IOS_SIM_SLUGS and merged with the device archive by
+    `xcodebuild -create-xcframework`. Everything fails closed — a missing
+    device archive, a leftover dynamic library (the F-03 defect itself), a slice
+    that did not build, or a missing xcodebuild aborts the package instead of
+    shipping the defect. The simulator slices are never published as assets of
+    their own (Engine §3: build-time slugs never enter asset names).
+    """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the iOS static XCFramework (device + simulator)")
+        return
+    stage_lib = root / "stage" / "lib"
+    # 1. The device archives must exist and must be ARCHIVES.
+    device = {}
+    for module in IOS_CORE_MODULES:
+        archive = stage_lib / ("libkylin_%s.a" % module)
+        if not archive.is_file():
+            fail("ios: %s is missing from the stage — run `build --platform ios-arm64 "
+                 "--lang cpp` first (a static core is the F-03 rule; a package step "
+                 "that skips the device slice ships the defect it exists to fix)"
+                 % archive.name)
+        device[module] = archive
+    stray = sorted(path.name for path in stage_lib.glob("*.dylib"))
+    if stray:
+        fail("ios: the staged core still ships dynamic libraries (%s) — the iOS "
+             "deliverable is the static XCFramework (F-03); find why the core built "
+             "SHARED before packaging" % ", ".join(stray))
+    # 2. The simulator slices: build-stage-only slugs, built ON DEMAND here so a
+    #    single-command lane (GitHub's ios-arm64 matrix row) needs no cross-job
+    #    stage. They carry the same undefined KylinMask symbols as the device
+    #    archive (a static archive resolves nothing at build time) — see the
+    #    IOS_KYLINMASK_SLICE note for the follow-up that owns the simulator
+    #    consumer's KylinMask artifact.
+    sim = {module: [] for module in IOS_CORE_MODULES}
+    for slug in IOS_SIM_SLUGS:
+        sim_root = ensure_layout(slug, config)
+        built = [module for module in IOS_CORE_MODULES
+                 if (sim_root / "stage" / "lib" / ("libkylin_%s.a" % module)).is_file()]
+        if len(built) == len(IOS_CORE_MODULES):
+            log("  ios: reusing the staged %s slice" % slug)
+        else:
+            # A PARTIAL stage (a crashed prior run) must be rebuilt, not
+            # "reused" — otherwise the assembly aborts on the missing module
+            # with a log line that claims the slice was reused.
+            log("  ios: building the %s slice" % slug)
+            build_cpp_core_slice(slug, config, strict)
+        for module in IOS_CORE_MODULES:
+            archive = sim_root / "stage" / "lib" / ("libkylin_%s.a" % module)
+            if not archive.is_file():
+                fail("ios: the %s slice did not stage libkylin_%s.a — the simulator "
+                     "half of the XCFramework cannot be faked; fix the slice build"
+                     % (slug, module))
+            sim[module].append(archive)
+    if not shutil.which("xcodebuild"):
+        fail("ios: no xcodebuild on PATH — the XCFramework assembly needs Xcode; "
+             "never fall back to shipping the loose archives")
+    with tempfile.TemporaryDirectory(prefix="kylinocr-ios-xcframework-") as tmp:
+        tmp_path = Path(tmp)
+        # 3. ONE library per variant, as the architecture's delivery shape
+        #    requires ("an XCFramework containing an arm64 staticlib, with
+        #    device + simulator slices merged"): the four per-module archives
+        #    merge into a single static library per variant (xcodebuild keys a
+        #    library by its platform variant, so four modules cannot ride one
+        #    xcframework as separate archives). The simulator pair is merged
+        #    with lipo first (one fat archive carrying both simulator arches).
+        def merge_archives(output, archives):
+            run(["libtool", "-static", "-o", str(output)] + [str(a) for a in archives])
+            return output
+
+        sim_archives = {}
+        for module in IOS_CORE_MODULES:
+            if len(sim[module]) > 1:
+                fat = tmp_path / ("libkylin_%s-sim.a" % module)
+                run(["lipo", "-create"] + [str(a) for a in sim[module]] +
+                    ["-output", str(fat)])
+            else:
+                fat = sim[module][0]
+            sim_archives[module] = fat
+        headers = root / "stage" / "include" / "kylin"
+        if not headers.is_dir():
+            fail("ios: the staged include tree is missing (%s) — the XCFramework "
+                 "ships the public headers inside each slice" % headers)
+        device_lib = merge_archives(
+            tmp_path / "libkylinocr.a", [device[m] for m in IOS_CORE_MODULES])
+        sim_lib = merge_archives(
+            tmp_path / "libkylinocr-sim.a", [sim_archives[m] for m in IOS_CORE_MODULES])
+        framework = tmp_path / "KylinOCR.xcframework"
+        run(["xcodebuild", "-create-xcframework",
+             "-library", str(device_lib), "-headers", str(headers),
+             "-library", str(sim_lib), "-headers", str(headers),
+             "-output", str(framework)])
+        # Fail closed on the acceptance itself: the framework must carry a device
+        # AND a simulator slice; a single-slice framework is the F-03 shape
+        # wearing a new name.
+        slices = sorted(p.name for p in framework.iterdir() if p.is_dir())
+        if not any(name.startswith("ios-arm64") and "simulator" not in name
+                   for name in slices):
+            fail("ios: the assembled XCFramework carries no device slice (%s)" % slices)
+        if not any("simulator" in name for name in slices):
+            fail("ios: the assembled XCFramework carries no simulator slice (%s) — the "
+                 "build-stage-only simulator slugs must be built before packaging"
+                 % slices)
+        # 4. The asset: ONLY the framework + the product metadata the store's
+        #    sha256 audit lists. No lib/, no include/, no dylib.
+        stage_out = tmp_path / "stage"
+        shutil.copytree(str(framework), str(stage_out / framework.name))
+        write_product_metadata(stage_out, "ios-arm64", version)
+        pkg = root / "pkg"
+        pkg.mkdir(parents=True, exist_ok=True)
+        core_tar = pkg / asset_name(version, "ios-arm64", ".tar.gz")
+        with tarfile.open(str(core_tar), "w:gz") as tf:
+            tf.add(str(stage_out / framework.name), arcname=framework.name,
+                   recursive=True)
+            tf.add(str(stage_out / (PRODUCT + ".json")), arcname=PRODUCT + ".json")
+        digest = hashlib.sha256(core_tar.read_bytes()).hexdigest()
+        core_tar.with_suffix(core_tar.suffix + ".sha256").write_text(
+            "%s  %s\n" % (digest, core_tar.name))
+        log("  -> %s (static XCFramework: %s)" % (core_tar.name, ", ".join(slices)))
+
+
 def cmd_package(args):
     """ScriptContract §2.4: input in build/<p>/<c>/, output in build/dist/."""
     check_binding_coverage()
@@ -2973,6 +3177,11 @@ def cmd_package(args):
         DIST_ROOT.mkdir(parents=True, exist_ok=True)
     log("package %s %s %s" % (PRODUCT, version, platform_slug))
     collected = []
+    # F-03: the iOS asset is assembled here (one static XCFramework, device +
+    # simulator), not by the build step — so for ios-arm64 the pkg/ tarball is
+    # produced by the assembler below before the collection loop runs.
+    if platform_slug == "ios-arm64":
+        assemble_ios_xcframework(root, args.config, version, args.strict)
     # PACKAGE_SOURCES (above) decides WHICH subdirectories are delivery-ready.
     # SDK repos that wrap their deliverable into `pkg/` must narrow it to ("pkg",)
     # so the intermediate .so/.a left in bin/ and lib/ are never published as if
