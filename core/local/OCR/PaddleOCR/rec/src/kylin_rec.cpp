@@ -14,6 +14,7 @@
 //
 // See kylin_rec.h for the public C API.
 #include "kylin_rec.h"
+#include "kylin_abi.h"
 #include "kylin_image.h"
 #include "kylin_ort_path.h"
 
@@ -115,6 +116,14 @@ static thread_local std::string g_rec_error;
 
 const char* kylin_rec_last_error_message(void) {
     return g_rec_error.c_str();
+}
+
+int kylin_rec_abi_version(void) {
+    return KYLIN_ABI_VERSION_MAJOR;
+}
+
+void kylin_rec_reset_last_error(void) {
+    g_rec_error.clear();
 }
 
 KylinRec* kylin_rec_create(const char* model_path, const char* dict_path) {

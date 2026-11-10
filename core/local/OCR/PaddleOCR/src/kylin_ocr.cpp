@@ -8,6 +8,7 @@
 //
 // See kylin_ocr.h for the public C API.
 #include "kylin_ocr.h"
+#include "kylin_abi.h"
 #include "kylin_det.h"
 #include "kylin_rec.h"
 #include "kylin_image.h"
@@ -35,6 +36,14 @@ static thread_local std::string g_ocr_error;
 
 const char* kylin_ocr_last_error_message(void) {
     return g_ocr_error.c_str();
+}
+
+int kylin_ocr_abi_version(void) {
+    return KYLIN_ABI_VERSION_MAJOR;
+}
+
+void kylin_ocr_reset_last_error(void) {
+    g_ocr_error.clear();
 }
 
 KylinOcr* kylin_ocr_create(const char* det_model_path,

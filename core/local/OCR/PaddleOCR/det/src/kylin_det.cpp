@@ -19,6 +19,7 @@
 //
 // See kylin_det.h for the public C API.
 #include "kylin_det.h"
+#include "kylin_abi.h"
 #include "kylin_image.h"
 #include "kylin_geometry.h"
 #include "kylin_ort_path.h"
@@ -59,6 +60,14 @@ static thread_local std::string g_det_error;
 
 const char* kylin_det_last_error_message(void) {
     return g_det_error.c_str();
+}
+
+int kylin_det_abi_version(void) {
+    return KYLIN_ABI_VERSION_MAJOR;
+}
+
+void kylin_det_reset_last_error(void) {
+    g_det_error.clear();
 }
 
 KylinDet* kylin_det_create(const char* model_path) {

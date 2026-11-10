@@ -256,6 +256,17 @@ These changes align the C ABI with `kylin-sdk-architecture.md`:
 - **Error detail (§2.2).** Every module now exposes `kylin_*_last_error_message()`
   (thread-local) so wrappers can surface detailed error text beyond the `int`
   return code.
+- **ABI contract frozen (§2.2, TODO-003).** `core/local/common/include/kylin_abi.h`
+  single-sources `KYLIN_ABI_VERSION_MAJOR` (1) and the full contract: versioning
+  (a signature change is a breaking change and bumps the major), threading
+  (independent handles are concurrent; same-handle operate calls are serialized),
+  NULL-handle semantics (an operate call with a NULL handle returns `-1` plus a
+  message; `destroy(NULL)` is a no-op), and the string rules (paths
+  NUL-terminated UTF-8; text outputs UTF-8 with an authoritative length). Every
+  module also exports `kylin_*_abi_version()` (wrong-version core detection at
+  load time) and `kylin_*_reset_last_error()` (bracket a call, test whether it
+  failed). Exercised by `test/scripts/test_abi_contract.py` and the E2E
+  pipeline case C19.
 - **All compute in core.** `kylin_image_rotate180()` was added so wrappers
   delegate 180° rotation to the native core instead of reimplementing it. The
   Dart wrapper's `_rotate180` was removed in favor of this call.

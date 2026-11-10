@@ -298,6 +298,230 @@ def _detail_has_text(detail):
     return False
 
 
+# C19 probe driver (TODO-003): one Python run produces every observation; the
+# harness asserts on the JSON verdict. It loads the four staged libraries the
+# way a consumer would and asserts the contract frozen in
+# `core/local/common/include/kylin_abi.h`: the export set, the ABI major
+# version, the error set/reset round trip, and the NULL-handle semantics.
+_ABI_PROBE_DRIVER = r"""
+import ctypes
+import json
+import sys
+from pathlib import Path
+
+MODULES = {
+    "kylin_cls": (
+        ["kylin_cls_create", "kylin_cls_classify", "kylin_cls_destroy",
+         "kylin_cls_last_error_message", "kylin_cls_abi_version",
+         "kylin_cls_reset_last_error"],
+        1,  # create() path arguments
+    ),
+    "kylin_det": (
+        ["kylin_det_create", "kylin_det_detect", "kylin_det_destroy",
+         "kylin_det_last_error_message", "kylin_det_abi_version",
+         "kylin_det_reset_last_error"],
+        1,
+    ),
+    "kylin_rec": (
+        ["kylin_rec_create", "kylin_rec_recognize", "kylin_rec_destroy",
+         "kylin_rec_last_error_message", "kylin_rec_abi_version",
+         "kylin_rec_reset_last_error"],
+        2,
+    ),
+    "kylin_ocr": (
+        ["kylin_ocr_create", "kylin_ocr_recognize", "kylin_ocr_destroy",
+         "kylin_ocr_last_error_message", "kylin_image_rotate180",
+         "kylin_ocr_abi_version", "kylin_ocr_reset_last_error"],
+        3,
+    ),
+}
+
+# The frozen contract: every module reports this ABI major (kylin_abi.h).
+EXPECTED_ABI_MAJOR = 1
+
+
+def file_name(module):
+    if sys.platform == "win32":
+        return module + ".dll"
+    if sys.platform == "darwin":
+        return "lib" + module + ".dylib"
+    return "lib" + module + ".so"
+
+
+def fail(reason):
+    print(json.dumps({"ok": False, "reason": reason}))
+    sys.exit(1)
+
+
+def main():
+    lib_dir = Path(sys.argv[1])
+    observations = {"symbols": 0, "abiVersions": {}, "reset": {},
+                    "nullOperate": {}, "nullMessages": {}}
+    libs = {}
+    for module, (symbols, _create_paths) in MODULES.items():
+        path = lib_dir / file_name(module)
+        try:
+            lib = ctypes.CDLL(str(path))
+        except OSError as error:
+            fail("cannot load %s: %s" % (path.name, error))
+        for symbol in symbols:
+            try:
+                getattr(lib, symbol)
+            except AttributeError:
+                fail("missing symbol %s in %s" % (symbol, module))
+            observations["symbols"] += 1
+        libs[module] = lib
+
+    # ABI major — the fixed golden expectation.
+    for module, lib in libs.items():
+        version_fn = getattr(lib, module + "_abi_version")
+        version_fn.restype = ctypes.c_int
+        version = version_fn()
+        observations["abiVersions"][module] = version
+        if version != EXPECTED_ABI_MAJOR:
+            fail("%s_abi_version() returned %d, expected %d"
+                 % (module, version, EXPECTED_ABI_MAJOR))
+
+    # Error set / reset round trip: force a real error offline (a NULL model
+    # path), observe it, clear it, observe the empty string. Per module, so a
+    # broken reset in one library cannot hide behind another's.
+    create_arities = {name: spec[1] for name, spec in MODULES.items()}
+    for module, lib in libs.items():
+        reset_fn = getattr(lib, module + "_reset_last_error")
+        reset_fn.argtypes = []
+        reset_fn.restype = None
+        error_fn = getattr(lib, module + "_last_error_message")
+        error_fn.restype = ctypes.c_char_p
+        error_fn.argtypes = []
+        reset_fn()
+        before = error_fn()
+        create_fn = getattr(lib, module + "_create")
+        create_fn.restype = ctypes.c_void_p
+        create_fn.argtypes = [ctypes.c_char_p] * create_arities[module]
+        handle = create_fn(*([None] * create_arities[module]))
+        after_create = error_fn()
+        reset_fn()
+        after_reset = error_fn()
+        observations["reset"][module] = {
+            "beforeEmpty": before == b"",
+            "createRefused": handle in (None, 0),
+            "afterCreateNonEmpty": bool(after_create),
+            "afterResetEmpty": after_reset == b"",
+        }
+        if handle not in (None, 0):
+            destroy_fn = getattr(lib, module + "_destroy")
+            destroy_fn.argtypes = [ctypes.c_void_p]
+            destroy_fn(handle)
+        if not observations["reset"][module]["afterCreateNonEmpty"]:
+            fail("%s: a NULL-path create set no last error" % module)
+        if not observations["reset"][module]["afterResetEmpty"]:
+            fail("%s: reset_last_error() did not clear the last error" % module)
+
+    # NULL-handle operate calls must be refused with a message, never crash.
+    def bind(lib, name, restype, argtypes):
+        fn = getattr(lib, name)
+        fn.restype = restype
+        fn.argtypes = argtypes
+        return fn
+
+    cls_classify = bind(libs["kylin_cls"], "kylin_cls_classify", ctypes.c_int,
+                        [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int])
+    det_detect = bind(libs["kylin_det"], "kylin_det_detect", ctypes.c_int,
+                      [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                       ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p])
+    rec_recognize = bind(libs["kylin_rec"], "kylin_rec_recognize", ctypes.c_int,
+                         [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                          ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p])
+    ocr_recognize = bind(libs["kylin_ocr"], "kylin_ocr_recognize", ctypes.c_int,
+                         [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                          ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p])
+    probes = (
+        ("kylin_cls", cls_classify(None, None, 0, 0)),
+        ("kylin_det", det_detect(None, None, 0, 0, None, 0, None)),
+        ("kylin_rec", rec_recognize(None, None, 0, 0, None, 0, None)),
+        ("kylin_ocr", ocr_recognize(None, None, 0, 0, None, 0, None)),
+    )
+    for module, return_code in probes:
+        observations["nullOperate"][module] = return_code
+        message = getattr(libs[module], module + "_last_error_message")()
+        observations["nullMessages"][module] = bool(message)
+        if return_code != -1:
+            fail("%s: operate with a NULL handle returned %d, expected -1"
+                 % (module, return_code))
+        if not observations["nullMessages"][module]:
+            fail("%s: operate with a NULL handle set no last error" % module)
+
+    # destroy(NULL) is a safe no-op on every module.
+    for module, lib in libs.items():
+        destroy_fn = bind(lib, module + "_destroy", None, [ctypes.c_void_p])
+        destroy_fn(None)
+    observations["destroyNull"] = True
+
+    # rotate180 with invalid arguments is the documented silent no-op.
+    rotate_fn = bind(libs["kylin_ocr"], "kylin_image_rotate180", None,
+                     [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_void_p])
+    rotate_fn(None, 0, 0, None)
+    observations["rotateInvalid"] = True
+
+    print(json.dumps({"ok": True, **observations}))
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+def _native_core_present(lib_dir):
+    """True when `lib_dir` holds at least one native core library.
+
+    A js-lite cell passes the WASM directory as `--lib-dir` (`kylin_ocr.js` +
+    `kylin_ocr.wasm`) — the C ABI contract that cell does not link cannot be
+    probed there, so C19 is not applicable rather than a failure.
+    """
+    for module in ("kylin_cls", "kylin_det", "kylin_rec", "kylin_ocr"):
+        if sys.platform == "win32":
+            name = module + ".dll"
+        elif sys.platform == "darwin":
+            name = "lib" + module + ".dylib"
+        else:
+            name = "lib" + module + ".so"
+        if (Path(lib_dir) / name).is_file():
+            return True
+    return False
+
+
+def _probe_abi_contract(lib_dir, loader_dirs):
+    """C19 — the frozen C ABI contract, exercised by the harness itself.
+
+    TODO-003's acceptance: the version and error APIs are exercised by the
+    shared case set in every language cell, without asking any sample to grow
+    ABI-specific code. The probe runs in a subprocess with the same loader
+    environment the samples get (a bundled darwin stage resolves through
+    @loader_path on its own; other platforms need the loader path) and
+    asserts what `core/local/common/include/kylin_abi.h` freezes: the export
+    set, the ABI major version, the error set/reset round trip, and the
+    NULL-handle semantics.
+    """
+    command = [sys.executable, "-c", _ABI_PROBE_DRIVER, str(lib_dir)]
+    try:
+        completed = subprocess.run(command, env=_loader_env(lib_dir, loader_dirs),
+                                   check=False, capture_output=True, text=True,
+                                   timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, "C19 probe could not run: %s" % error
+    try:
+        verdict = json.loads(completed.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return False, ("C19 probe produced no verdict (exit %d: %s)"
+                       % (completed.returncode,
+                          (completed.stderr or "").strip()[:200]))
+    if verdict.get("ok"):
+        return True, "%d symbols, ABI v%d" % (verdict.get("symbols", 0),
+                                              verdict.get("abiVersions", {}).get(
+                                                  "kylin_ocr", 0))
+    return False, verdict.get("reason", "unknown failure")
+
+
 def _probe_run(args, lib_dir, out_path, loader_lib_dir=None):
     """Run the sample once with `lib_dir`; return (exit code, report, last line).
 
@@ -634,6 +858,36 @@ def main(argv=None):
                     "reason": "capture is %s/%s — not a declared mobile surface"
                               % surface,
                 })
+            continue
+        if case_id == "C19":
+            # TODO-003: the frozen C ABI contract is a harness probe, so every
+            # language cell exercises it without per-sample code. A device
+            # capture cannot host the probe, a lib dir without the native core
+            # (a js-lite wasm cell) has nothing to assert, and neither may be a
+            # silent pass — all are "not applicable".
+            if not args.sample:
+                reason, probe = ("device capture — C19 requires a host-side "
+                                 "staged core", False)
+            elif not args.lib_dir:
+                reason, probe = ("no --lib-dir staged core to probe", False)
+            elif not _native_core_present(args.lib_dir):
+                reason, probe = ("no native core in the lib dir (e.g. a "
+                                 "js-lite wasm cell)", False)
+            else:
+                reason, probe = "", True
+            if not probe:
+                results.append({
+                    "id": case_id, "name": case["name"], "scope": "pipeline",
+                    "status": "na",
+                    "reason": reason,
+                })
+                continue
+            passed, reason = _probe_abi_contract(args.lib_dir, args.loader_dir)
+            results.append({
+                "id": case_id, "name": case["name"], "scope": "pipeline",
+                "status": "pass" if passed else "fail",
+                "reason": reason,
+            })
             continue
         if case["scope"] == "pipeline":
             results.append({
