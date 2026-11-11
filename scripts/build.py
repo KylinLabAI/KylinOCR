@@ -2316,11 +2316,13 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
         "-DONNXRUNTIME_LIBDIR=" + onnx_libdir,
         "-DONNXRUNTIME_INCLUDE_DIR=" + onnx_incdir,
         "-DKYLINMASK_DIR=" + str(km),
-        # `find_library()` caches its result, so re-pointing KYLINMASK_DIR while
-        # keeping `obj/` would otherwise keep the PREVIOUS slice's absolute path
-        # and silently link the wrong platform (the multi-slice defect this
-        # scoping exists to fix). Drop the cached hits on every configure.
-        "-UKYLINMASK_LIB", "-UKYLINMASK_INCLUDE_DIR",
+        # `find_library()` / `find_path()` cache their results, so re-pointing
+        # KYLINMASK_DIR while keeping `obj/` would otherwise keep the PREVIOUS
+        # slice's absolute paths and silently link the wrong platform (the
+        # multi-slice defect this scoping exists to fix). Drop the cached hits
+        # on every configure — the names are the CMakeLists' cache variables
+        # (`KYLINMASK_LIB` from find_library, `KYLINMASK_INCLUDE` from find_path).
+        "-UKYLINMASK_LIB", "-UKYLINMASK_INCLUDE",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     ]
     if arch:
