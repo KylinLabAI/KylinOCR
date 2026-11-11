@@ -84,6 +84,15 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 # Swift (not ObjC) for Apple platforms, so there is no `objc` token at all and
 # `wrappers/objc` has been deleted rather than parked as an empty directory.
 #
+# `kotlin` and `arkts` joined in TODO-006: kotlin ships the Android AAR
+# (`kotlin-android-arm64`, gradle-built on the macOS agent) and arkts the OHOS HAR
+# (`arkts-ohos-arm64`, produced on the Windows agent lane from CMake-built NAPI
+# bridges — no hvigor/ohpm module build involved). Both are the DOCUMENTED embedding
+# exception to the thin rule: Android loads native code from the APK's jniLibs and a
+# HAP from its own package, so a thin `-any` slot cannot express them; the core +
+# ONNX Runtime + KylinMask native deps ride inside BY DESIGN (KylinMask's
+# scripts/package_bindings.py is the fleet precedent for the exact shape).
+#
 # No binding is undeclared any more: `UNDELIVERABLE_LANGS` below is empty by
 # construction and `check_binding_coverage()` still fails a binding that appears in
 # NEITHER set. Adding a language = implement its `run_step()` packaging, then declare
@@ -104,7 +113,15 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 # two blocked desktop arm64 slots. Declaring it is what makes the binding visible to
 # every gate; the blocker is stated loudly instead of leaving the language out of
 # `LANGS` (a silent gap).
-LANGS = ("cpp", "dart", "python", "rust", "go", "node", "js-lite", "swift", "java")
+LANGS = ("cpp", "dart", "python", "rust", "go", "node", "js-lite", "swift", "java",
+         "kotlin", "arkts")
+
+# The two mobile binding languages are PLATFORM-BOUND (TODO-006): each has exactly
+# one target, so a default `--lang all` build of any other target has no work for
+# it and must stay green (a local toolchain's absence is not a build failure). An
+# EXPLICIT `--lang kotlin|arkts` on the wrong target is still a --strict error —
+# see select_langs().
+MOBILE_LANG_PLATFORMS = {"kotlin": "android-arm64", "arkts": "ohos-arm64"}
 
 # ── Binding-coverage record (the machine-readable half of the LANGS contract) ──
 #
@@ -144,9 +161,11 @@ LANG_MARKERS = (
     ("python", ("pyproject.toml", "setup.py")),
     ("dart", ("pubspec.yaml",)),
     ("swift", ("Package.swift",)),
-    # `kotlin` is deliberately folded into `java`: it is consumed through the same JVM
-    # module (`wrappers/README.md`), and the SSoT 9-language set treats it that way. A
-    # `build.gradle.kts` therefore accounts for `java` — recorded, not a silent mislabel.
+    # A Gradle manifest at the root of `wrappers/kotlin` is pinned to `kotlin` by
+    # BINDING_DIR_LANGS (the Android AAR binding is its own language). The generic
+    # marker here still covers every OTHER Gradle/POM home — today, the `java`
+    # JVM-jar binding. TODO-006: the old "folded into java" comment understated a
+    # real mislabel (coverage warned "2 directories present a 'java' binding").
     ("java", ("pom.xml", "build.gradle", "build.gradle.kts")),
     ("csharp", ("*.csproj",)),
 )
@@ -161,6 +180,11 @@ LANG_MARKERS = (
 # its own token instead of the shared one.
 BINDING_DIR_LANGS = {
     "wrappers/js-lite": ("js-lite", "package.json"),
+    # `wrappers/kotlin` carries a Gradle manifest that LANG_MARKERS would record as
+    # `java` (the shared JVM-jar marker). The Android AAR binding is its own
+    # language and its own store slot (TODO-006), so the shared marker is pinned
+    # here instead of being reported as a second directory of the java binding.
+    "wrappers/kotlin": ("kotlin", "build.gradle"),
 }
 
 # Directories that may hold bindings. `core/` is in the list so the native core — the
@@ -399,6 +423,13 @@ WASM_CORE_ASSETS = ("kylin_ocr.js", "kylin_ocr.wasm")
 #     windows-arm64, linux-x64, linux-arm64. The two desktop arm64 slots are
 #     REGISTERED but BLOCKED below: this repo has no aarch64 producer for them.
 #   * the device-native cores (cpp) — ios-arm64, android-arm64, ohos-arm64
+#   * the TWO platform-bound mobile bindings (TODO-006) — kotlin-android-arm64 (the
+#     Android AAR, gradle-built on the macOS agent) and arkts-ohos-arm64 (the OHOS
+#     HAR, built on the Windows agent lane from CMake-built NAPI bridges). Both are
+#     the DOCUMENTED embedding exception to the thin rule (Android loads native code
+#     from the APK's jniLibs; a HAP only from its own package): each carries the
+#     core + ONNX Runtime + KylinMask native deps by design, and `_assert_thin`
+#     never inspects them (it only checks `<language>-any` assets).
 #   * the EIGHT platform-independent language bindings, each produced ONCE (on macOS):
 #     dart-any, python-any, rust-any, go-any, ts-any, swift-any, java-any, wasm-any.
 #     `ts-any` is the store slot for the `node` binding (architecture baseline:
@@ -412,6 +443,7 @@ EXPECTED_RELEASE_SLOTS = (
     "darwin-x64", "darwin-arm64", "windows-x64", "windows-arm64",
     "linux-x64", "linux-arm64",
     "ios-arm64", "android-arm64", "ohos-arm64",
+    "kotlin-android-arm64", "arkts-ohos-arm64",
     "dart-any", "python-any", "rust-any", "go-any", "ts-any", "swift-any", "java-any",
     "wasm-any",
 )
@@ -494,8 +526,16 @@ LANG_TOOL_PROBES = {
     "dart": ("dart", "flutter"),
     "node": ("node", "npm"),
     "js-lite": ("node", "npm"),
-    "arkts": ("hvigorw", "ohpm"),
+    # `kotlin` builds the Android AAR with gradle (`assembleRelease`; gradlew is
+    # accepted because a wrapper jar may ship with the module one day).
     "kotlin": ("gradle", "gradlew", "kotlinc"),
+    # `arkts` is NOT an hvigor/ohpm module build: run_step() drives the OHOS NAPI
+    # bridges with CMake directly (cpp_mobile_toolchain asserts OHOS_SDK_ROOT, and
+    # the NAPI CMake fail-closes on the ONNX Runtime-OHOS / KylinMask-OHOS inputs).
+    # hvigor, ohpm, hdc and the arm64 device are the DEVICE sample's prerequisites,
+    # gated in mobile_sample_problem — keeping them OUT of this probe keeps the
+    # packaging lane honest about what it actually needs.
+    "arkts": ("cmake",),
 }
 
 ENVVAR = PRODUCT.upper().replace("-", "_") + "_LIB"
@@ -600,12 +640,17 @@ def toolchain_present(lang):
     return any(shutil.which(tool) for tool in probes)
 
 
-def select_langs(lang_arg, strict, exempt=frozenset()):
+def select_langs(lang_arg, strict, exempt=frozenset(), platform_slug=None):
     """ScriptContract §3.4: by default best-effort prints skip [lang]; --strict escalates to fatal.
 
     `exempt` names languages whose toolchain this PHASE does not actually need — see
     SOURCE_ONLY_BUILD_LANGS. They are never dropped from the returned set: their asset
     is assembled from source, so a builder without the compiler still has work to do.
+
+    `platform_slug`, when known, drops a PLATFORM-BOUND mobile language that does not
+    belong to this target BEFORE the toolchain probe: a default `--lang all` on a host
+    without gradle/OHOS must stay green for a language this target has no work for. An
+    EXPLICIT selection on the wrong target is still a --strict error.
     """
     if lang_arg in (None, "", "all"):
         wanted = list(LANGS)
@@ -614,6 +659,19 @@ def select_langs(lang_arg, strict, exempt=frozenset()):
     for lang in wanted:
         if lang not in LANGS:
             fail("unknown --lang '%s' (full value set: ScriptContract §3.1)" % lang)
+    if platform_slug is not None:
+        explicit = lang_arg not in (None, "", "all")
+        kept = []
+        for lang in wanted:
+            bound = MOBILE_LANG_PLATFORMS.get(lang)
+            if bound and bound != platform_slug:
+                if explicit and strict:
+                    fail("--lang %s only builds the %s asset (got %s)"
+                         % (lang, bound, platform_slug))
+                log("  skip [%s]: only built for %s" % (lang, bound))
+                continue
+            kept.append(lang)
+        wanted = kept
     missing = [lang for lang in wanted
                if lang not in exempt and not toolchain_present(lang)]
     for lang in missing:
@@ -2027,13 +2085,210 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     log("%s=%s" % (ENVVAR, root / "lib"))
 
 
+# ── TODO-006: the two mobile binding builders (run_step fragments) ─────────────
+# Both fail closed on every missing input: a packaging lane without its mobile
+# toolchain must state the blocker (skip locally, fatal under --strict) instead of
+# shipping a core-only asset where the contract requires the binding. Neither
+# embeds MODELS — model paths are API inputs of the core (documented consumption
+# contract), never build-time payloads.
+
+ANDROID_JNI_ABI = "arm64-v8a"   # the only ABI KylinMask publishes + the wrappers' ndk abiFilters
+
+KOTLIN_STAGED_NATIVES = (
+    "libkylin_cls.so", "libkylin_det.so", "libkylin_rec.so", "libkylin_ocr.so",
+    "libonnxruntime.so", "libkylinmask.so",
+)
+
+NAPI_MODULE_LIBS = (
+    "libcls_napi.so", "libdet_napi.so", "librec_napi.so", "libocr_napi.so",
+)
+
+
+def kotlin_ort_root():
+    """onnxruntime-android root for the gradle AAR build, from the mobile env pair.
+
+    The Android lanes (ci-android / release-macos android row / publish.yml android
+    row) download the Maven AAR into `ONNXRUNTIME_LIBDIR=<root>/jni/arm64-v8a` +
+    `ONNXRUNTIME_INCLUDE_DIR=<root>/headers`; this derives the COMMON root they
+    imply and pins the exact .so the AAR must embed. Nothing is auto-downloaded —
+    provisioning belongs to the lane. Returns (root, None) or (None, blocker).
+    """
+    libdir = os.environ.get("ONNXRUNTIME_LIBDIR", "").strip()
+    incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "").strip()
+    if not (libdir and incdir):
+        return None, ("ONNXRUNTIME_LIBDIR / ONNXRUNTIME_INCLUDE_DIR not set to the "
+                      "onnxruntime-android layout (jni/arm64-v8a + headers)")
+    root_dir = Path(incdir).parent
+    if Path(libdir) != root_dir / "jni" / ANDROID_JNI_ABI:
+        return None, ("ONNXRUNTIME_LIBDIR is not `<root>/jni/%s` (got %s) — the gradle "
+                      "module consumes the AAR-era onnxruntime-android layout directly"
+                      % (ANDROID_JNI_ABI, libdir))
+    ort_so = root_dir / "jni" / ANDROID_JNI_ABI / "libonnxruntime.so"
+    if not ort_so.is_file():
+        return None, "onnxruntime-android slice has no %s" % ort_so
+    return root_dir, None
+
+
+def ohos_ort_root():
+    """ONNX Runtime-OHOS root for the NAPI bridge build.
+
+    `ONNXRUNTIME_OHOS_DIR` is the contract name (ci-ohos.yaml exports it); without
+    it, the OHOS lane's mobile env pair — `ONNXRUNTIME_LIBDIR=<root>/lib` +
+    `ONNXRUNTIME_INCLUDE_DIR=<root>/include` (release-windows.yaml shape) — is
+    accepted. Returns (root, None) or (None, blocker).
+    """
+    env_dir = os.environ.get("ONNXRUNTIME_OHOS_DIR", "").strip()
+    if env_dir:
+        if Path(env_dir).is_dir():
+            return Path(env_dir), None
+        return None, "ONNXRUNTIME_OHOS_DIR=%s is not a directory" % env_dir
+    incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "").strip()
+    libdir = os.environ.get("ONNXRUNTIME_LIBDIR", "").strip()
+    if incdir and libdir:
+        # OHOS lane layout: both point INTO one root (`lib/`, `include/`).
+        root_dir = Path(incdir).parent
+        lib = Path(libdir)
+        if lib == root_dir / "lib" and lib.is_dir() and any(lib.glob("libonnxruntime.so")):
+            return root_dir, None
+    return None, ("ONNXRUNTIME_OHOS_DIR not set (and ONNXRUNTIME_LIBDIR/INCLUDE_DIR do "
+                  "not carry the OHOS root layout: ONNX Runtime under lib/ + include/)")
+
+
+def build_kotlin_wrapper_aar(root, strict):
+    """Gradle-build `wrappers/kotlin` into the WRAPPER AAR (TODO-006).
+
+    Produces the intermediate AAR the package step restages as the store asset:
+    AndroidManifest + classes.jar + `jni/arm64-v8a/{libkylin_ocr_jni.so,
+    libc++_shared.so}` — the bridge compiled with `-DANDROID_STL=c++_shared` so
+    the bridge and the staged core (built by the cpp arm with the same STL)
+    share ONE libc++. The core + ONNX Runtime + KylinMask .so are merged in by
+    assemble_kotlin_aar (the platform-bound embedding form). Runs after the cpp
+    arm: BUILD_ORDER puts the core first, so the stage `-Pkylin.core.dir` points
+    at is fresh within one `--lang cpp,kotlin` invocation.
+    """
+    if DRY_RUN:
+        # Nothing is executed, so the post-run "gradle produced no AAR" check
+        # below must not fire either.
+        log("  [dry-run] gradle --no-daemon assembleRelease (wrappers/kotlin)")
+        return
+    wrapper = REPO_ROOT / "wrappers" / "kotlin"
+    stage_dir = root / "stage"
+    problems = []
+    if not shutil.which("gradle"):
+        problems.append("no gradle on PATH (the AGP module build of wrappers/kotlin)")
+    ndk = (os.environ.get("ANDROID_NDK")
+           or os.environ.get("ANDROID_NDK_HOME", "")).strip()
+    if not ndk or not Path(ndk).is_dir():
+        problems.append("ANDROID_NDK / ANDROID_NDK_HOME not set to the NDK root (agent-provisioned)")
+    sdk = (os.environ.get("ANDROID_HOME")
+           or os.environ.get("ANDROID_SDK_ROOT", "")).strip()
+    if not sdk or not Path(sdk).is_dir():
+        problems.append("ANDROID_HOME / ANDROID_SDK_ROOT not set to the Android SDK root (gradle resolves it for AGP)")
+    if not (stage_dir / "include" / "kylin" / "ocr" / "kylin_ocr.h").is_file():
+        problems.append("staged core missing under %s — run `build --platform android-arm64 "
+                        "--lang cpp` first (cpp runs first in BUILD_ORDER)" % stage_dir)
+    ort_root, ort_why = kotlin_ort_root()
+    if ort_root is None:
+        problems.append(ort_why)
+    km = _resolve_kylinmask_opt()
+    if km is None or not (km / "lib" / "android-arm64" / "libkylinmask.so").is_file():
+        problems.append("KylinMask android-arm64 slice missing (set KYLINMASK_DIR, or pull it "
+                        "via kyart/pull-kylinmask.py into vendor/kylinmask: lib/android-arm64)")
+    if problems:
+        if strict:
+            fail("kotlin: %s" % "; ".join(problems))
+        log("  skip [kotlin]: %s" % "; ".join(problems))
+        return
+    out_dir = root / "binding" / "kotlin"
+    run(["gradle", "--no-daemon",
+         "-Pkylin.core.dir=%s" % stage_dir,
+         "-Pkylin.ort.dir=%s" % ort_root,
+         "-Pkylin.kylinmask.dir=%s" % km,
+         "assembleRelease"], cwd=str(wrapper))
+    aars = sorted((wrapper / "build" / "outputs" / "aar").glob("*-release.aar"))
+    if not aars:
+        fail("kotlin: gradle produced no release AAR — assembleRelease built nothing")
+    if len(aars) > 1:
+        fail("kotlin: ambiguous wrapper AARs (%s) — the module must build exactly one"
+             % ", ".join(path.name for path in aars))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    copy2(aars[0], out_dir / "wrapper.aar")
+    log("  kotlin: gradle assembleRelease -> binding/kotlin/wrapper.aar")
+
+
+def build_ohos_napi_bridges(root, strict):
+    """CMake-build the four OHOS NAPI bridges into root/bin (TODO-006).
+
+    The bridges are CMake targets inside `core/native/ohos/src/main/cpp` — the
+    native half the OHOS HAR bundles (assemble_arkts_har). This is NOT an hvigor
+    module build: the HAP assembly is solely the DEVICE sample's job and stays
+    device-gated (mobile_sample_problem). cpp_mobile_toolchain('ohos-arm64')
+    supplies the OHOS cross toolchain; every missing input is a recorded blocker
+    (skip locally / fatal under --strict), never a fabricated bridge.
+    """
+    if DRY_RUN:
+        log("  [dry-run] cmake configure+build the four OHOS NAPI bridges")
+        return
+    tc_args, tc_why = cpp_mobile_toolchain("ohos-arm64")
+    ort_root, ort_why = ohos_ort_root()
+    km = _resolve_kylinmask_opt()
+    problems = []
+    if not shutil.which("cmake"):
+        problems.append("no cmake on PATH")
+    if tc_args is None:
+        problems.append(tc_why or "OHOS cross toolchain unreachable")
+    if ort_root is None:
+        problems.append(ort_why)
+    # ONE KylinMask root for the NAPI CMake (include/ + lib/<abi>/); the OHOS store
+    # slice lands at lib/ohos-arm64/ (ci-ohos / release-windows pull it with kyart),
+    # so accept both spellings plus the flat one the CMake itself accepts.
+    has_mask = km is not None and (
+        (km / "lib" / "ohos-arm64" / "libkylinmask.so").is_file()
+        or (km / "lib" / "arm64-v8a" / "libkylinmask.so").is_file()
+        or (km / "lib" / "libkylinmask.so").is_file())
+    if not has_mask:
+        problems.append("KylinMask OHOS slice missing (set KYLINMASK_DIR to the pulled "
+                        "store slice: lib/ohos-arm64/libkylinmask.so)")
+    if problems:
+        if strict:
+            fail("arkts: %s" % "; ".join(problems))
+        log("  skip [arkts]: %s" % "; ".join(problems))
+        return
+    build_dir = root / "obj" / "arkts"
+    napi_env = {
+        "ONNXRUNTIME_OHOS_DIR": str(ort_root),
+        "KYLINMASK_OHOS_DIR": str(km),
+    }
+    # One KylinMask root, whichever layout the store/PACKAGING slice carries — the
+    # CMake candidates search lib/<abi>, libs/<abi>, lib/ohos-arm64 and the flat lib/.
+    configure = [
+        "cmake", "-S", str(REPO_ROOT / "core" / "native" / "ohos" / "src" / "main" / "cpp"),
+        "-B", str(build_dir),
+    ] + cmake_generator_args() + tc_args + [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + str(root / "bin"),
+        "-DONNXRUNTIME_OHOS_DIR=" + str(ort_root),
+        "-DKYLINMASK_OHOS_DIR=" + str(km),
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    ]
+    run(configure, cwd=REPO_ROOT, env=napi_env)
+    run(["cmake", "--build", str(build_dir), "--config", "Release"], env=napi_env)
+    missing = [name for name in NAPI_MODULE_LIBS if not (root / "bin" / name).is_file()]
+    if missing:
+        fail("arkts: the NAPI bridge CMake staged none of %s — the build commands "
+             "succeeded but installed nothing (install-rule drift)" % ", ".join(missing))
+    log("  arkts: four NAPI bridges built into %s" % (root / "bin"))
+
+
 def run_step(lang, phase, root, platform_slug, config, version, strict):
     """KylinOCR toolchain glue (ScriptContract §0: thin wrapper, zero business logic).
 
     `build`  cpp → build the native OCR core via CMake (configure/build/install inline,
                   output redirected into build/<p>/<c>/stage; the per-platform native
                   tarball is staged in pkg/); dart → assemble the kylin_ocr package tarball;
-                  python → assemble the kylin_ocr ctypes package tarball.
+                  python → assemble the kylin_ocr ctypes package tarball; kotlin →
+                  gradle-build the Android wrapper AAR inputs (TODO-006); arkts →
+                  CMake-build the OHOS NAPI bridges (TODO-006).
     `test`   cpp → no unit suite (smoke = successful build); dart → flutter analyze + test;
              python → py_compile + module import, plus a KYLIN_OCR_LIB_DIR ABI smoke
              when the directory actually holds the native libs.
@@ -2267,6 +2522,27 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                          strict)
             return
         return
+    if lang == "kotlin":
+        # The `kotlin-android-arm64` slot (TODO-006): gradle-build the WRAPPER AAR
+        # (classes + JNI bridge + libc++_shared); the package step merges in the
+        # core + ONNX Runtime + KylinMask .so and names the store asset.
+        if phase == "test":
+            log("  kotlin: no unit-test suite — smoke = successful build")
+            return
+        if phase != "build":
+            return
+        build_kotlin_wrapper_aar(root, strict)
+        return
+    if lang == "arkts":
+        # The `arkts-ohos-arm64` slot (TODO-006): CMake-build the four NAPI
+        # bridges; the package step bundles them into the OHOS HAR module tree.
+        if phase == "test":
+            log("  arkts: no unit-test suite — smoke = successful build")
+            return
+        if phase != "build":
+            return
+        build_ohos_napi_bridges(root, strict)
+        return
     fail("run_step(): unsupported lang/phase: %r/%r" % (lang, phase))
 
 
@@ -2469,8 +2745,9 @@ SAMPLE_DIRS = {
     "rust": "sampleWinRustTest",
     "go": "sampleWinGoTest",
     "node": "sampleWinNodeTest",
-    # Plan §7 P2: mobile bindings have a sample but no publishable language
-    # asset yet, so they are reachable only through --e2e-langs.
+    # Plan §7 P2 / TODO-006: the mobile bindings now ship platform-bound assets
+    # (kotlin-android-arm64 / arkts-ohos-arm64) built only on their own target;
+    # their samples stay device-gated and are reachable through --e2e-langs.
     "kotlin": "sampleAndroidKotlinTest",
     "arkts": "sampleOhosArktsTest",
     # Plan §7 P4: the WASM sample runs on Node against the wasm32 stage. It is listed
@@ -2928,7 +3205,7 @@ def e2e_langs(args, langs):
     exists because some samples owe more than their `--lang` build does: `swift` /
     `java` are deliverable `--lang` values since plan §7 P5-D, but their build asset
     is a source package / compiled jar while the COMPILE-and-run gate is the sample,
-    and `kotlin` / `arkts` are device-only samples with no `-any` asset at all.
+    and `kotlin` / `arkts` ship platform-bound assets whose sample is device-gated.
     It never affects what `build` / `package` / `publish` produce.
     """
     if args.e2e_langs:
@@ -2945,11 +3222,15 @@ def e2e_langs(args, langs):
 def cmd_build(args):
     """ScriptContract §2.1: by default build only the host platform; artifacts land in build/<p>/<c>/."""
     check_binding_coverage()
+    # The target is resolved BEFORE the language probe: select_langs drops a
+    # platform-bound mobile language that this target cannot produce, so the probe
+    # below never demands gradle/OHOS for a target that has no work for it.
+    platform_slug = resolve_platform(args.platform, args.allow_cross)
     # rust/go/node assets are assembled from source, so this phase does not require
     # their toolchain (SOURCE_ONLY_BUILD_LANGS). `test` below does not exempt them.
     langs = ordered_langs(select_langs(args.lang, args.strict,
-                                      exempt=SOURCE_ONLY_BUILD_LANGS))
-    platform_slug = resolve_platform(args.platform, args.allow_cross)
+                                      exempt=SOURCE_ONLY_BUILD_LANGS,
+                                      platform_slug=platform_slug))
     # ScriptContract §2.4 / §3.3: the version is resolved ONCE per invocation and
     # handed to run_step(), so a version-stamped artifact is named identically by
     # `build`, `package` and `publish` (Engine §4.3).
@@ -2959,7 +3240,10 @@ def cmd_build(args):
     # before running any selected language so a previous version/product cannot
     # leak into `package` and then `publish`; keep obj/gen and build/.cache for
     # incremental work. All selected languages are built after this one cleanup.
-    for sub in ("bin", "lib", "pkg", "stage"):
+    # `binding` holds the Kotlin wrapper AAR (TODO-006): like the other delivery
+    # inputs it must not survive into this build, or `package` would wrap a
+    # previous build's AAR instead of the one this invocation produced.
+    for sub in ("bin", "lib", "pkg", "stage", "binding"):
         stale = root / sub
         if stale.is_dir():
             rmtree(stale)
@@ -3033,8 +3317,9 @@ def run_script_self_tests():
 def cmd_test(args):
     """ScriptContract §2.2: per-language smoke + cross-language conformance (mandatory CI gate)."""
     check_binding_coverage()
-    langs = ordered_langs(select_langs(args.lang, args.strict))
     platform_slug = resolve_platform(args.platform, args.allow_cross)
+    langs = ordered_langs(select_langs(args.lang, args.strict,
+                                       platform_slug=platform_slug))
     root = ensure_layout(platform_slug, args.config)
     version = resolve_version(args.version, args.strict)
     log("test %s %s %s (%s)" % (PRODUCT, version, platform_slug, args.config))
@@ -3080,7 +3365,7 @@ def cmd_clean(args):
             rmtree(root / sub)
         return 0
     if level == "artifact":
-        for sub in ("bin", "lib", "pkg", "stage"):
+        for sub in ("bin", "lib", "pkg", "stage", "binding"):
             rmtree(root / sub)
         # `build/dist/` is the delivery staging root (OutputFolder §0 / Engine §2) —
         # clear it too, so a previous version's release assets cannot linger and be
@@ -3241,6 +3526,205 @@ def assemble_ios_xcframework(root, config, version, strict):
         log("  -> %s (static XCFramework: %s)" % (core_tar.name, ", ".join(slices)))
 
 
+# ── TODO-006: the two platform-bound mobile assemblers ─────────────────────────
+# The AAR / HAR are the DOCUMENTED embedding exception to the thin-wrapper rule
+# (SDK architecture §2): Android loads native code from the APK's jniLibs and a
+# HAP from its own package, so a thin `-any` form cannot deliver a mobile SDK.
+# `_assert_thin` never sees them by construction (it inspects only `<language>-any`
+# assets); KylinMask's scripts/package_bindings.py (pack_kotlin_android / pack_arkts)
+# is the fleet precedent for the exact shape. Models are NOT embedded: model paths
+# are API inputs of the core.
+
+def assemble_kotlin_aar(root, config, version, strict):
+    """Package step for android-arm64: ONE wrapper AAR + the natives it must embed.
+
+    `build --lang kotlin` leaves the gradle-built wrapper AAR (manifest +
+    classes.jar + `jni/arm64-v8a/{libkylin_ocr_jni.so, libc++_shared.so}`) in
+    `build/<p>/<c>/binding/kotlin/`; this step restages it as the store asset,
+    merging the core (this invocation's stage), ONNX Runtime and the KylinMask
+    android-arm64 slice into the AAR's own jniLibs. Everything fails closed — a
+    missing wrapper AAR, a missing staged lib, or a missing ORT/KylinMask slice
+    aborts the package instead of shipping a broken bundle (same contract as
+    assemble_ios_xcframework).
+    """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the Android binding AAR (wrapper + core + deps)")
+        return
+    aar_src = root / "binding" / "kotlin" / "wrapper.aar"
+    if not aar_src.is_file():
+        fail("android: the gradle wrapper AAR is missing (%s) — run `build --platform "
+             "android-arm64 --lang cpp,kotlin` first; a package step that skips it "
+             "stages a core-only asset where the contract requires the binding"
+             % aar_src)
+    stage_lib = root / "stage" / "lib"
+    ort_root, ort_why = kotlin_ort_root()
+    km = _resolve_kylinmask_opt()
+    problems = []
+    missing_stage = [name for name in KOTLIN_STAGED_NATIVES
+                     if name.startswith("libkylin_")
+                     and not (stage_lib / name).is_file()]
+    if missing_stage:
+        problems.append("the stage is missing %s — run `build --platform android-arm64 "
+                        "--lang cpp` first" % ", ".join(missing_stage))
+    if ort_root is None:
+        problems.append(ort_why)
+    if km is None or not (km / "lib" / "android-arm64" / "libkylinmask.so").is_file():
+        problems.append("KylinMask android-arm64 slice missing (KYLINMASK_DIR or "
+                        "vendor/kylinmask: lib/android-arm64/libkylinmask.so)")
+    if problems:
+        fail("android: %s" % "; ".join(problems))
+    pkg_dir = root / "pkg"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    aar_name = asset_name(version, "android-arm64", ".aar", language="kotlin")
+    aar_dest = pkg_dir / aar_name
+    required_wrapper_entries = (
+        "AndroidManifest.xml",
+        "classes.jar",
+        "jni/%s/libkylin_ocr_jni.so" % ANDROID_JNI_ABI,
+        "jni/%s/libc++_shared.so" % ANDROID_JNI_ABI,
+    )
+    with zipfile.ZipFile(str(aar_src), "r") as src_zip:
+        names = set(src_zip.namelist())
+        absent = [name for name in required_wrapper_entries if name not in names]
+        if absent:
+            fail("android: the wrapper AAR %s is missing %s — the bridge build "
+                 "(externalNativeBuild + -DANDROID_STL=c++_shared) must produce the "
+                 "JNI entry set, never be invented by this pack" % (aar_src.name, ", ".join(absent)))
+        # Injected set = entries this pack OWNS; each is written exactly ONCE
+        # from its build-stage / ORT / KylinMask source. When AGP's imported-
+        # shared-library packaging already copied some of them into the wrapper
+        # AAR (stripped, extra-defined copies), the wrapper's copy is DROPPED in
+        # favour of the staged source — a jni/ dir with duplicate names makes
+        # the loader's resolution undefined, so the pack guarantees one entry
+        # per load-set member regardless of gradle's packaging behaviour.
+        injected = {"jni/%s/%s" % (ANDROID_JNI_ABI, name)
+                    for name in KOTLIN_STAGED_NATIVES}
+        with zipfile.ZipFile(str(aar_dest), "w", zipfile.ZIP_DEFLATED) as zf:
+            for name in sorted(names):
+                if name in injected:
+                    log("  android: dropping wrapper's own %s (the pack injects "
+                        "the staged copy)" % name)
+                    continue
+                zf.writestr(name, src_zip.read(name))
+            # The core was just staged by the cpp arm of THIS invocation (cmd_build
+            # wipes bin/lib/pkg/stage at START, never between build and package).
+            for name in KOTLIN_STAGED_NATIVES:
+                if name.startswith("libkylin_"):
+                    source = stage_lib
+                elif name == "libonnxruntime.so":
+                    source = ort_root / "jni" / ANDROID_JNI_ABI
+                else:
+                    source = km / "lib" / "android-arm64"
+                zf.write(str(source / name), "jni/%s/%s" % (ANDROID_JNI_ABI, name))
+    digest = hashlib.sha256(aar_dest.read_bytes()).hexdigest()
+    # Sidecar convention: `<asset>.sha256` beside the asset (see the cpp core tarball).
+    aar_dest.with_name(aar_dest.name + ".sha256").write_text(
+        "%s  %s\n" % (digest, aar_dest.name))
+    log("  -> %s (wrapper + %s)" % (aar_name, ", ".join(KOTLIN_STAGED_NATIVES)))
+
+
+def assemble_arkts_har(root, config, version, strict):
+    """Package step for ohos-arm64: the ArkTS HAR (module tree + NAPI bridges).
+
+    The HAR is the OpenHarmony library package: `oh-package.json5` (version
+    rewritten to the release version at pack time — KylinMask pack_arkts pattern),
+    the NAPI `.d.ts` shipped from the binding home `core/native/ohos`, and
+    `libs/arm64-v8a/` carrying the four CMake-built bridges plus ONNX Runtime and
+    KylinMask. Everything fails closed: missing bridges, missing ONNX
+    Runtime-OHOS / KylinMask-OHOS slices or an incomplete module tree abort the
+    package instead of staging a half HAR.
+    """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the ArkTS HAR (module tree + NAPI bridges)")
+        return
+    module = REPO_ROOT / "core" / "native" / "ohos"
+    ort_root, ort_why = ohos_ort_root()
+    km = _resolve_kylinmask_opt()
+    problems = []
+    missing_bridges = [name for name in NAPI_MODULE_LIBS
+                       if not (root / "bin" / name).is_file()]
+    if missing_bridges:
+        problems.append("the NAPI bridges are missing %s — run `build --platform "
+                        "ohos-arm64 --lang cpp,arkts` first" % ", ".join(missing_bridges))
+    if ort_root is None:
+        problems.append(ort_why)
+    if km is None:
+        problems.append("KylinMask OHOS slice missing (set KYLINMASK_DIR to the pulled store slice)")
+    if not (module / "oh-package.json5").is_file():
+        problems.append("%s missing — the HAR module tree has no authored manifest"
+                        % (module / "oh-package.json5"))
+    if not (module / "src" / "main" / "cpp" / "index.d.ts").is_file():
+        problems.append("%s missing — the HAR ships no NAPI type declarations"
+                        % (module / "src" / "main" / "cpp" / "index.d.ts"))
+    if problems:
+        fail("arkts: %s" % "; ".join(problems))
+    # Mirror the CMake's accepted layouts exactly (libs/<abi> then lib/<abi>, plus
+    # the store-slice and flat spellings it also accepts).
+    ort_so = next((path for path in (
+        ort_root / "lib" / "libonnxruntime.so",
+        ort_root / "libs" / "arm64-v8a" / "libonnxruntime.so",
+        ort_root / "lib" / "arm64-v8a" / "libonnxruntime.so") if path.is_file()), None)
+    if ort_so is None:
+        fail("arkts: no libonnxruntime.so under %s (expected lib/ + include/ root "
+             "layout of the OHOS slice)" % ort_root)
+    km_so = next((path for path in (
+        km / "lib" / "ohos-arm64" / "libkylinmask.so",
+        km / "lib" / "arm64-v8a" / "libkylinmask.so",
+        km / "lib" / "libkylinmask.so") if path.is_file()), None)
+    if km_so is None:
+        fail("arkts: no libkylinmask.so under %s" % km)
+    with tempfile.TemporaryDirectory(prefix="kylinocr-arkts-har-") as tmp:
+        tmp_path = Path(tmp)
+        # The HAR version IS the release version (semver: the `v` is dropped; a
+        # `-rcN` prerelease stays — kylinpacks pack_arkts contract).
+        text = (module / "oh-package.json5").read_text(encoding="utf-8")
+        text = re.sub(r'("version"\s*:\s*")[^"]*(")',
+                      r"\g<1>%s\g<2>" % version.lstrip("v"), text, count=1)  # KylinMask pack_arkts contract
+        (tmp_path / "oh-package.json5").write_text(text, encoding="utf-8")
+        tree = tmp_path / "src" / "main" / "cpp"
+        tree.mkdir(parents=True)
+        copy2(module / "src" / "main" / "cpp" / "index.d.ts", tree / "index.d.ts")
+        libs = tmp_path / "libs" / "arm64-v8a"
+        libs.mkdir(parents=True)
+        for name in NAPI_MODULE_LIBS:
+            copy2(root / "bin" / name, libs / name)
+        copy2(ort_so, libs / ort_so.name)
+        copy2(km_so, libs / km_so.name)
+        pkg_dir = root / "pkg"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        har_name = asset_name(version, "ohos-arm64", ".tar.gz", language="arkts")
+        har_dest = pkg_dir / har_name
+        with tarfile.open(str(har_dest), "w:gz") as tf:
+            for entry in sorted(tmp_path.iterdir()):
+                tf.add(str(entry), arcname=entry.name, recursive=True)
+        digest = hashlib.sha256(har_dest.read_bytes()).hexdigest()
+        har_dest.with_name(har_dest.name + ".sha256").write_text(
+            "%s  %s\n" % (digest, har_dest.name))
+        log("  -> %s (HAR: oh-package.json5 + index.d.ts + libs/arm64-v8a)" % har_name)
+
+
+def mobile_asset_staged(platform_slug, root):
+    """Whether this build staged the mobile binding `package` still has to wrap.
+
+    The two mobile store assets wrap a binding that `build` produces under its
+    OWN language (`--lang kotlin|arkts`), so `package --platform
+    android-arm64|ohos-arm64` runs in two shapes: a publishing row, which built
+    the binding first, and a core-only call (the CI validation lanes and the
+    documented `package --platform ...` flow), which has nothing to wrap. Only
+    the first shape has an asset to assemble; the second reports a skip. A build
+    that DID request the binding and left it partial still fails closed inside
+    the assembler, and the release completeness gate still requires both slots
+    on a publishing track.
+    """
+    if platform_slug == "android-arm64":
+        return (root / "binding" / "kotlin" / "wrapper.aar").is_file()
+    if platform_slug == "ohos-arm64":
+        # ANY bridge means the ArkTS binding was requested: a partial set must
+        # reach the assembler, whose own check fails closed on the missing ones.
+        return any((root / "bin" / name).is_file() for name in NAPI_MODULE_LIBS)
+    return False
+
+
 def cmd_package(args):
     """ScriptContract §2.4: input in build/<p>/<c>/, output in build/dist/."""
     check_binding_coverage()
@@ -3256,8 +3740,26 @@ def cmd_package(args):
     # F-03: the iOS asset is assembled here (one static XCFramework, device +
     # simulator), not by the build step — so for ios-arm64 the pkg/ tarball is
     # produced by the assembler below before the collection loop runs.
+    # TODO-006: the two mobile binding assets follow the SAME pattern — the
+    # package step restages the build-produced wrapper AAR / NAPI bridges into
+    # the store assets (one assembler, one fail-closed contract each). They are
+    # assembled only when THIS build staged the binding (mobile_asset_staged):
+    # a core-only package must keep working, and a partial binding still fails
+    # closed inside the assembler.
     if platform_slug == "ios-arm64":
         assemble_ios_xcframework(root, args.config, version, args.strict)
+    elif platform_slug == "android-arm64" and mobile_asset_staged(platform_slug, root):
+        assemble_kotlin_aar(root, args.config, version, args.strict)
+    elif platform_slug == "ohos-arm64" and mobile_asset_staged(platform_slug, root):
+        assemble_arkts_har(root, args.config, version, args.strict)
+    elif platform_slug in ("android-arm64", "ohos-arm64"):
+        lang, display, langs, asset = (
+            ("kotlin", "Kotlin", "cpp,kotlin", "kotlin-android-arm64")
+            if platform_slug == "android-arm64"
+            else ("arkts", "ArkTS", "cpp,arkts", "arkts-ohos-arm64"))
+        log("  skip [%s]: this build did not stage the %s binding (`build --lang %s`) — "
+            "no %s asset in this package call; the release completeness gate still "
+            "requires it on a publishing track" % (lang, display, langs, asset))
     # PACKAGE_SOURCES (above) decides WHICH subdirectories are delivery-ready.
     # SDK repos that wrap their deliverable into `pkg/` must narrow it to ("pkg",)
     # so the intermediate .so/.a left in bin/ and lib/ are never published as if

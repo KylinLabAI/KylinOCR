@@ -131,22 +131,42 @@ jobs:
         include:
           - platform: darwin-arm64
             runner: macos-latest
+            langs: cpp
           - platform: darwin-x64
             runner: macos-15-intel
+            langs: cpp
           - platform: android-arm64
             runner: macos-latest
+            # TODO-006: also builds the Kotlin binding's wrapper AAR inputs (gradle);
+            # package restages them as the `kotlin-android-arm64` store asset.
+            langs: cpp,kotlin
           - platform: ios-arm64
             runner: macos-latest
+            langs: cpp
           - platform: linux-x64
             runner: ubuntu-latest
+            langs: cpp
           - platform: windows-x64
             runner: windows-latest
+            langs: cpp
           - platform: ohos-arm64
             runner: windows-latest
+            # TODO-006: also CMake-builds the OHOS NAPI bridges; the package step
+            # bundles them into the `arkts-ohos-arm64` HAR asset.
+            langs: cpp,arkts
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.RELEASE_TAG }}
+
+      - name: Pin Gradle for the Kotlin AAR row
+        if: matrix.platform == 'android-arm64'
+        # Same pin as release.yml (AGP 8.6.1 ↔ Gradle 8.10.x, the fleet's
+        # run-tested pairing): runner images carry a brew Gradle the 8.x AGP
+        # modules reject, so `--lang cpp,kotlin` pins the minor explicitly.
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
 
       # ONNX Runtime is a HARD prerequisite of core/local/CMakeLists.txt.
       - name: Provision ONNX Runtime
@@ -256,8 +276,9 @@ jobs:
             echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
           fi
 
-      # Build + package the per-platform native core. Restricted to `--lang cpp`
-      # so no Dart/Flutter or Python toolchain is needed on these runners. NO
+      # Build + package the per-platform native core. `langs` is per-row (see the
+      # matrix): android-arm64 also gradle-builds the Kotlin wrapper AAR inputs
+      # and ohos-arm64 CMake-builds the OHOS NAPI bridges (TODO-006). NO
       # `continue-on-error` here ON PURPOSE: `--strict` exists so CI can never be
       # "green but missing pieces", and `build.py` makes a missing core dependency
       # FATAL under `--strict` (skip only in the local best-effort tier) — so a row
@@ -272,9 +293,9 @@ jobs:
         shell: bash
         run: |
           python3 scripts/build.py build --config release \
-            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
-            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
 
       - uses: actions/upload-artifact@v4
         if: always()

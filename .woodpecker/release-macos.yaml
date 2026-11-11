@@ -262,7 +262,12 @@ steps:
         if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
       - tar -xzf vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz -C vendor-kylinmask-android/pkg
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
-      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      # TODO-006: the row also builds the Kotlin binding's wrapper AAR (`--lang
+      # kotlin`, gradle on this agent); the package step assembles the
+      # `kotlin-android-arm64` store asset (wrapper AAR + core + ONNX Runtime +
+      # KylinMask jniLibs — the documented platform-bound embedding form). A
+      # missing gradle / SDK / NDK / slice input fails the row at --strict.
+      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp,kotlin --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform android-arm64 --version "$TAG" --allow-cross --strict
       # ── ios-arm64 (cross via Xcode's iphoneos sysroot) ──
       # ONNX Runtime for iOS = onnxruntime-mobile-c CocoaPods pod (max 1.18.0);

@@ -1,0 +1,30 @@
+// oh-package.json5 — the ArkTS (HarmonyOS NEXT) binding manifest for KylinOCR.
+//
+// This is the HAR module manifest consumed by `assemble_arkts_har` (scripts/
+// build.py, TODO-006): the package step tars this file + `src/main/cpp/index.d.ts`
+// + `libs/arm64-v8a/` (the four CMake-built NAPI bridges + ONNX Runtime +
+// KylinMask) into `kylinocr-<version>-arkts-ohos-arm64.tar.gz`, rewriting
+// `version` to the release version at pack time (semver, the `v` dropped).
+//
+// There is NO `.ets` facade: consumers import the modules directly by their NAPI
+// names (declared in `src/main/cpp/index.d.ts` — the same set the E2E sample
+// declares in its own types/napi.d.ts):
+//
+//   import nativeCls from 'libcls_napi.so'
+//   import nativeDet from 'libdet_napi.so'
+//   import nativeRec from 'librec_napi.so'
+//   import nativeOcr from 'libocr_napi.so'
+//
+// The HAR intentionally CARRIES the core: a HAP can only load native code from
+// its own package, so the thin-wrapper rule does not apply (KylinMask's
+// pack_arkts is the fleet precedent for this shape).
+{
+  "name": "@kylinlab/kylinocr",
+  "version": "0.0.0", // placeholder — rewritten to the release version at pack time
+  "description": "KylinOCR — ONNX Runtime OCR core (cls/det/rec/ocr) for HarmonyOS NEXT: NAPI bridges over the C ABI.",
+  "main": "",
+  "authors": "KylinLab",
+  "license": "LicenseRef-Proprietary",
+  "keywords": ["kylinocr", "ocr", "onnx", "arkts"],
+  "dependencies": {}
+}

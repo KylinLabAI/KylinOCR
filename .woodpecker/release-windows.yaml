@@ -104,12 +104,21 @@ steps:
       # windows pull above resolved only the host arch).
       - set "ORT_OHOS=C:\Users\kylin\dev-tools\onnxruntime-ohos-1.28.0"
       - if not exist "%ORT_OHOS%\lib\libonnxruntime.so" cmd /c "echo ORT Runtime OHOS 1.28.0 missing - expand the release into C:\Users\kylin\dev-tools on this host & exit /b 1"
+      # ONNXRUNTIME_OHOS_DIR: the contract name the NAPI bridge CMake reads
+      # directly (ci-ohos.yaml exports the same); build.py's arkts bundle also
+      # derives it from the LIBDIR/INCLUDE_DIR pair when the lane omits it.
+      - set "ONNXRUNTIME_OHOS_DIR=%ORT_OHOS%"
       - set "ONNXRUNTIME_LIBDIR=%ORT_OHOS%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_OHOS%\include"
       - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
       - python -c "import glob, tarfile, sys; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; tarfile.open(fs[0]).extractall('vendor-kylinmask-ohos/pkg')"
       - set "KYLINMASK_DIR=%CD%\vendor-kylinmask-ohos\pkg"
-      - python scripts/build.py build --platform ohos-arm64 --lang cpp --version "%TAG%" --allow-cross --strict
+      # TODO-006: the row also CMake-builds the four OHOS NAPI bridges (`--lang
+      # arkts`; no hvigor/ohpm module build — those stay device-sample tools) and
+      # the package step bundles them into the `arkts-ohos-arm64` HAR asset. A
+      # missing OHOS SDK / ONNX Runtime-OHOS / KylinMask slice fails the row at
+      # --strict instead of staging a half asset.
+      - python scripts/build.py build --platform ohos-arm64 --lang cpp,arkts --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
       # Linux (x64) through WSL2 — a native Linux env, never a `/mnt/<drive>/...`
       # path; %CD% pins WSL to this checkout so the tarball lands in build\dist\.

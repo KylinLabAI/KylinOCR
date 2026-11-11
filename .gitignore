@@ -37,6 +37,11 @@ docs/production
 wrappers/java/target/
 wrappers/java/build/
 
+# Kotlin/Android wrapper (Gradle build output in place, not source). The store
+# asset is assembled into build/ by scripts/build.py; this is the gradle module's
+# local intermediate tree (assembleRelease AAR before the pack restages it).
+wrappers/kotlin/build/
+
 # CMake / native build cache & artifacts
 .cxx/
 CMakeFiles/

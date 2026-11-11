@@ -15,13 +15,30 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.9.1'
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'
+        // AGP 8.6.x is the KylinMask fleet's run-tested pairing for the darwin
+        // release agent (gradle 8.10.1): 8.9.x would demand Gradle >= 8.11.1,
+        // a version the android building row does not carry (its gradle is the
+        // host's). Kotlin 2.0.20 sits beside it in the same proven combination.
+        classpath 'com.android.tools.build:gradle:8.6.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20'
     }
 }
 
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
+
+// Dependency repositories OUTSIDE buildscript (plugin classpath resolved above):
+// the Kotlin plugin's compile classpath pulls e.g. kotlin-stdlib from Maven
+// Central, and AGP pulls aar/metadata artifacts from Google's repo — module
+// dependencies without a repositories block fail with "no repositories are
+// defined" (the KylinMask JVM modules get theirs from the fleet's root
+// settings; this repo's module builds standalone, so it declares its own).
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
 
 def kylinCoreDir = project.findProperty('kylin.core.dir') ?: ''
 def kylinOrtDir = project.findProperty('kylin.ort.dir') ?: ''
@@ -55,6 +72,27 @@ android {
         }
     }
 
+    packagingOptions {
+        jniLibs {
+            // TODO-006: AGP auto-packages every IMPORTED shared library the
+            // CMake links (`libkylin_{cls,det,rec,ocr}.so`,
+            // `libonnxruntime.so`, `libkylinmask.so`). They must NOT be
+            // packed here TWICE: `assemble_kotlin_aar` (scripts/build.py) is
+            // the SINGLE packer of that load set — it verifies the wrapper
+            // AAR carries exactly the bridge + `libc++_shared.so`, then
+            // injects the six natives from the stage / ORT / KylinMask
+            // slices once each. Keeping gradle thin keeps one owner for the
+            // bundle and makes double-packing a fail-closed, name-assertable
+            // contract instead of a silent duplicate.
+            excludes += ['jni/arm64-v8a/libkylin_cls.so',
+                         'jni/arm64-v8a/libkylin_det.so',
+                         'jni/arm64-v8a/libkylin_rec.so',
+                         'jni/arm64-v8a/libkylin_ocr.so',
+                         'jni/arm64-v8a/libonnxruntime.so',
+                         'jni/arm64-v8a/libkylinmask.so']
+        }
+    }
+
     defaultConfig {
         minSdk 24
 
@@ -62,9 +100,14 @@ android {
             cmake {
                 // KYLIN_CORE_DIR / ONNXRUNTIME_ANDROID_DIR / KYLINMASK_ANDROID_DIR
                 // are consumed (and validated) by src/main/cpp/CMakeLists.txt.
+                // ANDROID_STL=c++_shared: the staged core is built with the SAME
+                // STL (build.py: `-DANDROID_STL=c++_shared` for android-arm64), so
+                // bridge and core share ONE libc++ and the AAR bundles
+                // libc++_shared.so — the pack step asserts that jniLib entry.
                 arguments "-DKYLIN_CORE_DIR=${kylinCoreDir}",
                         "-DONNXRUNTIME_ANDROID_DIR=${kylinOrtDir}",
-                        "-DKYLINMASK_ANDROID_DIR=${kylinMaskDir}"
+                        "-DKYLINMASK_ANDROID_DIR=${kylinMaskDir}",
+                        "-DANDROID_STL=c++_shared"
                 cFlags '-O2', '-fvisibility=hidden'
                 cppFlags '-O2', '-fvisibility=hidden', '-fexceptions'
             }
