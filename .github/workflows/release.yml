@@ -69,7 +69,7 @@ jobs:
           # swift and java are NOT built here: see build-any-apple — one runner
           # must not pretend to own toolchains it does not have (R-17).
           python3 scripts/build.py build --config release \
-            --lang dart,python,rust,go,node --platform any --version "$VERSION" --strict
+            --lang dart,python,rust,go,node,data --platform any --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
       - uses: actions/upload-artifact@v4
@@ -620,4 +620,4 @@ jobs:
         run: |
           echo "Released KylinOCR ${{ github.event.inputs.RELEASE_TAG }} to KylinArtifacts (product kylinocr)."
           echo "QA pulls: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
-          echo "         (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any)"
+          echo "         (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any, data-any)"

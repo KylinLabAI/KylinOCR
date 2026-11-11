@@ -54,16 +54,21 @@ documented embedding exception, TODO-006). Since P5-D no binding is in the
 
 ### Consuming the Python package
 
-`--lang python` stages `kylinocr-<version>-python-any.tar.gz` containing `kylin_ocr/`,
-`pyproject.toml` and `assets/models/` (the ONNX models). **Unpack it** into your project — do not
-`pip install` the tarball: `[tool.setuptools] packages = ["kylin_ocr"]` installs only the module and
-would silently DROP `assets/models/`. Then:
+`--lang python` stages `kylinocr-<version>-python-any.tar.gz` containing `kylin_ocr/`
+and `pyproject.toml`. **Unpack it** into your project — do not `pip install` the
+tarball: `[tool.setuptools] packages = ["kylin_ocr"]` installs only the module and
+would silently drop anything outside it. Then:
 
-1. fetch a per-platform core asset `kylinocr-<version>-<os>-<arch>.tar.gz` and unpack it;
-2. export `KYLIN_OCR_LIB_DIR` to the directory holding `libkylin_ocr.*` + `libkylin_cls.*`;
+1. fetch a per-platform core asset `kylinocr-<version>-<os>-<arch>.tar.gz`, unpack it,
+   and point `KYLIN_OCR_LIB_DIR` at its `lib/<os>-<arch>/` directory (the
+   platform-addressed layout from `PackageConfig` §6.2) — for example
+   `lib/darwin-arm64/`;
+2. fetch `kylinocr-<version>-data-any.tar.gz` when you need the bundled ONNX models —
+   they have exactly ONE owner, that data package (`models/`), and are no longer
+   duplicated into the language package;
 3. `import kylin_ocr`.
 
-The libs load lazily, so `import kylin_ocr` itself never needs step 2 — only the first API call does.
+The libs load lazily, so `import kylin_ocr` itself never needs step 1 — only the first API call does.
 
 > **Known gap — in the native core asset, not in this binding.** Steps 1-3 are the right procedure,
 > but today the `darwin-x64` core tarball cannot load on any machine: `libkylin_ocr.dylib` references

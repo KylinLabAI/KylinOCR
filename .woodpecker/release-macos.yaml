@@ -193,7 +193,7 @@ steps:
       # validated with `swift package dump-package`; the compile gate is the sample
       # run below), so a toolchain-less host would skip that validation — this one
       # does not.
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python,rust,go,node,swift,java --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python,rust,go,node,swift,java,data --version "$TAG" --allow-cross --strict
       # `test --strict` runs AFTER the build: the e2e gate requires the sample
       # built above (R-12 makes "nothing ran" a failure, not a skip).
       # `--e2e-langs` names every language sample that must run here. `java` and

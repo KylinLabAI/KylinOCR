@@ -11,8 +11,9 @@ assembly contract without a full toolchain matrix:
    the stage (the F-03 defect itself), or a missing xcodebuild must abort the
    package instead of shipping the defect;
 2. the happy path — assembling REAL iOS-targeted per-arch archives (clang) into
-   the tar.gz, and asserting the asset's shape: exactly `KylinOCR.xcframework`
-   + the product metadata, a device (`ios-arm64`) and a fat simulator
+   the tar.gz, and asserting the asset's shape: the whole `KylinOCR.xcframework`
+   under `lib/ios-arm64/`, the public headers under `include/`, the package root
+   documents plus the product metadata, a device (`ios-arm64`) and a fat simulator
    (`ios-arm64_x86_64-simulator`) slice, and a `.sha256` sidecar that matches.
 
 The assembly is Xcode-bound; the guards are pure Python. A host without
@@ -217,17 +218,19 @@ class TestIosPackageAssembly(unittest.TestCase):
 
         with tarfile.open(str(core_tar)) as tf:
             members = tf.getnames()
-            framework = [name for name in members if name.startswith("KylinOCR.xcframework")]
-            self.assertTrue(framework, "no framework in the asset")
+            # PackageConfig §6.2: the framework goes WHOLE under lib/<os>-<arch>/.
+            prefix = "lib/ios-arm64/KylinOCR.xcframework"
+            framework = [name for name in members if name.startswith(prefix)]
+            self.assertTrue(framework, "no framework under %s in the asset" % prefix)
             for name in members:
                 self.assertFalse(name.endswith(".dylib"),
                                  "a dynamic library shipped in the iOS asset: %s" % name)
             self.assertIn("kylinocr.json", members,
                           "the product metadata is missing from the asset")
             device = [name for name in framework
-                      if name.startswith("KylinOCR.xcframework/ios-arm64/")]
+                      if name.startswith(prefix + "/ios-arm64/")]
             simulator = [name for name in framework
-                         if name.startswith("KylinOCR.xcframework/ios-arm64_x86_64-simulator/")]
+                         if name.startswith(prefix + "/ios-arm64_x86_64-simulator/")]
             self.assertTrue(device, "the framework carries no device slice")
             self.assertTrue(simulator, "the framework carries no simulator slice")
             archives = [name for name in members if name.endswith(".a")]

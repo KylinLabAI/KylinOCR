@@ -66,7 +66,7 @@ jobs:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           python3 scripts/build.py build --config release \
-            --lang dart,python,rust,go,node --platform any --version "$VERSION" --strict
+            --lang dart,python,rust,go,node,data --platform any --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
 
@@ -403,7 +403,7 @@ jobs:
           echo "  version  ${{ github.event.inputs.RELEASE_TAG }}  (non-official)"
           echo "  assets   all seven -any bindings + per-platform native cores (complete slot set)"
           echo "QA pulls via: kyart pull --product kylinocr --version ${{ github.event.inputs.RELEASE_TAG }} --platform dart-any"
-          echo "           (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any)"
+          echo "           (other platforms: python-any, rust-any, go-any, ts-any, swift-any, java-any, data-any)"
 
       # Rule 1 / Rule 2: once the QA packages are in the store the per-run
       # `upload-artifact` copies are dead weight (they count against the shared
