@@ -252,11 +252,24 @@ IOS_SIM_SLUGS = ("ios-sim-arm64", "ios-sim-x64")
 # its platform variant, so four modules cannot ride one xcframework as separate
 # archives).
 IOS_CORE_MODULES = ("cls", "det", "rec", "ocr")
-# The one iOS KylinMask slice the store publishes (device-arm64). The simulator
-# archives carry the same UNDEFINED KylinMask symbols as the device archive —
-# a static archive resolves nothing at build time — so a simulator consumer must
-# supply a simulator-sliced KylinMask (recorded follow-up; nothing is fabricated).
-IOS_KYLINMASK_SLICE = "ios-arm64"
+# The KylinMask slice each target consumes (TODO-017). Every slug consumes ITS
+# OWN slice; the iOS entries are listed explicitly because the store publishes
+# device slices only today, and "same static archive name, different sysroot"
+# is exactly what made the old device fallback invisible. A slug absent from
+# this map also consumes its own slug: there is deliberately NO cross-slice
+# fallback, so a missing slice fails the dependency check instead of silently
+# linking a sibling's ABI.
+KYLINMASK_SLICE_BY_PLATFORM = {
+    "ios-arm64": "ios-arm64",
+    "ios-sim-arm64": "ios-sim-arm64",
+    "ios-sim-x64": "ios-sim-x64",
+}
+
+
+def kylinmask_slice_for(platform_slug):
+    """The store slice `platform_slug` consumes; NEVER a sibling's slice."""
+    return KYLINMASK_SLICE_BY_PLATFORM.get(platform_slug, platform_slug)
+
 
 # TODO-011: the inference runtime version is single-sourced HERE. Every workflow
 # row downloads `runtime_version_for(<slug>)`, `provisioned_runtime_version()`
@@ -1487,8 +1500,12 @@ def cpp_mobile_toolchain(platform_slug):
 
 # PackageConfig §6.2 platform-addressed slice directory: `<os>-<arch>`. Used to
 # tell a genuinely addressed package from a flat one that happens to have an
-# auxiliary subdir (`lib/cmake/`, `lib/pkgconfig/`).
-_KM_SLUG_DIR_RE = re.compile(r"^(?:darwin|linux|windows|ios|android|ohos|wasm)-[a-z0-9]+$")
+# auxiliary subdir (`lib/cmake/`, `lib/pkgconfig/`). The arch part may carry a
+# qualifier (`ios-sim-arm64` / `ios-sim-x64`), so it is a kebab suffix — a
+# single `[a-z0-9]+` misclassified a simulator-only package as flat and skipped
+# the per-slice dependency check (review finding on TODO-017).
+_KM_SLUG_DIR_RE = re.compile(
+    r"^(?:darwin|linux|windows|ios|android|ohos|wasm)-[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _KM_LIB_NAME(name):
@@ -1526,12 +1543,12 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     if DRY_RUN:
         log("  [dry-run] would scope the vendored KylinMask native slice")
         return None
-    # The iOS simulator slices share the published device KylinMask slice: it is
-    # the only iOS slice the store has, and a static ARCHIVE never resolves its
-    # dependency line at build time (the archive keeps the same undefined
-    # KylinMask symbols the consumer must satisfy). Never invent a stub for the
-    # missing simulator artifact — see the TODO-004 follow-up.
-    slice_slug = IOS_KYLINMASK_SLICE if platform_slug in IOS_SIM_SLUGS else platform_slug
+    # TODO-017: stage the target's OWN slice. A simulator build must never
+    # borrow the device archive: both are static arm64 archives with the same
+    # file name, but they are built against different sysroots. An absent slice
+    # returns the vendor root unchanged so the caller's dependency check fails
+    # closed (nothing is fabricated, no sibling is substituted).
+    slice_slug = kylinmask_slice_for(platform_slug)
     slice_src = km_root / "lib" / slice_slug
     if not slice_src.is_dir():
         return km_root  # let the caller's dep check report the missing slice
@@ -2309,15 +2326,26 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     # building darwin-x64 or ios-arm64). A flat/legacy package carries no slug
     # dirs and is used as-is; a platform-addressed package must hold the
     # target's slice, never silently link a sibling's.
-    km_slice = IOS_KYLINMASK_SLICE if platform_slug in IOS_SIM_SLUGS else platform_slug
+    km_slice = kylinmask_slice_for(platform_slug)
     platform_addressed = _km_is_addressed(km)
     km = cpp_scope_kylinmask(platform_slug, km)
     if (km is not None and platform_slug != "any" and platform_addressed
             and not _km_has_library(km / "lib" / km_slice)):
-        _missing_core_dep(
-            "KylinMask (%s)" % km_slice,
-            "the %s KylinMask slice is missing (pull it via kyart / "
-            "scripts/pull-kylinmask.py)" % km_slice, strict)
+        if platform_slug in IOS_SIM_SLUGS:
+            # TODO-017: the store publishes iOS DEVICE slices only, so this is an
+            # upstream publication gap, not a local pull problem — and the device
+            # archive is not an acceptable substitute (different sysroot, same
+            # archive name).
+            how = ("the published KylinMask package carries iOS DEVICE slices "
+                   "only, so %s is absent. A simulator build links against the "
+                   "iphonesimulator sysroot; lib/ios-arm64 is NOT a substitute "
+                   "even though both archives share the libkylinmask name. "
+                   "KylinMask must publish an %s slice first (cross-repo "
+                   "dependency; never fabricate a stub)" % (km_slice, km_slice))
+        else:
+            how = ("the %s KylinMask slice is missing (pull it via kyart / "
+                   "scripts/pull-kylinmask.py)" % km_slice)
+        _missing_core_dep("KylinMask (%s)" % km_slice, how, strict)
         return
     if not _onnx_present():
         _missing_core_dep(
@@ -3879,10 +3907,10 @@ def assemble_ios_xcframework(root, config, version, strict):
              "SHARED before packaging" % ", ".join(stray))
     # 2. The simulator slices: build-stage-only slugs, built ON DEMAND here so a
     #    single-command lane (GitHub's ios-arm64 matrix row) needs no cross-job
-    #    stage. They carry the same undefined KylinMask symbols as the device
-    #    archive (a static archive resolves nothing at build time) — see the
-    #    IOS_KYLINMASK_SLICE note for the follow-up that owns the simulator
-    #    consumer's KylinMask artifact.
+    #    stage. Each slice links its OWN KylinMask slice (TODO-017: ios-sim-arm64
+    #    / ios-sim-x64); the device archive is not a substitute (different
+    #    sysroot), so the dependency check fails this assembly closed until
+    #    KylinMask publishes the simulator slices — see binary-distribution.md.
     sim = {module: [] for module in IOS_CORE_MODULES}
     for slug in IOS_SIM_SLUGS:
         sim_root = ensure_layout(slug, config)
@@ -3900,8 +3928,10 @@ def assemble_ios_xcframework(root, config, version, strict):
             archive = sim_root / "stage" / "lib" / ("libkylin_%s.a" % module)
             if not archive.is_file():
                 fail("ios: the %s slice did not stage libkylin_%s.a — the simulator "
-                     "half of the XCFramework cannot be faked; fix the slice build"
-                     % (slug, module))
+                     "half of the XCFramework cannot be faked. Check the slice "
+                     "build's own diagnosis (a missing KylinMask %s slice fails "
+                     "closed there — an upstream publication gap, not a local "
+                     "build defect)" % (slug, module, slug))
             sim[module].append(archive)
     if not shutil.which("xcodebuild"):
         fail("ios: no xcodebuild on PATH — the XCFramework assembly needs Xcode; "
