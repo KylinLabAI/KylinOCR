@@ -728,6 +728,31 @@ class TestKylinmaskSliceScoping(unittest.TestCase):
         (flat / "include").mkdir()
         self.assertEqual(build.cpp_scope_kylinmask("darwin-x64", flat), flat)
 
+    def test_windows_import_library_name_is_staged(self):
+        win = self.tmp / "win-kylinmask"
+        (win / "lib" / "windows-x64").mkdir(parents=True)
+        (win / "lib" / "windows-x64" / "kylinmask.lib").write_bytes(_stub("win"))
+        scoped = build.cpp_scope_kylinmask("windows-x64", win)
+        self.assertTrue((scoped / "lib" / "windows-x64" / "kylinmask.lib").is_file())
+
+    def test_slice_without_a_library_fails_closed(self):
+        empty = self.tmp / "empty-kylinmask"
+        (empty / "lib" / "darwin-x64").mkdir(parents=True)
+        (empty / "include").mkdir()
+        with self.assertRaises(SystemExit):
+            build.cpp_scope_kylinmask("darwin-x64", empty)
+
+    def test_auxiliary_lib_subdir_is_not_platform_addressed(self):
+        flat = self.tmp / "flat-with-cmake"
+        (flat / "lib" / "cmake").mkdir(parents=True)
+        (flat / "lib" / "libkylinmask.dylib").write_bytes(_stub("flat"))
+        self.assertFalse(build._km_is_addressed(flat))
+
+    def test_dry_run_returns_none_without_touching_disk(self):
+        with unittest.mock.patch.object(build, "DRY_RUN", True):
+            self.assertIsNone(build.cpp_scope_kylinmask("darwin-x64", self.km))
+        self.assertFalse((self.tmp / "build" / "kylinmask-staging").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
