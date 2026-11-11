@@ -867,6 +867,13 @@ _BUILD_COMMAND = re.compile(
 # `wasm-any`; every other `-any` binding keeps its language name.
 _ANY_STORE_TOKEN = {"node": "ts", "js-lite": "wasm"}
 
+# TODO-006: the two mobile bindings are the PLATFORM-BOUND exception — their
+# deliverable carries the core (Android loads native code from the APK's
+# jniLibs; a HAP from its own package), so the store slot composes the language
+# with the platform (`kotlin-android-arm64`, `arkts-ohos-arm64`) instead of the
+# usual `<token>-any`.
+_COMPOSITE_STORE_SLOTS = frozenset({"kotlin", "arkts"})
+
 
 def _build_commands(text):
     """Every `… build …` command in a lane, one per folded logical line."""
@@ -874,13 +881,48 @@ def _build_commands(text):
             if _BUILD_COMMAND.search(command)]
 
 
-def _command_slots(command, matrix_platforms=()):
+def _row_langs(row):
+    """A matrix row's `langs` — the languages ITS build call stages.
+
+    Rows written before TODO-006 do not carry the key; the native-only build is
+    exactly the cpp core, so the default keeps those rows honest.
+    """
+    value = (row.get("langs") or "").strip()
+    if not value:
+        return ["cpp"]
+    return [token.strip() for token in value.split(",") if token.strip()]
+
+
+def _slots_for(langs, platforms):
+    """Slots a lang list stages on ONE platform set (pairing helper)."""
+    slots = []
+    for language in langs:
+        if language == "cpp":
+            slots.extend(platforms)
+        elif language in _COMPOSITE_STORE_SLOTS:
+            slots.extend("%s-%s" % (language, platform) for platform in platforms)
+        else:
+            slots.append(_ANY_STORE_TOKEN.get(language, language) + "-any")
+    return slots
+
+
+def _command_slots(command, matrix_platforms=(), matrix_rows=None):
     """The store slots one `build.py build` call stages.
 
     Derived from the build path, not from a wish: `cpp` emits the per-platform
     native core named by `--platform` (so `${{ matrix.platform }}` expands over
     the job's matrix rows), while every `-any` language stages a
     platform-INDEPENDENT `<token>-any` asset whichever host runs it.
+
+    TODO-006: when `--lang` carries a `${{ matrix.langs }}` literal (the GitHub
+    native rows), the expansion is PER ROW — each row's own `langs` pair with
+    the row's own platform, so no bogus `kotlin-darwin-arm64` cross-product is
+    invented. `matrix_rows` (the `_matrix_rows` map) wins when passed;
+    `matrix_platforms` (plain names) backs callers that only know the platform
+    list, e.g. an explicit `--lang cpp,kotlin` Woodpecker row pairing with its
+    explicit `--platform`. A `{{`-templated language seen WITHOUT matrix rows is
+    skipped — pairing it would be guesswork, and a guessed slot is exactly the
+    simulated coverage the completeness gap tests exist to catch.
     """
     languages = _flag_values(command, "--lang")
     platforms = []
@@ -889,13 +931,13 @@ def _command_slots(command, matrix_platforms=()):
             platforms.extend(matrix_platforms)
         else:
             platforms.append(value)
-    slots = []
-    for language in languages:
-        if language == "cpp":
-            slots.extend(platforms)
-        else:
-            slots.append(_ANY_STORE_TOKEN.get(language, language) + "-any")
-    return slots
+    if any("{{" in language for language in languages):
+        if not matrix_rows:
+            return []                   # a templated langs we cannot see = pair nothing
+        return [slot
+                for platform, row in matrix_rows.items()
+                for slot in _slots_for(_row_langs(row), [platform])]
+    return _slots_for(languages, platforms)
 
 
 def _slots_from_text(text):
@@ -920,7 +962,7 @@ def _github_publish_slots(text):
         if not re.search(r"(?m)^\s*(?:- )?uses:\s*actions/upload-artifact@", block):
             continue
         for command in _build_commands(block):
-            slots.extend(_command_slots(command, list(_matrix_rows(block))))
+            slots.extend(_command_slots(command, matrix_rows=_matrix_rows(block)))
     return slots
 
 

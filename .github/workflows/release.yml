@@ -147,28 +147,51 @@ jobs:
             runner: macos-latest
             e2e: true
             e2e-langs: cpp,node,rust
+            langs: cpp
           - platform: darwin-x64
             runner: macos-15-intel
             e2e: true
             e2e-langs: cpp,go,node
+            langs: cpp
           - platform: android-arm64
             runner: macos-latest
+            # TODO-006: the row also builds the Kotlin binding's wrapper AAR inputs
+            # (gradle module build of wrappers/kotlin); package restages it as the
+            # `kotlin-android-arm64` store asset (wrapper + core + ONNX Runtime +
+            # KylinMask jniLibs — the documented platform-bound embedding form).
+            langs: cpp,kotlin
           - platform: ios-arm64
             runner: macos-latest
+            langs: cpp
           - platform: linux-x64
             runner: ubuntu-latest
             e2e: true
             e2e-langs: cpp,go,node,rust
+            langs: cpp
           - platform: windows-x64
             runner: windows-latest
             e2e: true
             e2e-langs: cpp,go,node,rust,java
+            langs: cpp
           - platform: ohos-arm64
             runner: windows-latest
+            # TODO-006: the row also CMake-builds the four OHOS NAPI bridges
+            # (no hvigor/ohpm module build — those stay device-sample tools); the
+            # package step bundles them into the `arkts-ohos-arm64` HAR asset.
+            langs: cpp,arkts
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.RELEASE_TAG }}
+      - name: Pin Gradle for the Kotlin AAR row
+        if: matrix.platform == 'android-arm64'
+        # The runner images carry a brew Gradle (currently a 9.x) no AGP 8.x
+        # module accepts; pin the same minor the Woodpecker android agent runs
+        # so `--lang cpp,kotlin` is not at the mercy of the image refresh cycle
+        # (AGP 8.6.1 ↔ Gradle 8.10.x is the fleet's run-tested combination).
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
       - name: Provision ONNX Runtime
         shell: bash
         run: |
@@ -279,10 +302,14 @@ jobs:
         # trailing `\`, so the command would stop after `build`.
         shell: bash
         run: |
+          # `langs` is per-row (see the matrix): the mobile binding rows extend the
+          # core build — android-arm64 also gradle-builds the Kotlin wrapper AAR
+          # inputs, ohos-arm64 CMake-builds the OHOS NAPI bridges. A missing mobile
+          # input fails the row at --strict (binding never shipped half-made).
           python3 scripts/build.py build --config release \
-            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
           python3 scripts/build.py package --config release \
-            --lang cpp --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
       # Plan §7 P5.3: a release row must PROVE the artifact it just built, not just
       # that it compiled. `test --strict` runs the sample against the staged core
       # (R-12: "nothing ran" is a failure, never a skip), and the publish job waits
