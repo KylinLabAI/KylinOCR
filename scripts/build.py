@@ -2768,6 +2768,40 @@ MOBILE_SAMPLES = {
 }
 
 
+def desktop_family(platform_slug):
+    """`mac` / `linux` / `win` for a desktop slug, else "" (plan §4.3/§4.4)."""
+    if platform_slug.startswith("darwin"):
+        return "mac"
+    if platform_slug.startswith("linux"):
+        return "linux"
+    if platform_slug.startswith("windows"):
+        return "win"
+    return ""
+
+
+# Plan §4.3/§4.4: the sample capability map (TODO-007). The plan names one
+# directory per platform+language cell, but the case set is implemented ONCE per
+# language. A row here overrides `SAMPLE_DIRS` for that desktop family; the
+# named directory is a thin consumer that delegates to the language's single
+# implementation (e.g. samples/sampleMacNodeTest -> sampleWinNodeTest), so a cell
+# is named by the plan without a second copy of the 13-case logic.
+PLATFORM_SAMPLE_DIRS = {
+    ("mac", "cpp"): "sampleMacCppTest",
+    ("mac", "node"): "sampleMacNodeTest",
+    ("mac", "rust"): "sampleMacRustTest",
+    ("mac", "go"): "sampleMacGoTest",
+    ("linux", "python"): "sampleLinuxPythonTest",
+    ("linux", "go"): "sampleLinuxGoTest",
+    ("win", "python"): "sampleWinPythonTest",
+}
+
+
+def sample_dir(platform_slug, lang):
+    """The plan-named sample directory that serves (platform, lang)."""
+    return PLATFORM_SAMPLE_DIRS.get(
+        (desktop_family(platform_slug), lang), SAMPLE_DIRS[lang])
+
+
 def sample_runner(root, platform_slug, lang):
     """Path to the entry point that runs `lang`'s sample (plan §4.2).
 
@@ -2777,12 +2811,13 @@ def sample_runner(root, platform_slug, lang):
     A mobile sample's `run.sh` takes `build` or `test` as its first argument.
     """
     if lang == "cpp":
-        exe = SAMPLE_CPP_DIR + (".exe" if platform_slug.startswith("windows") else "")
+        exe = sample_dir(platform_slug, lang) + (
+            ".exe" if platform_slug.startswith("windows") else "")
         return root / "obj" / "sample" / "bin" / exe
     mobile = MOBILE_SAMPLES.get((platform_slug, lang))
     if mobile:
         return REPO_ROOT / "samples" / mobile / "run.sh"
-    base = REPO_ROOT / "samples" / SAMPLE_DIRS[lang]
+    base = REPO_ROOT / "samples" / sample_dir(platform_slug, lang)
     if lang == "python":
         return base / "main.py"
     return base / ("run.cmd" if platform_slug.startswith("windows") else "run.sh")
@@ -2965,15 +3000,19 @@ def _windows_msvc_crt_dir():
 
 
 def build_cpp_sample(root, platform_slug, config, strict):
-    """Build `samples/sampleLinuxCppTest` against the ALREADY-STAGED core (Phase 0).
+    """Build the platform's C++ sample against the ALREADY-STAGED core (Phase 0).
 
     Plan §4.5: samples are compiled only through this entry point, against
-    `build/<slug>/<config>/stage`, never by an ad-hoc command. Returns the
-    directory holding the runner binary, or None when it was skipped.
+    `build/<slug>/<config>/stage`, never by an ad-hoc command. The directory is
+    the one `sample_dir()` names for this platform (macOS compiles
+    `sampleMacCppTest`, Linux/Windows `sampleLinuxCppTest`; both build the same
+    canonical `main.cpp`). Returns the directory holding the runner binary, or
+    None when it was skipped.
     """
     if platform_slug not in DESKTOP_SLUGS:
         return None
-    source_dir = REPO_ROOT / "samples" / SAMPLE_CPP_DIR
+    sample_name = sample_dir(platform_slug, "cpp")
+    source_dir = REPO_ROOT / "samples" / sample_name
     if not source_dir.is_dir():
         if strict:
             fail("samples: %s is missing but is required for %s"
@@ -2994,6 +3033,20 @@ def build_cpp_sample(root, platform_slug, config, strict):
         "asan": "RelWithDebInfo",
     }.get(config, "Release")
     sample_build = root / "obj" / "sample"
+    # One build dir serves every platform's C++ sample, but macOS compiles a
+    # different source tree (sampleMacCppTest) than Linux/Windows
+    # (sampleLinuxCppTest). CMake refuses a build dir whose cached
+    # CMAKE_HOME_DIRECTORY no longer matches, so drop a stale cache left by the
+    # other sample instead of failing an incremental build.
+    cache = sample_build / "CMakeCache.txt"
+    if cache.is_file():
+        cached_home = ""
+        for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("CMAKE_HOME_DIRECTORY:"):
+                cached_home = line.split("=", 1)[-1].strip()
+                break
+        if cached_home and Path(cached_home).resolve() != source_dir.resolve():
+            shutil.rmtree(str(sample_build), ignore_errors=True)
     configure = ["cmake", "-S", str(source_dir), "-B", str(sample_build)]
     configure += cmake_generator_args()
     configure += [
@@ -3022,7 +3075,7 @@ def build_cpp_sample(root, platform_slug, config, strict):
             if runtime_dll.is_file():
                 sample_bin.mkdir(parents=True, exist_ok=True)
                 copy2(runtime_dll, sample_bin / "onnxruntime.dll")
-    log("  sample: %s" % (sample_bin / SAMPLE_CPP_DIR))
+    log("  sample: %s" % (sample_bin / sample_name))
     return sample_bin
 
 
@@ -3169,6 +3222,10 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         # The runner declares its own language; the gate pins it so a sample can
         # never shrink its required case set by mislabeling itself.
         "--expect-lang", lang,
+        # TODO-007: a thin platform consumer delegates to the language's single
+        # implementation, so the report is named by the MATRIX cell (the plan's
+        # `sample<Platform><Lang>Test`), not by the delegated runner.
+        "--sample-name", sample_dir(platform_slug, lang),
     ]
     for peer in peers:
         cmd += ["--compare-with", str(peer)]

@@ -699,6 +699,10 @@ def main(argv=None):
                         help="language the runner must declare; the gate then "
                              "enforces that language's case set instead of "
                              "trusting the runner's self-declaration")
+    parser.add_argument("--sample-name", default=None, metavar="NAME",
+                        help="matrix cell name for the report when the runner "
+                             "delegates to another sample (TODO-007); the raw "
+                             "capture keeps the runner's own declaration")
     parser.add_argument("--compare-with", action="append", default=[],
                         metavar="RAW_JSON",
                         help="another language's raw capture; enables C13 "
@@ -946,7 +950,7 @@ def main(argv=None):
     report = {
         "schema": REPORT_SCHEMA,
         "strict": bool(args.strict),
-        "sample": raw.get("sample"),
+        "sample": args.sample_name or raw.get("sample"),
         "language": raw.get("lang"),
         "platform": raw.get("platform"),
         "golden": str(golden_path),
