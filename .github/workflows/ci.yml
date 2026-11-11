@@ -6,23 +6,32 @@
 # The YAML never inlines build logic — every job delegates to scripts/build.py,
 # which engineers run verbatim on their laptops (Rule 0, app-ci-workflow-creator).
 #
-# Channel: triggered ONLY by v*-rc* tags (tag-only, no PR/branch push) to save
-# GitHub Free minutes. Ships the pre-release SDK to KylinArtifacts (product
-# `kylinocr`, the seven `-any` bindings for the platform-independent half + per-platform
-# native cores), non-official. QA pulls via `kyart pull`. No GitHub prerelease, no Gitee mirror.
+# Cadence (sdk-e2e-sample-app-matrix §8.3):
+#   * `pull_request`        — offline gate: build/package the `-any` bindings and run
+#                             the quality gate. No store access, no publish.
+#   * `v*-rc*` (manual)     — internal QA track: full native matrix + E2E gate, then
+#                             publish the complete slot set to KylinArtifacts.
+#   * nightly (`nightly.yml`) — the same native E2E matrix on a schedule.
+#   * `v*` official (`release.yml`) — official track + the official-bytes smoke.
+# Release/tag/version contracts stay in Unified Build & Publish Engine §12–§14: the
+# tag IS the version (`v0.1.0`, `v0.1.0-rc1`) — never a product-prefixed name.
 #
-# This is a PUBLISHING path (`publish --strict`), so it must produce the SAME full
-# non-blocked slot set as the official track (plan R-17). The `-any` producers are
-# split by host: dart/python/rust/go/node on ubuntu, swift/java on macOS (the host
-# carrying the fleet's Swift + JDK 22 toolchains). A half-provisioned run now fails
-# the completeness gate instead of shipping a partial pre-release.
+# The `-rc` stage is a PUBLISHING path (`publish --strict`), so it must produce the
+# SAME full non-blocked slot set as the official track (plan R-17). The `-any`
+# producers are split by host: dart/python/rust/go/node on ubuntu, swift/java on
+# macOS (the host carrying the fleet's Swift + JDK 22 toolchains). A half-provisioned
+# run fails the completeness gate instead of shipping a partial pre-release.
 
 name: KylinOCR Internal Test CI
 
 on:
-  # Manual trigger ONLY — tag auto-trigger is disabled (app-ci-workflow-creator).
-  # The tag is checked out via `ref:` in the build jobs; create it first:
-  #   git tag -a vX.Y.Z -m 'release notes' && git push origin vX.Y.Z
+  # Stage 1 — every pull request against the default branch.
+  pull_request:
+    branches: [master]
+  # Stage 2 — the `-rc` pre-release is a MANUAL dispatch (tag auto-trigger stays
+  # disabled, app-ci-workflow-creator). The tag is checked out via `ref:` in the
+  # build jobs; create it first:
+  #   git tag -a vX.Y.Z-rc1 -m 'release notes' && git push origin vX.Y.Z-rc1
   workflow_dispatch:
     inputs:
       RELEASE_TAG:
@@ -30,10 +39,10 @@ on:
         required: true
         type: string
 
+# `actions: write` is scoped to the publish job below, never to the whole
+# workflow: PR runs must not carry a write token.
 permissions:
   contents: read
-  # The publish job deletes THIS run's artifacts (Rule 1); that needs actions:write.
-  actions: write
 
 env:
   RELEASE_TAG: ${{ github.event.inputs.RELEASE_TAG }}
@@ -45,10 +54,63 @@ env:
   KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
 
 jobs:
+  # ── stage 1: pull-request offline gate (matrix §8.3) ───────────────────────
+  # Every PR against master builds and packages the platform-independent half and
+  # runs the quality gate. OFFLINE ON PURPOSE: no KylinArtifacts access and no
+  # `publish`, so a fork PR can never reach the store. The version is the repo's
+  # VERSION file (no tag), so `--version` is omitted.
+  pr-offline:
+    name: PR gate (offline build + test)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build + package the -any bindings
+        run: |
+          python3 scripts/build.py build --config release \
+            --lang dart,python,rust,go,node,data --platform any --strict
+          python3 scripts/build.py package --config release \
+            --platform any --strict
+
+      - name: Quality gate (scripts/build.py test)
+        # Coverage boundary (recorded deviation from §8.3's PR row, which also runs
+        # the native core): this stage is OFFLINE — no store, no publish — so it
+        # cannot provision ONNX Runtime / KylinMask and therefore cannot build the
+        # cpp core. The preceding `build` step did the structural assembly of every
+        # `-any` binding; THIS step runs the build script's full self-test suite
+        # (`test/scripts/test_*.py`, which carries the packaging/conformance/CI
+        # contract gates). `--platform any` has no binaries to execute, so the
+        # per-language runtime tiers are skipped BY DESIGN; the native runtime
+        # matrix is the `-rcN` stage. See scripts/README.md.
+        # `pipefail` keeps `tee` from masking the gate's exit code; the tee'd file is
+        # what the failure-artifact step below actually collects.
+        run: |
+          set -o pipefail
+          mkdir -p build/any/release/test
+          python3 scripts/build.py test --config release \
+            --lang dart,python --platform any --strict \
+            2>&1 | tee build/any/release/test/gate.log
+
+      - name: Collect failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-failure-logs-${{ github.run_id }}
+          path: |
+            build/**/*.log
+            build/**/test/**
+          if-no-files-found: ignore
+          retention-days: 7
+
   # ── build + package the platform-independent SDK bindings ───────────────────
   build-test-package:
     name: Build + package (dart/python/rust/go/node any)
-    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +145,7 @@ jobs:
     # the SwiftPM manifest validation instead of failing, so putting swift on
     # ubuntu would ship an unvalidated package; java would need a second JDK 22.
     name: Build + package (swift/java any, macOS host)
-    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -123,17 +185,25 @@ jobs:
   # owns the per-platform native cores only.
   build-native:
     name: Build native core (${{ matrix.platform }})
-    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          # `e2e: true` marks rows whose target is NATIVE to the runner, so the
+          # just-built sample can actually execute; a cross row cannot run its own
+          # artifact, and claiming a pass there would be a simulated green. The
+          # per-row `e2e-langs` set is plan §6.1's sample matrix.
           - platform: darwin-arm64
             runner: macos-latest
+            e2e: true
+            e2e-langs: cpp,node,rust,python
             langs: cpp
           - platform: darwin-x64
             runner: macos-15-intel
+            e2e: true
+            e2e-langs: cpp,go,node,python
             langs: cpp
           - platform: android-arm64
             runner: macos-latest
@@ -145,9 +215,13 @@ jobs:
             langs: cpp
           - platform: linux-x64
             runner: ubuntu-latest
+            e2e: true
+            e2e-langs: cpp,go,node,rust,python
             langs: cpp
           - platform: windows-x64
             runner: windows-latest
+            e2e: true
+            e2e-langs: cpp,go,node,rust,java,python
             langs: cpp
           - platform: ohos-arm64
             runner: windows-latest
@@ -299,11 +373,76 @@ jobs:
         # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
         # trailing `\`, so the command would stop after `build`.
         shell: bash
+        # Both commands are tee'd so a failure in `build`/`package` — which happens
+        # BEFORE the E2E gate writes its own log — still leaves evidence for the
+        # `build/**/*.log` failure-artifact glob. `shell: bash` already enables
+        # pipefail, so the pipeline exit code stays the commands' exit code.
         run: |
-          python3 scripts/build.py build --config release \
-            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
-          python3 scripts/build.py package --config release \
-            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+          mkdir -p build/${{ matrix.platform }}/release
+          {
+            python3 scripts/build.py build --config release \
+              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            python3 scripts/build.py package --config release \
+              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+          } 2>&1 | tee build/${{ matrix.platform }}/release/build.log
+
+      # Stage 2 E2E (matrix §8.3): a `-rc` row must PROVE the artifact it built,
+      # not just that it compiled. `--strict` turns "nothing ran" into a failure
+      # (R-12), and the publish job waits on this job, so a red cell blocks the
+      # pre-release instead of shipping it.
+      #
+      # Recorded deviation from §8.3's ORDERING (publish candidate → E2E the
+      # published `<rcN>` bytes): the row proves the LOCALLY BUILT candidate. The
+      # publisher uploads exactly these `build/dist/` bytes without recompiling
+      # (Engine §4.1/§4.3), so the bytes under test are the published ones. The
+      # RELEASE-CHANNEL resolution + sha256 check is covered by the official-bytes
+      # smoke at stage 4 (C15); the KylinArtifacts store-consumption path
+      # (`kyart pull`) is exercised by NO stage — both gaps are recorded in
+      # scripts/README.md rather than claimed here.
+      - name: Provision koffi (Node FFI)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'node') }}
+        shell: bash
+        run: |
+          DEPS="$RUNNER_TEMP/kylin-node-deps"
+          mkdir -p "$DEPS"
+          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
+          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+
+      - name: Provision JDK 22 (Java FFI sample)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'java') }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '22'
+
+      # Temurin 22.0.2 bundles an MSVC runtime that kills the JVM in DllMain on
+      # Windows (measured 2026-11-08); stage the OS runtime next to it. No-op when
+      # the JDK ships no msvcp140.dll.
+      - name: Align the JDK's MSVC runtime (java rows)
+        if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'java') && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:JAVA_HOME 'bin\msvcp140.dll'
+          if (Test-Path $dst) {
+            Copy-Item (Join-Path $env:SystemRoot 'System32\MSVCP140.dll') $dst -Force
+          }
+
+      - name: E2E gate (scripts/build.py test)
+        if: ${{ matrix.e2e == true }}
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        # `pipefail` keeps `tee` from masking the gate's exit code; the tee'd file is
+        # what the `build/**/*.log` failure-artifact glob collects.
+        run: |
+          set -o pipefail
+          python3 -m pip install --user --break-system-packages --quiet pillow numpy
+          mkdir -p build/${{ matrix.platform }}/release/test
+          python3 scripts/build.py test --config release \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+            --e2e-langs ${{ matrix.e2e-langs }} \
+            --version "$VERSION" --strict \
+            2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -313,10 +452,29 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  # ── quality gate: flutter analyze + flutter test (3-platform) ───────────
+      # Failures must carry the evidence (plan §8: results + logs), not just a red
+      # check. Uploaded only on failure so it never competes with the dist artifact.
+      - name: Collect E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-${{ matrix.platform }}-${{ github.run_id }}
+          path: |
+            build/**/test/**
+            build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ── build-script contract gate (3-platform) ─────────────────────────────
+  # This runs the build script's full self-test suite (`test/scripts/test_*.py`)
+  # on every OS. It is NOT a wrapper runtime gate: `--platform any` has no
+  # binaries to execute, so `cmd_test` skips the per-language tier (flutter
+  # analyze/test, py_compile) by design (build.py's host_native check). The
+  # wrapper runtime tiers therefore have no CI cell; the native runtime matrix is
+  # the `-rcN` E2E stage, and this narrowing is recorded in scripts/README.md.
   test:
-    name: Test (${{ matrix.os }})
-    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    name: Build-script contract gate (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
     needs: build-test-package
     runs-on: ${{ matrix.os }}
     strategy:
@@ -342,12 +500,27 @@ jobs:
           python3 scripts/build.py test --config release \
             --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict
 
+      - name: Collect failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failure-logs-${{ matrix.os }}-${{ github.run_id }}
+          path: |
+            build/**/test/**
+            build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ── publish the SDK to KylinArtifacts (internal QA channel) ─────────────
   publish-test-package:
     name: Publish to KylinArtifacts (internal QA)
-    if: contains(github.event.inputs.RELEASE_TAG, '-rc')
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
     needs: [build-test-package, build-any-apple, build-native, test]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Deletes THIS run's upload-artifact copies (Rule 1).
+      actions: write
     env:
       GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}

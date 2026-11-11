@@ -1,0 +1,157 @@
+# Nightly E2E — stage 3 of the release cadence (sdk-e2e-sample-app-matrix §8.3).
+#
+# Runs the same native E2E matrix as the `-rc` track (ci.yml) on a schedule, so a
+# runner-image refresh, a toolchain bump or a flaky cell is caught between
+# releases without a human dispatching anything. `--strict` makes a missing
+# runner or a swallowed skip fatal (R-12: never green when nothing ran).
+#
+# Scope note: the matrix's real-device cells (iPhone / Android device / OHOS
+# device) are NOT provisioned in this fleet — attaching and resetting physical
+# devices is environment provisioning, which is out of scope for this task. The
+# desktop-native rows below are therefore the whole fleet-executable subset; the
+# device columns stay tracked in the plan as blocked.
+#
+# Version: the repo's VERSION file (no tag), so `--version` is omitted. Nightly is
+# a trend/flake signal, not a release gate — nothing is published here.
+name: KylinOCR Nightly E2E
+
+on:
+  schedule:
+    # 18:00 UTC = 02:00 Asia/Shanghai, before the working day.
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KYLINARTIFACTS_VERSION: ${{ vars.KYLINARTIFACTS_VERSION || 'master' }}
+  KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
+
+jobs:
+  e2e:
+    name: Nightly E2E (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Desktop-native rows only: a cross-built mobile core cannot execute on
+        # the runner, and a simulated pass there is exactly what the plan forbids.
+        include:
+          - platform: darwin-arm64
+            runner: macos-latest
+            e2e-langs: cpp,node,rust,python
+          - platform: darwin-x64
+            runner: macos-15-intel
+            e2e-langs: cpp,go,node,python
+          - platform: linux-x64
+            runner: ubuntu-latest
+            e2e-langs: cpp,go,node,rust,python
+          - platform: windows-x64
+            runner: windows-latest
+            e2e-langs: cpp,go,node,rust,java,python
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same provisioning as the `-rc` rows in ci.yml (desktop cases only): the
+      # nightly exists to detect image/toolchain drift, so it must exercise the
+      # exact same commands, not a lookalike.
+      - name: Provision ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Single-sourced from scripts/build.py RUNTIME_VERSION (TODO-011);
+          # test/scripts/test_runtime_version.py fails if these literals drift.
+          ORT_VERSION="1.28.0"
+          ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
+          mkdir -p "$ORT_ROOT"
+          case "${{ matrix.platform }}" in
+            linux-x64)    pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz" ;;
+            darwin-*)     pkg="onnxruntime-osx-universal2-${ORT_VERSION}.tgz" ;;
+            windows-x64)  pkg="onnxruntime-win-x64-${ORT_VERSION}.zip" ;;
+            *) echo "::error::Unsupported platform ${{ matrix.platform }}"; exit 1 ;;
+          esac
+          url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
+          echo "Downloading $url"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${pkg}"
+          if [[ "${pkg}" == *.zip ]]; then unzip -q "${RUNNER_TEMP}/${pkg}" -d "$ORT_ROOT";
+          else tar -xzf "${RUNNER_TEMP}/${pkg}" -C "$ORT_ROOT"; fi
+          ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
+          echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
+          echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
+
+      - name: Materialize the KylinMask binary dependency
+        shell: bash
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
+          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
+          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
+
+      - name: Build native core (scripts/build.py)
+        shell: bash
+        # Tee'd so a build failure (which precedes the gate's own log) still leaves
+        # evidence for the `build/**/*.log` failure-artifact glob.
+        run: |
+          mkdir -p build/${{ matrix.platform }}/release
+          python3 scripts/build.py build --config release \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross --strict \
+            2>&1 | tee build/${{ matrix.platform }}/release/build.log
+
+      - name: Provision koffi (Node FFI)
+        if: contains(matrix.e2e-langs, 'node')
+        shell: bash
+        run: |
+          DEPS="$RUNNER_TEMP/kylin-node-deps"
+          mkdir -p "$DEPS"
+          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
+          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+
+      - name: Provision JDK 22 (Java FFI sample)
+        if: contains(matrix.e2e-langs, 'java')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '22'
+
+      - name: Align the JDK's MSVC runtime (java rows)
+        if: ${{ contains(matrix.e2e-langs, 'java') && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:JAVA_HOME 'bin\msvcp140.dll'
+          if (Test-Path $dst) {
+            Copy-Item (Join-Path $env:SystemRoot 'System32\MSVCP140.dll') $dst -Force
+          }
+
+      - name: Nightly E2E gate (scripts/build.py test)
+        shell: bash
+        # `pipefail` keeps `tee` from masking the gate's exit code; the tee'd file is
+        # what the `build/**/*.log` failure-artifact glob collects.
+        run: |
+          set -o pipefail
+          python3 -m pip install --user --break-system-packages --quiet pillow numpy
+          mkdir -p build/${{ matrix.platform }}/release/test
+          python3 scripts/build.py test --config release \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+            --e2e-langs ${{ matrix.e2e-langs }} --strict \
+            2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
+
+      - name: Collect failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-failure-${{ matrix.platform }}-${{ github.run_id }}
+          path: |
+            build/**/test/**
+            build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
