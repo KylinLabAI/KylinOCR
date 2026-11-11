@@ -465,10 +465,17 @@ jobs:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
           CC: clang
           CXX: clang++
+          # Stop at the first report so the log is readable and the failure is
+          # attributable; TSan's own exit code (66) already fails the job.
+          TSAN_OPTIONS: halt_on_error=1
         shell: bash
         run: |
           set -o pipefail
           mkdir -p build/${{ matrix.platform }}/tsan/test
+          # Ubuntu's default ASLR entropy defeats the TSan shadow mapping
+          # ("unexpected memory mapping") on hosted runners; lower it for this
+          # step only. Not fatal if the knob is unavailable.
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
           {
             python3 scripts/build.py build --config tsan \
               --lang cpp --platform ${{ matrix.platform }} --allow-cross \

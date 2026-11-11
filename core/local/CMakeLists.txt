@@ -87,6 +87,12 @@ if(KYLIN_SANITIZE)
         # cl.exe takes /fsanitize=address at compile time and emits the
         # /DEFAULTLIB:clang_rt.asan_dynamic-* directive itself; link.exe rejects
         # the same switch (LNK4044), so it must NOT be added to the link line.
+        # `thread` has no MSVC runtime at all: refuse it instead of silently
+        # building AddressSanitizer under a TSan request (build.py already fails
+        # closed; this guard covers a direct cmake invocation).
+        if(NOT KYLIN_SANITIZE STREQUAL "address")
+            message(FATAL_ERROR "KYLIN_SANITIZE='${KYLIN_SANITIZE}' is not supported by MSVC (only 'address')")
+        endif()
         add_compile_options(/fsanitize=address)
     else()
         add_compile_options(-fsanitize=${KYLIN_SANITIZE} -fno-omit-frame-pointer -g)

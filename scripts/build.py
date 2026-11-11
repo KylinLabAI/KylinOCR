@@ -4893,6 +4893,18 @@ def main():
     if not args.command:
         parser.print_help()
         return 1
+    # Sanitizer configurations are VERIFICATION-ONLY: they instrument the core for
+    # the C10/C12 evidence and must never be packaged or published, nor silently
+    # skipped on a host whose toolchain cannot honour them. Enforcing it here, at
+    # the single dispatch point, is what keeps `test` / `package` / `publish` from
+    # bypassing the per-build guard in `sanitizer_flag()`.
+    if args.config in ("asan", "tsan") and args.command != "clean":
+        platform_slug = resolve_platform(getattr(args, "platform", "auto"),
+                                         getattr(args, "allow_cross", False))
+        if args.command in ("package", "publish"):
+            fail("--config %s is verification-only: an instrumented build is never "
+                 "packaged or published (use --config release)" % args.config)
+        sanitizer_flag(args.config, platform_slug)
     global DRY_RUN
     DRY_RUN = getattr(args, "dry_run", False)
     handlers = {

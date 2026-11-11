@@ -11,6 +11,7 @@ import contextlib
 import importlib.util
 import io
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -64,6 +65,29 @@ class SanitizerConfig(unittest.TestCase):
         # the cache doc must advertise both names.
         self.assertIn("-fsanitize=${KYLIN_SANITIZE}", text)
         self.assertIn("address|thread", text)
+        # A direct cmake invocation on MSVC must not silently build ASan when
+        # TSan was requested.
+        self.assertIn('NOT KYLIN_SANITIZE STREQUAL "address"', text)
+        # Both C++ samples are instrumented alongside the core; a sample built
+        # without the flag hides the process the concurrency cases run in.
+        for sample in ("sampleLinuxCppTest", "sampleMacCppTest"):
+            cmake = (SDK_ROOT / "samples" / sample / "CMakeLists.txt").read_text(encoding="utf-8")
+            self.assertIn("-fsanitize=${KYLIN_SANITIZE}", cmake, sample)
+
+    def test_subcommands_cannot_bypass_the_guard(self):
+        """`test`/`package`/`publish` used to skip the config entirely (green)."""
+        results = {}
+        for command in ("test", "package", "publish"):
+            results[command] = subprocess.run(
+                [sys.executable, str(BUILD_SCRIPT), command,
+                 "--config", "tsan", "--platform", "any"],
+                capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(results[command].returncode, 0, command)
+            self.assertIn("Error:", results[command].stderr, command)
+        # package/publish name the verification-only rule; both are refused
+        # before any instrumented byte could reach build/dist/.
+        for command in ("package", "publish"):
+            self.assertIn("verification-only", results[command].stderr, command)
 
 
 class TsanCiRow(unittest.TestCase):
@@ -77,6 +101,7 @@ class TsanCiRow(unittest.TestCase):
         self.assertIn("build/${{ matrix.platform }}/tsan", text)
         self.assertIn('CC: clang', text)
         self.assertIn('CXX: clang++', text)
+        self.assertIn("TSAN_OPTIONS", text)
         # The publish job must not touch the instrumented tree.
         publish = text.split("publish-test-package:", 1)[-1]
         self.assertNotIn("--config tsan", publish)

@@ -15,9 +15,10 @@ project(sampleMacCppTest CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# The sample is instrumented alongside the core under `--config asan`
-# (plan §5.3): the caller buffers C12/C18 assert on live in this process, so the
-# executable must carry the same sanitizer.
+# The sample is instrumented alongside the core under `--config asan` or
+# `--config tsan` (plan §5.3): the caller buffers C12/C18 assert on live in this
+# process, so the executable must carry the same sanitizer. `thread` reaches this
+# branch verbatim; build.py restricts it to Linux before configure.
 if(KYLIN_SANITIZE)
     if(MSVC)
         add_compile_options(/fsanitize=address)
