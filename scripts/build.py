@@ -155,8 +155,8 @@ UNDELIVERABLE_LANGS = {
 # marker set is applied to (a) the repo root and (b) each direct subdirectory of every
 # BINDING_ROOTS entry, because those are the only places a SHIPPABLE binding lives. A
 # recursive scan would sweep up `test/core/runners/windows/test_runner.csproj` (a test
-# runner, not a binding) and `wrappers/dart/android/build.gradle` (the Dart package's
-# host app, not a JVM binding) and fail on languages this repo correctly does not
+# runner, not a binding) and `wrappers/kotlin/src/main/cpp/CMakeLists.txt` (a wrapper's
+# nested native project, not a C++ binding) and fail on languages this repo correctly does not
 # deliver — a gate that cries wolf gets disabled, so the scope stays tight.
 LANG_MARKERS = (
     ("rust", ("Cargo.toml",)),
@@ -196,7 +196,7 @@ BINDING_DIR_LANGS = {
 # largest deliverable here, staged from `core/local` — is detected by this same scan and
 # not left as the one shipping binding nothing can see. A marker's DEPTH matters: only
 # files directly inside a scope count, so the nested `core/native/ohos/**` and
-# `wrappers/dart/android/**` project files are never mistaken for bindings of their own.
+# `wrappers/kotlin/src/main/cpp/**` project files are never mistaken for bindings of their own.
 BINDING_ROOTS = ("wrappers", "core")
 
 # The subset of BINDING_ROOTS that holds ONE BINDING PER CHILD. Only these get the
@@ -1501,8 +1501,8 @@ def assemble_dart_package(root, version):
     `kyart` into `lib/<os>-<arch>/` beside this package). The ONNX models are NOT
     embedded either: they have exactly ONE owner, the `-data-any` package
     (`assemble_data_package`), so a release does not ship the same weights once
-    per language. `assets/models/` stays a declared (empty) asset directory the
-    consumer fills from that data package.
+    per language. The package declares no assets and no platform plugin: it is
+    FFI glue, and the consumer stages `models/` from the data package itself.
     Then validates with `flutter pub get` + `dart pub publish --dry-run`.
     """
     if DRY_RUN:
@@ -1517,9 +1517,8 @@ def assemble_dart_package(root, version):
                                                       ".gradle", ".git", ".DS_Store"))
         # 2) ONNX models are NOT staged here. They have a single owner — the
         #    `-data-any` package — so the weights are published once instead of
-        #    once per language. `wrappers/dart/assets/models/.gitkeep` keeps the
-        #    declared Flutter asset directory valid; the consumer fills it from
-        #    the data package (see KylinOcrModels).
+        #    once per language. The package itself declares no assets; the
+        #    consumer stages them from the data package.
         # 3) validate (local: does not require network for dry-run).
         # `flutter pub get` is a hard requirement (resolves the package graph);
         # `dart pub publish --dry-run` is an ADVISORY pub.dev readiness check

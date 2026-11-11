@@ -76,7 +76,7 @@
   ],
   "rollback": {
     "previous_policy_version": null,
-    "default_config": "OcrConfig(preferred: system, fallback: [])",
+    "default_config": "preferred: system, fallback: []",
     "trigger": "any accuracy/latency/cost regression alert, any capability change, or a missed cadence"
   }
 }

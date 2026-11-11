@@ -15,7 +15,7 @@ Required:
 - Python 3 (runs `scripts/build.py` and `scripts/pull-kylinmask.py`)
 - CMake ≥ 3.14 and a C++17 compiler (the core's `CMakeLists.txt` requires both)
 - ONNX Runtime headers and libraries (not vendored in this repo)
-- Flutter 3.44.7 / Dart 3.12.2 for `wrappers/dart` and `examples/dart_with_wrapper`
+- Flutter 3.44.7 / Dart 3.12.2 for `wrappers/dart` and `examples/dart_with_core`
 - Access to the private KylinArtifacts store (`GITHUB_TOKEN` and/or `GITEE_TOKEN`)
 
 KylinMask is the repo's only SDK dependency, pinned in `kylinartifacts.json` at `v0.1.0-rc4`. Materialize it before building the core:
@@ -93,18 +93,10 @@ dart run bin/dart_with_core.dart <path-to-raw-rgb> [<cls-model.onnx>]
 
 If the native libraries are not found at runtime, see Platform notes.
 
-### 4.3 Dart demo, high-level facade
-
-```bash
-cd examples/dart_with_wrapper
-flutter pub get
-flutter run     # device / simulator, shows the app UI
-flutter test    # headless, same walkthrough
-```
-
-This demo injects deterministic mock providers, so it needs no OS OCR, cloud endpoint, or native core.
-
-The model files used by the demos are present in this checkout under `core/local/models/` (`cls/`, `det/`, `rec/`).
+The Dart wrapper is FFI glue only (TODO-013), so `dart_with_core` is the single
+Dart demo: there is no higher-level facade to run. The model files used by the
+demos are present in this checkout under `core/local/models/` (`cls/`, `det/`,
+`rec/`); published releases ship them once in `kylinocr-<ver>-data-any.tar.gz`.
 
 ---
 

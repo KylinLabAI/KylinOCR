@@ -8,10 +8,8 @@ const TAG = 'KylinOcrCore';
  * KylinOcrCore — platform-native OCR implementation for HarmonyOS NEXT.
  *
  * This is the **core** OCR module. It has NO Flutter dependency — it only
- * uses HarmonyOS Core Vision (@kit.ArkTS textRecognition). The Dart wrapper's
- * Flutter plugin calls this class via a thin binding layer.
- *
- * Other language wrappers (ArkTS SDK) can also call this class directly.
+ * uses HarmonyOS Core Vision (@kit.ArkTS textRecognition). The ArkTS SDK
+ * wrapper calls this class directly.
  *
  * Recognition: HarmonyOS Core Vision textRecognition with Chinese + Latin.
  *

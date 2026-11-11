@@ -9,9 +9,7 @@ import Vision
 /// same recognitionLevel = .accurate and language set as iOS.
 ///
 /// This module has NO Flutter dependency — it only uses Apple's Vision
-/// framework. The Dart wrapper's Flutter plugin calls this class via a
-/// thin binding layer (or a future macOS Swift SDK wrapper calls it
-/// directly).
+/// framework. A macOS Swift SDK wrapper calls this class directly.
 ///
 /// Rotation detection (PaddleOCR cls):
 ///   Before Vision OCR runs, the PaddleOCR cls direction classifier

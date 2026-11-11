@@ -35,7 +35,7 @@ KylinOCR/
 │   ├── local/       #   cross-platform C/C++ shared core (cls/det/rec/ocr)
 │   └── cloud/       #   cloud OCR (placeholder)
 ├── wrappers/        # thin per-language packages, delegate to core/cpp
-├── examples/        # integration demos (core_only_cpp, dart_with_core, dart_with_wrapper)
+├── examples/        # integration demos (core_only_cpp, dart_with_core)
 ├── test/            # centralized tests (core + wrappers layered)
 ├── docs/            # architecture + API docs
 └── scripts/         # build entry (build.py) / sync / build_docs
@@ -53,20 +53,20 @@ wrappers are just convenience bindings over it.
 | If you…                                            | Use                            | What you get                                          |
 |----------------------------------------------------|--------------------------------|-------------------------------------------------------|
 | Control the platform, want zero runtime deps      | `core/` C ABI / prebuilt lib    | Full cls/det/rec/ocr control, no wrapper, staged `build/<platform>/<config>/stage` |
-| Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | OcrEngine facade delegating to core/local + system/cloud providers |
+| Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | Thin FFI binding (type conversion, handle lifecycle, error mapping only) |
 | Use Python                                        | `wrappers/python` (import `kylin_ocr`) | Thin `ctypes` binding; point `KYLIN_OCR_LIB_DIR` at a core asset |
 | Are interop-only from another language            | `wrappers/<lang>/`              | Thin channel + delegation layer, headers included     |
-| Don't want on-device inference at all            | cloud API (optional)            | HTTP provider, opt-in, e.g. `cloud_ocr_provider.dart` |
+| Don't want on-device inference at all            | cloud API (optional)            | Your own HTTP call in the app — the SDK ships no provider |
 
 Decision flow:
 
 1. **Need on-device / offline OCR, and can call a C ABI?** → `core/`
    (see `examples/core_only_cpp`).
-2. **In a Flutter app?** → `wrappers/dart` —
-   `core` vs `wrapper` facade (see `examples/dart_with_core`,
-   `examples/dart_with_wrapper`).
+2. **In a Flutter app?** → `wrappers/dart` — a thin FFI binding over the native
+   core (see `examples/dart_with_core` for the direct-FFI path).
 3. **Everywhere else (Python/Java/Swift)?** → the matching `wrappers/<lang>/`.
-4. **Prefer remote processing?** → enable the cloud provider on top of core.
+4. **Prefer remote processing?** → make your own HTTPS call in the app; the SDK
+   ships no cloud provider.
 
 ## Documentation
 

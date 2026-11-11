@@ -1,15 +1,16 @@
 # core/cloud — Cloud OCR Service
 
 **Status:** Scoped decision (kylin-sdk-architecture refactor, 2026-09) — **option A**:
-cloud is a **Dart-only provider** (`wrappers/dart/.../cloud_ocr_provider.dart`).
-This `core/cloud/` directory remains a *contract placeholder* documenting the
-unified HTTP request/response shape; no C/C++ implementation is planned.
+cloud OCR is an **application-level** concern. No wrapper ships a cloud provider
+(TODO-013 removed the former Dart one). This `core/cloud/` directory remains a
+*contract placeholder* documenting the unified HTTP request/response shape; no
+C/C++ implementation is planned.
 
 Rationale: per the architecture, cloud OCR is network-I/O bound with negligible
-CPU cost, so the HTTP client can live directly in each language wrapper
-(Dart `http`, Java `OkHttp`, Swift `URLSession`) with no shared native core. The
-Dart provider is the reference implementation; other languages may add their own
-HTTP binding later (provider-agnostic against the contract below).
+CPU cost, so the HTTP client belongs in the application, which already owns
+credentials, user consent and its own HTTP stack. The contract below stays
+provider-agnostic, so an app (or a separate product layer) can implement it in
+any language.
 
 ## Purpose
 
@@ -31,17 +32,17 @@ an endpoint.
 ## Architecture
 
 ```
-wrappers/{dart,java,swift}/  ← language bindings (HTTP client)
+consumer app                 ← owns the HTTP client and vendor adapters
         │
         ▼
 core/cloud/                   ← language-agnostic HTTP contract
 ├── api_spec.yaml             ← OpenAPI spec for /recognize endpoint
 └── README.md
-
-Vendor adapters (DeepSeek, GLM-OCR, …) first ship in the language wrapper
-layer (Dart today). A shared `core/cloud/providers/` adapter layer
-(e.g. Go programs) remains an open decision gate and is NOT implemented.
 ```
+
+No wrapper ships a cloud client or a vendor adapter (DeepSeek, GLM-OCR, …);
+the app implements the contract itself. A shared `core/cloud/providers/`
+adapter layer remains an open decision gate and is NOT implemented.
 
 ## HTTP contract (canonical)
 
@@ -75,16 +76,16 @@ image=<binary file>
 ## Why no C/C++ here
 
 Cloud OCR is network I/O bound — the CPU cost is negligible compared to
-latency. Implementations can live directly in each language wrapper (Dart
-`http`, Java `OkHttp`, Swift `URLSession`) with no shared core needed.
+latency. Implementations live directly in the consuming app (any HTTP stack)
+with no shared core needed.
 
-The only shared artifact is the `api_spec.yaml` (OpenAPI) so all wrappers
-agree on the request/response contract.
+The only shared artifact is the `api_spec.yaml` (OpenAPI) so independent
+implementations agree on the request/response contract.
 
 ## Privacy considerations
 
-- **Default: disabled.** The OCR engine config (`OcrConfig`) defaults to
-  `OcrEngineType.system` with no cloud fallback.
+- **Default: disabled.** The SDK exposes no cloud call or cloud fallback; the
+  app must make the request itself.
 - **Explicit opt-in required.** The app's Settings screen must surface a
   clear "Allow cloud OCR" toggle.
 - **Medical images.** For medical records, prefer system or local-AI OCR.

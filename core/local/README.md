@@ -140,8 +140,8 @@ Produces four shared libraries:
 ### Android (via Gradle)
 
 The JNI bridge is built by Gradle's `externalNativeBuild`. See
-`wrappers/dart/android/build.gradle` and
-`wrappers/dart/android/src/main/cpp/CMakeLists.txt`.
+`wrappers/kotlin/build.gradle` and
+`wrappers/kotlin/src/main/cpp/CMakeLists.txt`.
 
 The JNI library compiles cls + det + rec + ocr sources directly into a single
 `libkylin_ocr_jni.so` (avoids packaging multiple .so files).

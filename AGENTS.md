@@ -248,9 +248,8 @@ needed to lint and test them locally is installed and shared across projects:
   canonical install on this host and on the Windows builder. Satisfies the
   package constraints `sdk: ^3.5.0` / `flutter: >=3.24.0`. Note: mirror-resolved
   transitive deps (e.g. `ffi 2.2.0`, `vm_service 15.3.0`, `test_api 0.7.11`) raise
-  the *effective* minimum to Dart ≥3.10 for `wrappers/dart` and
-  `examples/dart_with_wrapper`, and ≥3.7 for `examples/dart_with_core`; the
-  installed 3.13.2 SDK satisfies all of them.
+  the *effective* minimum to Dart ≥3.10 for `wrappers/dart`, and ≥3.7 for
+  `examples/dart_with_core`; the installed 3.13.2 SDK satisfies all of them.
 - On a fresh shell it is already on `PATH` via the block added to `~/.zshrc`
   (plain `flutter` command). HarmonyOS builds use the separate `flutter_ohos()`
   shell function (OpenHarmony fork at `~/dev-tools/flutter_ohos`); never mix the two
@@ -261,7 +260,6 @@ needed to lint and test them locally is installed and shared across projects:
   `FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`.
 - Lint/test the Dart packages from each package dir:
   - `wrappers/dart` → `flutter analyze` + `flutter test`
-  - `examples/dart_with_wrapper` → `flutter analyze` + `flutter test`
   - `examples/dart_with_core` → `flutter analyze` (no `test/` dir)
 - `flutter --version` prints a harmless `github.com` fetch error (the mirror SDK
   keeps a `.git` pointing upstream); `analyze`/`test` are unaffected.

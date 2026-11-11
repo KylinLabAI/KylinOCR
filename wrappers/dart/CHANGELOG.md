@@ -1,5 +1,17 @@
 ## Unreleased
 
+- **Breaking (TODO-013):** this package is now **thin FFI glue only** — type
+  conversion, handle lifecycle and error mapping. Removed the `OcrEngine`
+  facade, the `System` / `LocalAi` / `Cloud` provider chain and fallback, model
+  profiles, prompt building, vendor response parsing, image decoding and model
+  asset staging; those are application concerns. The package is no longer a
+  Flutter plugin (no MethodChannel, no `android/` / `ios/` sources, no
+  `assets:`), and a missing native core is a hard error. Consumers import
+  `KylinOcrBindings` from `package:kylin_ocr/kylin_ocr.dart` and point its
+  `libDir` at a staged per-platform core asset (`lib/<os>-<arch>/`), with ONNX
+  models from `kylinocr-<version>-data-any.tar.gz`. The
+  `examples/dart_with_wrapper` demo was removed; `examples/dart_with_core`
+  remains the Dart demo.
 - Release-process correction (qa-release-manager / app-ci-workflow-creator):
   **one** publish endpoint — `scripts/build.py publish` — for every channel. The
   legacy manual publisher `scripts/publish-kylinocr.py` is retired, and the store

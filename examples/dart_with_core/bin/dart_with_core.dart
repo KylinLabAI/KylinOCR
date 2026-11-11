@@ -1,8 +1,8 @@
 // dart_with_core — run the Kylin cls engine on a single image from Dart.
 //
-// Demonstrates the zero-wrapper C ABI path from Dart: instead of going through
-// package:kylin_ocr's OcrEngine facade, this demo loads libkylin_cls directly
-// via dart:ffi and drives the same create / operate / destroy lifecycle as
+// Demonstrates the zero-wrapper C ABI path from Dart: this demo loads
+// libkylin_cls directly via dart:ffi and drives the same
+// create / operate / destroy lifecycle as
 // examples/core_only_cpp/main.cpp:
 //
 //   kylin_cls_create(model_path) -> kylin_cls_classify(handle, rgb, w, h)

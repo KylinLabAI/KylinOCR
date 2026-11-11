@@ -259,10 +259,11 @@ class BindingCoverageTest(unittest.TestCase):
     # ── the false-positive boundary (why the scan stays shallow) ─────────────
 
     def test_nested_projects_are_not_bindings(self):
-        """Depth-2 markers are platform/test projects, never bindings of their own."""
+        """Nested project markers are platform/test projects, never bindings of their own."""
         self._core()
         self._delivered_wrapper("dart", "pubspec.yaml")
-        # All three of these really exist in this repo and must stay out of scope.
+        # These are the nested-project shapes a depth-1 scan must ignore: a test
+        # runner, a wrapper-internal Gradle app, and a per-platform core project.
         self._write("test/core/runners/windows/test_runner.csproj", "<Project/>\n")
         self._write("wrappers/dart/android/build.gradle", "plugins {}\n")
         self._write("core/native/ohos/src/main/cpp/CMakeLists.txt")

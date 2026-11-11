@@ -8,7 +8,7 @@ logic" iron rule). All computation lives in `core/local` (C ABI).
 
 | Language | Path | Status | Notes |
 |----------|------|--------|-------|
-| Dart | `dart/` | ✅ real · published | FFI over `libkylin_ocr`/`libkylin_cls`/`libkylin_det`/`libkylin_rec`. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. det/rec bindings were added in Phase 1 and are exercised by `samples/sampleMacDartTest` through the real E2E harness (15 wrapper cases green on `windows-x64`, incl. C13 cross-language agreement and C14 missing-core). Also hosts the `OcrEngine` facade (see below). Ships as the published `dart-any` asset (`--lang dart`). |
+| Dart | `dart/` | ✅ real · published | FFI over `libkylin_ocr`/`libkylin_cls`/`libkylin_det`/`libkylin_rec`. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. det/rec bindings were added in Phase 1 and are exercised by `samples/sampleMacDartTest` through the real E2E harness (15 wrapper cases green on `windows-x64`, incl. C13 cross-language agreement and C14 missing-core). FFI glue only — engine selection, providers and model profiles are NOT in this package (TODO-013). Ships as the published `dart-any` asset (`--lang dart`). |
 | Python | `python/` | ✅ real · published | Pure-Python `ctypes` binding over `libkylin_ocr`/`libkylin_cls`/`libkylin_det`/`libkylin_rec`. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. det/rec bindings were added in Phase 1 and are exercised by `samples/sampleMacPythonTest` through the real E2E harness (15 wrapper cases green on `windows-x64`, incl. C13 cross-language agreement and C14 missing-core). Ships as the published `python-any` asset (`--lang python`); consumers point `KYLIN_OCR_LIB_DIR` at a per-platform core asset. |
 | Swift | `swift/` | ✅ real · published | SwiftPM package; `dlopen` FFI over the staged native lib. The C ABI surface is declared through the **`CKylinOCR` clang module** (`Sources/CKylinOCR/module.modulemap` over the 5 public C headers): those headers are a **staged artifact, not wrapper-owned source** — `build.py` copies them from `core/local/**/include` when assembling the package (`SWIFT_MODULE_HEADER_SOURCES` in `scripts/build.py`; a map↔module-map drift fails the assembly), so the binding reads every struct layout/offset from the module (`MemoryLayout` queries — **no hand-written offsets**), while the per-symbol dlsym call forms are transcribed once in `@convention(c)` form (a clang-module C function imports as a thick 16-byte value; only a `@convention(c)` type can accept a thin `dlsym` pointer) and the 25-symbol export set / ABI v1 is pinned from the core side by `test/scripts/test_abi_contract.py` + the e2e C19 case. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors and the ABI contract surface (`abiVersionValue`/`resetLastError()`). **Ships as the published `swift-any` SOURCE package (`--lang swift`, P5-D)**: the staged SwiftPM tree + models, validated with `swift package dump-package` (manifest parse — no Apple SDK needed). Compiled only on Apple hosts: this Windows agent carries Swift 6.4.2 and the manifest parses, but `swift build` stops in the host SDK (`x86intrin.h` missing), so the macOS CI row's `samples/sampleMacSwiftTest` remains the first real compile gate. |
 | Java | `java/` | ✅ real · published | JVM Panama FFI (`java.lang.foreign`); no JNI bridge to compile. Kotlin consumes the same module. Exposes cls + det + rec + combined ocr + `rotate180`, plus per-module last-error accessors. Struct offsets are derived from `MemoryLayout` (Phase 1) with a load-time ABI-size assertion. **Ships as the published `java-any` COMPILED jar (`--lang java`, P5-D)** — `javac --release 22` + `jar`, no Maven (the `pom.xml` stays the consumer's metadata; the macOS lane provisions JDK 22 but has no `mvn`). The wrapper uses the FINAL Panama API, so JDK 22 is mandatory: a JDK 21 `javac` is reported by `java_release_problem()` and SKIPS (fatal under `--strict`), never replaced by a source stand-in. Measured on `windows-x64` 2026-11-08 with JDK 22 provisioned at `C:\Users\kylin\dev-tools\jdk-22`; `samples/sampleMacJavaTest` is the runtime compile gate on the macOS CI row. |
@@ -77,20 +77,24 @@ The libs load lazily, so `import kylin_ocr` itself never needs step 1 — only t
 > only `libkylin_{ocr,cls,det,rec}.dylib`. This is a link/packaging defect of the core deliverable
 > (see `docs/engineering/binary-distribution.md`), deliberately not papered over here.
 
-## The `OcrEngine` facade (Dart) is intentional
+## The Dart wrapper is FFI glue only
 
-The Dart wrapper adds a higher-level `OcrEngine` with a `System` / `LocalAi` /
-`Cloud` provider chain. This is a **deliberate** engine-SDK layer *above* the thin
-bindings and is permitted by the architecture (it does not reimplement OCR math):
-- `LocalAiOcrProvider` is a pure thin FFI binding (delegates all compute to core).
-- `SystemOcrProvider` delegates to OS engines (Vision / ML Kit / WinRT / Core
-  Vision) via platform channels.
-- `CloudOcrProvider` performs network I/O only (HTTPS), no CPU-bound OCR.
+`wrappers/dart` performs **type conversion, handle lifecycle and error mapping**
+and nothing else. It deliberately carries **no** engine selection or fallback
+chain, **no** system/cloud provider, and **no** model profile, prompt building or
+vendor response parsing. Those are application concerns — or, when they are
+language-agnostic, core concerns. The earlier `OcrEngine` facade and the
+higher-level Dart demo were removed (TODO-013) together with the MethodChannel
+plugin: a higher-level engine surface in one language wrapper is exactly the
+kind of per-language divergence the thin rule exists to prevent.
+
+A missing native core is a **hard error** in every binding; it is never a cue to
+implement OCR in the wrapper's language.
 
 The one piece of image processing that *used* to live in the wrapper —
-180° rotation after cls — has been **moved into the core** (`kylin_image_rotate180`
-in `core/local/OCR/PaddleOCR/.../kylin_ocr.h`). Wrappers must call it instead of
-reimplementing rotation.
+180° rotation after cls — was **moved into the core**
+(`kylin_image_rotate180` in `core/local/OCR/PaddleOCR/.../kylin_ocr.h`).
+Wrappers must call it instead of reimplementing rotation.
 
 ## Native cores are cross-built centrally; wrapper code is compiled per-consumer
 
