@@ -403,9 +403,11 @@ jobs:
       # publisher uploads exactly these `build/dist/` bytes without recompiling
       # (Engine §4.1/§4.3), so the bytes under test are the published ones. The
       # RELEASE-CHANNEL resolution + sha256 check is covered by the official-bytes
-      # smoke at stage 4 (C15); the KylinArtifacts store-consumption path
-      # (`kyart pull`) is exercised by NO stage — both gaps are recorded in
-      # scripts/README.md rather than claimed here.
+      # smoke at stage 4 (C15); the KylinArtifacts store-consumption path is
+      # exercised by the separate `consume-test-package` job after publish, which
+      # pulls this row's `linux-x64` asset back out of the store and re-runs the
+      # gate on it. The ORDERING deviation above still stands: this row proves the
+      # local candidate, the consumption job proves the same bytes after upload.
       - name: Provision koffi (Node FFI)
         if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'node') }}
         shell: bash
@@ -638,3 +640,140 @@ jobs:
             echo "Deleting artifact ID: $id"
             gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
           done
+
+  # ── consume the published bytes (KylinArtifacts store round-trip) ───────
+  # §8.3 stage 2, and the half the `-rc` track used to leave unexercised: a QA
+  # user does not run our build tree, they `kyart pull` the published asset. This
+  # job pulls the just-published `linux-x64` core back out of the store, pins the
+  # sha256 the STORE recorded (`scripts/store_pin.py` — a digest computed from
+  # the file we just wrote would make C15's check a tautology), and runs the
+  # conformance gate against the pulled archive.
+  #
+  # Fail-closed at every step: a missing slot fails inside `kyart pull`, an
+  # unknown row fails in `store_pin.py`, a pin/pull disagreement fails on the
+  # `test -f`, and a digest mismatch fails inside the gate. A separate job on
+  # purpose — the bytes must exist before they can be pulled, and a red
+  # consumption cell must not read as a publish failure.
+  consume-test-package:
+    name: Consume published bytes (KylinArtifacts → E2E)
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
+    needs: [publish-test-package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
+
+      # Same ONNX Runtime pin as the linux-x64 native row (single-sourced from
+      # scripts/build.py RUNTIME_VERSION; test_runtime_version.py guards the
+      # literal against drift).
+      - name: Provision ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORT_VERSION="1.28.0"
+          ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
+          mkdir -p "$ORT_ROOT"
+          pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+          curl -fsSL \
+            "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}" \
+            -o "${RUNNER_TEMP}/${pkg}"
+          tar -xzf "${RUNNER_TEMP}/${pkg}" -C "$ORT_ROOT"
+          ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
+          echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
+          echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
+
+      # The runner is still built here: `build.py test` executes a sample binary,
+      # and only the LIBRARY under it must come from the store. Best-effort on
+      # purpose (same as the native rows) — `--strict` turns a real miss into a
+      # loud failure at the build step instead of dying at provisioning.
+      - name: Materialize the KylinMask binary dependency
+        shell: bash
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
+          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
+          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
+
+      - name: Build the cpp sample runner
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build/linux-x64/release/consume
+          python3 scripts/build.py build --config release \
+            --lang cpp --platform linux-x64 --version "$VERSION" --strict \
+            2>&1 | tee build/linux-x64/release/consume/build.log
+
+      # Two independent sources must agree: `kyart pull` verifies the download
+      # against the manifest it fetched, and `store_pin.py` reads the sha256 out
+      # of the same manifest row for the gate to compare against. The `test -f`
+      # catches a store that answers with a differently named file.
+      - name: Pull the published bytes and pin the store digest
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GITEE_TOKEN="${GITEE_RELEASE_TOKEN}"
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          OUT="$RUNNER_TEMP/published"
+          mkdir -p "$OUT"
+          python3 "$KA_DIR/scripts/kyart.py" pull --product kylinocr \
+            --version "$VERSION" --platform linux-x64 --out "$OUT"
+          PIN_LINE="$(python3 scripts/store_pin.py \
+            --manifest "$KA_DIR/manifest.json" --product kylinocr \
+            --version "$VERSION" --platform linux-x64)"
+          PIN="${PIN_LINE%% *}"
+          NAME="${PIN_LINE##* }"
+          if [ ! -f "$OUT/$NAME" ]; then
+            echo "::error::the pulled tree has no $NAME — the store pin and the pulled bytes disagree"
+            exit 1
+          fi
+          {
+            echo "KYLIN_PUBLISHED_ARTIFACT=$OUT/$NAME"
+            echo "KYLIN_PUBLISHED_SHA256=$PIN"
+            echo "KYLIN_PUBLISHED_VERSION=$VERSION"
+          } >> "$GITHUB_ENV"
+          echo "Pulled $NAME; pinned store digest $PIN"
+
+      # The gate re-checks the pin against the archive and refuses a package
+      # whose metadata disagrees (C15), so this cell proves what a QA pull gets.
+      - name: Published-bytes E2E gate (scripts/build.py test)
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -m pip install --user --break-system-packages --quiet pillow numpy
+          mkdir -p build/linux-x64/release/consume/test
+          python3 scripts/build.py test --config release \
+            --lang cpp --platform linux-x64 --e2e-langs cpp \
+            --version "$VERSION" --strict \
+            2>&1 | tee build/linux-x64/release/consume/test/published-e2e.log
+
+      - name: Collect consumption failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consume-failure-${{ github.run_id }}
+          path: |
+            build/**/consume/**
+          if-no-files-found: ignore
+          retention-days: 14

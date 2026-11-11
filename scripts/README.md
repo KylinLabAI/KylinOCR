@@ -456,6 +456,13 @@ bare scaffold). The KylinOCR-specific behaviour:
   (`darwin-arm64` → `arm64`, `darwin-x64` → `x86_64`) so a mislabeled artifact cannot be produced.
   iOS / Android / OHOS native cores are **not** built centrally (per-consumer SPM / Gradle / ohpm) — the
   `cpp` step skips those slugs so it never publishes a mislabeled host library.
+- **Store pin for the consumption stage.** `scripts/store_pin.py --manifest
+  <checkout>/manifest.json --product kylinocr --version <tag> --platform <slug>` prints
+  `<sha256>  <filename>` for exactly one published asset, or exits 1 naming what it searched
+  (unknown product / version / platform, ambiguous rows, invalid digest). The `consume-test-package`
+  job feeds that pin to `build.py test` through `KYLIN_PUBLISHED_SHA256`, so the digest compared
+  against the archive is the one the STORE recorded — computing it from the pulled file would make
+  the check a tautology.
 - **`dart`.** Assembles a self-contained `kylin_ocr` package
   (`build/<p>/<c>/pkg/kylinocr-<version>-dart-any.tar.gz`) from `wrappers/dart/`, validated with
   `flutter pub get` + `dart pub publish --dry-run`. No models: the `-data-any` package owns them.
@@ -564,14 +571,18 @@ exist until that workflow's first release creates it, so a `404` on it is expect
     runs the build script's full self-test suite; `--platform any` has no binaries to execute, so the
     per-language runtime tiers are skipped by design and the native runtime matrix is the `-rcN` stage.
   - **`-rcN` pre-release** (manual dispatch) — `ci.yml`: full native matrix + E2E gate, then
-    `publish --strict` to KylinArtifacts. **Recorded deviation from §8.3's ordering** (publish the
-    candidate, then E2E the published `<rcN>` bytes): the row proves the LOCALLY BUILT candidate —
-    `publish` uploads exactly those `build/dist/` bytes without recompiling (Engine §4.1/§4.3).
-    Two consequences are NOT covered and are recorded here rather than claimed: (a) the
-    KylinArtifacts store-consumption path (`kyart pull` of the published `<rcN>` slots) is not
-    exercised by this workflow (only the store DELIVERY side is, by `publish`), and (b) no cell
-    runs the wrapper runtime tiers (`flutter analyze`/`flutter test`, `py_compile`+import), because
-    `--platform any` has no binaries and every native row selects `--lang cpp`.
+    `publish --strict` to KylinArtifacts, then `consume-test-package`, which pulls the just-published
+    `linux-x64` core back out of the store with `kyart pull`, pins the sha256 the STORE recorded
+    (`scripts/store_pin.py` — never a digest computed from the pulled file, which would make the
+    check a tautology), and re-runs the E2E gate against that archive. That covers the
+    store-CONSUMPTION path a QA user takes; a missing slot, an unknown manifest row, a pin/pull
+    disagreement or a digest mismatch is red. **Recorded deviation from §8.3's ordering** (publish
+    the candidate, then E2E the published `<rcN>` bytes) remains for the native rows: each row
+    proves the LOCALLY BUILT candidate, and `publish` uploads exactly those `build/dist/` bytes
+    without recompiling (Engine §4.1/§4.3) — the consumption job then proves the same bytes after
+    upload. One gap stays recorded rather than claimed: no cell runs the wrapper runtime tiers
+    (`flutter analyze`/`flutter test`, `py_compile`+import), because `--platform any` has no
+    binaries and every native row selects `--lang cpp`.
   - **nightly** — `nightly.yml` (`schedule`): the same desktop-native E2E matrix under `--strict`; the
     real-device cells stay blocked in the plan (no device provisioning in this fleet).
   - **official `v*`** (manual dispatch) — `release.yml`: official track, then the separate
