@@ -16,10 +16,15 @@ Usage:
 """
 
 import argparse
+import atexit
+import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -296,6 +301,179 @@ def _detail_has_text(detail):
     elif isinstance(detail, list):
         return any(_detail_has_text(item) for item in detail)
     return False
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 16), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+_HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _resolve_published(archive_path, pinned_sha256, pinned_version):
+    """Verify a PUBLISHED slice and unpack it for C15 (plan §6.3).
+
+    This is the harness side of the store round-trip: the bytes are pinned by a
+    digest from the store manifest, the in-package `kylinocr.json` must agree
+    with the pin, and every unpacked member must match its manifest digest
+    ("frozen install"). Anything else is a defect, never a warning:
+
+    * an unpinned archive cannot arm C15;
+    * a digest that differs from the pin is a tampered/replaced download;
+    * a member that differs from its manifest entry is a tampered package;
+    * a member path escaping the extraction root is refused outright.
+
+    Returns `(info, None)` on success and `(None, reason)` on failure.
+    """
+    archive = Path(archive_path)
+    if not archive.is_file():
+        return None, "published artifact %s does not exist" % archive
+    if not pinned_sha256 or not _HEX64.match(pinned_sha256):
+        return None, ("published artifact is unpinned: --published-sha256 must be "
+                      "the 64-hex digest from the store manifest")
+    if not pinned_version:
+        return None, ("published artifact is unpinned: --published-version is "
+                      "required before C15 may pass")
+    actual = _sha256_file(archive)
+    if actual != pinned_sha256.lower():
+        return None, ("published artifact sha256 %s does not match the pinned %s "
+                      "(tampered or replaced download)" % (actual, pinned_sha256.lower()))
+    root = Path(tempfile.mkdtemp(prefix="kylinocr-c15-"))
+    atexit.register(shutil.rmtree, str(root), True)
+    try:
+        with tarfile.open(archive, "r:*") as tar:
+            for member in tar.getmembers():
+                if member.name.startswith("/") or ".." in Path(member.name).parts:
+                    return None, ("published artifact contains an unsafe path %r"
+                                  % member.name)
+                if not (member.isfile() or member.isdir()):
+                    return None, ("published artifact contains a non-file member %r"
+                                  % member.name)
+            try:
+                tar.extractall(root, filter="data")
+            except TypeError:  # Python without the extraction filter
+                tar.extractall(root)
+    except (OSError, tarfile.TarError) as error:
+        return None, "published artifact %s is not a readable archive: %s" % (archive, error)
+    meta_path = next(iter(sorted(root.glob("kylinocr.json"))), None)
+    if meta_path is None:
+        meta_path = next(iter(sorted(root.glob("*/kylinocr.json"))), None)
+    if meta_path is None:
+        return None, "published artifact carries no kylinocr.json metadata"
+    package_root = meta_path.parent
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return None, "published metadata is unreadable: %s" % error
+    if meta.get("product") != "kylinocr":
+        return None, ("published metadata names product %r, expected 'kylinocr'"
+                      % meta.get("product"))
+    if str(meta.get("version")) != str(pinned_version):
+        return None, ("published artifact version %r does not match the pinned %r"
+                      % (meta.get("version"), pinned_version))
+    files = {str(entry.get("path")): str(entry.get("sha256") or "").lower()
+             for entry in meta.get("files") or []}
+    if not files:
+        return None, "published metadata lists no files"
+    extracted = {}
+    for relative, expected in sorted(files.items()):
+        member = Path(relative)
+        if member.is_absolute() or ".." in member.parts:
+            return None, "published metadata lists an unsafe path %r" % relative
+        path = (package_root / member).resolve()
+        if not path.is_relative_to(package_root.resolve()):
+            return None, "published metadata path %r escapes the package" % relative
+        if not path.is_file():
+            return None, "published artifact is missing %s" % relative
+        if _sha256_file(path) != expected:
+            return None, ("published member %s does not match its manifest digest "
+                          "(tampered package)" % relative)
+        extracted[relative] = path
+    core_dirs = {path.parent for relative, path in extracted.items()
+                 if Path(relative).name.startswith("libkylin_")}
+    if len(core_dirs) != 1:
+        return None, ("published artifact has %d native core directories, expected one"
+                      % len(core_dirs))
+    return {
+        "root": str(package_root),
+        "lib_dir": str(core_dirs.pop()),
+        "archive": str(archive),
+        "sha256": actual,
+        "version": str(meta.get("version")),
+        "platforms": [str(item) for item in meta.get("platforms") or []],
+        "files": files,
+    }, None
+
+
+def _published_core_matches(raw, published):
+    """True when a capture that stamps a core stamps one from the manifest.
+
+    C15's primary evidence is the run binding — the sample's only lib dir is the
+    unpacked, verified tree. This check strengthens it for the wrappers that
+    report `artifact.core` / `artifact.sha256` (the digest of the library they
+    loaded): a capture produced against `build/.../stage` can then never be
+    relabelled as published, and a stale package fails. Wrappers that do not
+    stamp a digest (node, rust) are not penalised — their evidence is the run
+    binding above plus a passing C01.
+    """
+    artifact = raw.get("artifact") or {}
+    name = str(artifact.get("core") or "")
+    digest = str(artifact.get("sha256") or "").lower()
+    if not name or not _HEX64.match(digest):
+        return False, "the capture reports no core identity (artifact.core/sha256)"
+    entries = [value for relative, value in published["files"].items()
+               if Path(relative).name == name]
+    if not entries:
+        return False, ("the capture loaded %r, which the published manifest does "
+                       "not list" % name)
+    if digest not in entries:
+        return False, ("the capture's %s sha256 is not the published digest "
+                       "(local staged bytes cannot satisfy C15)" % name)
+    return True, ""
+
+
+def _mobile_surface_result(raw, c01_status, device_capture, expect_core_sha256):
+    """C16 — a REAL device capture, not a hand-written surface declaration.
+
+    A capture only proves a binding on the device when it (a) was pulled off the
+    device (`--report`, never a host-run sample), (b) declares a pinned mobile
+    surface, and (c) loaded the core (C01). When this run also pinned the staged
+    core (a dynamically loaded surface) the capture must stamp exactly that
+    core; a capture with another core's digest, or with no identity, fails. A
+    statically linked surface (iOS) has no runtime core to hash on the device,
+    so it cannot be told apart from a hand-written capture and stays `na`.
+    """
+    surface = (raw.get("lang"), str(raw.get("platform", "")))
+    detail = {"lang": surface[0], "platform": surface[1]}
+    if surface not in cases.MOBILE_SURFACES:
+        return "na", ("capture is %s/%s — not a declared mobile surface" % surface), detail
+    if not device_capture:
+        return "na", ("a host-run sample is not a device capture — C16 needs the "
+                      "capture pulled off the device"), detail
+    if c01_status != "pass":
+        state = "missing from the capture" if c01_status is None else "status %r" % c01_status
+        return "fail", ("declared mobile surface %s/%s, but C01 (load) is %s"
+                        % (surface[0], surface[1], state)), detail
+    if not expect_core_sha256:
+        # Fail closed: with no core digest to pin (a statically linked surface)
+        # the harness cannot tell a real device capture from a hand-written one,
+        # so it must not claim the case passed.
+        return "na", ("static-link surface: no runtime core digest to pin, so the "
+                      "capture cannot be distinguished from a synthesized one"), detail
+    artifact = raw.get("artifact") or {}
+    digest = str(artifact.get("sha256") or "").lower()
+    if not artifact.get("core") or not _HEX64.match(digest):
+        return "fail", ("capture carries no core identity (artifact.core/sha256) "
+                        "— a synthesized capture cannot satisfy C16"), detail
+    if digest != expect_core_sha256.lower():
+        return "fail", ("the capture loaded a core with sha256 %s, but this run "
+                        "staged %s — the capture is not from this device run"
+                        % (digest, expect_core_sha256.lower())), detail
+    return "pass", "", detail
 
 
 # C19 probe driver (TODO-003): one Python run produces every observation; the
@@ -687,6 +865,17 @@ def main(argv=None):
     parser.add_argument("--models", default=None,
                         help="model directory (cls/ det/ rec/ layout)")
     parser.add_argument("--lib-dir", default=None, help="staged core lib directory")
+    parser.add_argument("--published", default=None, metavar="ARCHIVE",
+                        help="published slice to consume instead of the local stage "
+                             "(C15); requires --published-sha256 and "
+                             "--published-version, and replaces --lib-dir")
+    parser.add_argument("--published-sha256", default=None, metavar="HEX",
+                        help="digest the store manifest pins for --published")
+    parser.add_argument("--published-version", default=None, metavar="VERSION",
+                        help="version the in-package metadata must declare")
+    parser.add_argument("--expect-core-sha256", default=None, metavar="HEX",
+                        help="digest of the core this run staged for the device; "
+                             "C16 fails a capture that stamps another core (TODO-009)")
     parser.add_argument("--loader-dir", action="append", default=[],
                         help="extra runtime directory on the loader path "
                              "(e.g. ONNX Runtime); repeatable")
@@ -728,6 +917,36 @@ def main(argv=None):
     args.fixtures = str(Path(args.fixtures).resolve())
     args.out = str(Path(args.out).resolve())
     args.golden = str(Path(args.golden).resolve())
+    args.published = str(Path(args.published).resolve()) if args.published else None
+
+    # C15 (plan §6.3): a cell proves ONE path — the downloaded published slice —
+    # and never the local stage. The pin and the unpacked root are resolved
+    # BEFORE the runner starts, so a tampered/unpinned package can never be
+    # graded as a case result.
+    args.published_info = None
+    if not args.published and (args.published_sha256 or args.published_version):
+        print("e2e: --published-sha256/--published-version require --published",
+              file=sys.stderr)
+        return EXIT_NO_RUNNER
+    if args.published and args.report:
+        print("e2e: --published runs a sample from the downloaded slice; it cannot "
+              "be combined with --report (a capture proves the device path, not "
+              "the download)", file=sys.stderr)
+        return EXIT_NO_RUNNER
+    if args.published:
+        info, problem = _resolve_published(args.published, args.published_sha256,
+                                           args.published_version)
+        if problem:
+            print("e2e: %s" % problem, file=sys.stderr)
+            return EXIT_FAIL
+        if args.lib_dir and not Path(args.lib_dir).resolve().is_relative_to(
+                Path(info["root"]).resolve()):
+            print("e2e: --lib-dir %s is outside the unpacked published artifact — "
+                  "local staged bytes must not satisfy C15" % args.lib_dir,
+                  file=sys.stderr)
+            return EXIT_FAIL
+        args.published_info = info
+        args.lib_dir = info["lib_dir"]
 
     # R-12: a missing runner is detected BEFORE fixture prep so the harness never
     # needs Pillow/numpy on a host where nothing was built (and `--strict` fails
@@ -827,41 +1046,58 @@ def main(argv=None):
                 "reason": reason if not passed else message,
             })
             continue
-        if case_id == "C16":
-            # Plan §5.2 C16: a mobile capture proves the binding on the device.
-            # The pairing is pinned by cases.MOBILE_SURFACES so a desktop `dart`
-            # run can never satisfy the mobile surface. A declared surface alone
-            # is not proof: the same capture must have LOADED the core, so C01
-            # (load) is required to pass before C16 may.
-            surface = (raw.get("lang"), str(raw.get("platform", "")))
-            if surface in cases.MOBILE_SURFACES:
-                c01 = next((result for result in results
-                            if result["id"] == "C01"), None)
-                if c01 is not None and c01["status"] == "pass":
-                    results.append({
-                        "id": case_id, "name": case["name"], "scope": "pipeline",
-                        "status": "pass",
-                        "detail": {"lang": surface[0], "platform": surface[1]},
-                        "reason": "",
-                        "message": "%s on %s" % surface,
-                    })
-                else:
-                    state = ("missing from the capture" if c01 is None
-                             else "status %r" % c01["status"])
-                    results.append({
-                        "id": case_id, "name": case["name"], "scope": "pipeline",
-                        "status": "fail",
-                        "detail": {"lang": surface[0], "platform": surface[1]},
-                        "reason": "declared mobile surface %s/%s, but C01 (load) is %s"
-                                  % (surface[0], surface[1], state),
-                    })
-            else:
+        if case_id == "C15":
+            # Plan §5.2 C15 / §6.3: packaged consumption is only meaningful
+            # against the bytes a user downloads. No published slice -> `na`
+            # (the local stage is a different path); a supplied slice has already
+            # been verified before the runner started, so this case pins the
+            # remaining link: the capture must have LOADED a core file listed in
+            # that package.
+            if not args.published_info or not args.sample:
                 results.append({
                     "id": case_id, "name": case["name"], "scope": "pipeline",
                     "status": "na",
-                    "reason": "capture is %s/%s — not a declared mobile surface"
-                              % surface,
+                    "reason": cases.PIPELINE_REASONS.get(case_id, "no published artifact"),
                 })
+                continue
+            published = args.published_info
+            problems = []
+            # The wrapper's `platform` label is not the store slug (node reports
+            # `win32-x64`, the store says `windows-x64`), and the slice was
+            # pulled for THIS cell, so the label is not a trustworthy cross-check.
+            # What binds the run to the download is that the only lib dir the
+            # sample received is inside the verified tree; a sample that also
+            # stamps its core must stamp one listed in that tree.
+            artifact = raw.get("artifact") or {}
+            if _HEX64.match(str(artifact.get("sha256") or "")):
+                matched, reason = _published_core_matches(raw, published)
+                if not matched:
+                    problems.append(reason)
+            detail = {"version": published["version"],
+                      "sha256": published["sha256"],
+                      "platforms": published["platforms"]}
+            results.append({
+                "id": case_id, "name": case["name"], "scope": "pipeline",
+                "status": "pass" if not problems else "fail",
+                "detail": detail,
+                "reason": "; ".join(problems),
+            })
+            continue
+        if case_id == "C16":
+            # Plan §5.2 C16: only a capture pulled off a device may pass, and it
+            # must carry the core it loaded. The pairing is pinned by
+            # cases.MOBILE_SURFACES so a desktop `dart` run cannot satisfy the
+            # mobile surface, and TODO-009's pin ties the stamped core to this
+            # run — a synthesized capture fails at one of those gates.
+            c01 = next((result for result in results
+                        if result["id"] == "C01"), None)
+            status, reason, detail = _mobile_surface_result(
+                raw, c01["status"] if c01 else None,
+                args.report is not None, args.expect_core_sha256)
+            results.append({
+                "id": case_id, "name": case["name"], "scope": "pipeline",
+                "status": status, "detail": detail, "reason": reason,
+            })
             continue
         if case_id == "C19":
             # TODO-003: the frozen C ABI contract is a harness probe, so every
@@ -958,6 +1194,11 @@ def main(argv=None):
         "summary": {"pass": pass_count, "fail": fail_count,
                     "skip": skip_count, "na": na_count},
     }
+    if args.published_info:
+        # Release evidence: only a run that consumed the verified download
+        # carries this block, so a local stage can never be mistaken for it.
+        report["published"] = {key: args.published_info[key]
+                               for key in ("archive", "sha256", "version")}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                               encoding="utf-8")

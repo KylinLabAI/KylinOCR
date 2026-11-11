@@ -65,7 +65,7 @@ def required_for(lang):
 PIPELINE_REASONS = {
     "C13": "no peer language report supplied (pass --compare-with)",
     "C14": "evaluated by the harness probe, not by the sample",
-    "C15": "needs a published asset; Phase 0 builds a local stage",
+    "C15": "no verified published artifact supplied (--published + pin); the local stage is a different path",
     "C16": "needs a device capture from a mobile platform",
 }
 

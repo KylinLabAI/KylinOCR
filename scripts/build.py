@@ -2968,6 +2968,29 @@ def mobile_env(root, platform_slug):
     return env
 
 
+def _staged_core_path(root, platform_slug):
+    """The staged `ocr` core file for the slice, or None.
+
+    The slice directory is platform-addressed, except for the flat iOS stage, so
+    both layouts are checked.
+    """
+    stage_lib = root / "stage" / "lib"
+    names = ("libkylin_ocr.so", "libkylin_ocr.dylib", "libkylin_ocr.a",
+             "kylin_ocr.dll")
+    for directory in (stage_lib / platform_slug, stage_lib):
+        for name in names:
+            path = directory / name
+            if path.is_file():
+                return path
+    return None
+
+
+def _staged_core_sha256(root, platform_slug):
+    """sha256 of the staged `ocr` core, or None when the stage holds none."""
+    path = _staged_core_path(root, platform_slug)
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path is not None else None
+
+
 def _windows_msvc_crt_dir():
     """Locate the MSVC x64 CRT redist directory (msvcp140/vcruntime140).
 
@@ -3109,6 +3132,20 @@ def _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers):
         report.unlink()
     env = mobile_env(root, platform_slug)
     env["KYLIN_REPORT_DIR"] = str(report_dir)
+    # C16 (TODO-009): pin the core THIS run stages. The capture stamps the
+    # digest of the library it loaded, so a synthesized capture (or one from an
+    # earlier artifact) cannot satisfy the case.
+    core = _staged_core_path(root, platform_slug)
+    if core is None:
+        if strict:
+            fail("e2e [%s/%s]: no staged ocr core under %s — C16 cannot be pinned "
+                 "to this run" % (lang, platform_slug, root / "stage" / "lib"))
+        log("  skip [e2e %s/%s]: no staged ocr core to pin C16" % (lang, platform_slug))
+        return None
+    # A statically linked surface (iOS) has no runtime library to hash on the
+    # device, so C16 pins the core only where the device loads it as a library.
+    core_sha = (hashlib.sha256(core.read_bytes()).hexdigest()
+                if core.suffix != ".a" else None)
     # Build then test, matching the desktop `build` → `test` contract: a device
     # recipe's `test` mode assumes an artifact exists (the OHOS one only installs
     # a HAP, it does not assemble one), so the build half must be explicit here.
@@ -3133,6 +3170,9 @@ def _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers):
         "--out", str(outcome),
         "--expect-lang", lang,
     ]
+    if core_sha:
+        # C16 (TODO-009): the capture must stamp the core this run staged.
+        cmd += ["--expect-core-sha256", core_sha]
     for peer in peers:
         cmd += ["--compare-with", str(peer)]
     if strict:
@@ -3140,6 +3180,28 @@ def _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers):
     if run(cmd, cwd=REPO_ROOT, check=False) != 0:
         fail("e2e: case set failed for %s/%s (see %s)" % (lang, platform_slug, outcome))
     return report
+
+
+PUBLISHED_ENV = ("KYLIN_PUBLISHED_ARTIFACT",
+                 "KYLIN_PUBLISHED_SHA256",
+                 "KYLIN_PUBLISHED_VERSION")
+
+
+def published_inputs():
+    """The release-gate download (plan §6.3), taken from the environment.
+
+    Returns None when the cell proves the LOCAL stage (the PR gate). When any
+    part is set, all three are required: an unpinned download must fail the
+    gate, never degrade into "test the stage instead".
+    """
+    values = {name: os.environ.get(name, "").strip() for name in PUBLISHED_ENV}
+    if not any(values.values()):
+        return None
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        fail("e2e: published consumption needs all of %s (missing %s)"
+             % (", ".join(PUBLISHED_ENV), ", ".join(missing)))
+    return values
 
 
 def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
@@ -3170,6 +3232,10 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         log("  skip [e2e %s]: %s" % (lang, problem))
         return None
     runner = sample_runner(root, platform_slug, lang)
+    published = published_inputs()
+    if published and lang == "js-lite":
+        fail("e2e [%s]: published slices are native; js-lite consumes the wasm core"
+             % lang)
     if lang == "js-lite":
         # The WASM sample resolves the core DIRECTORY (kylin_ocr.js + kylin_ocr.wasm),
         # not the native `stage/lib` slice: js-lite links no native library, and its
@@ -3183,7 +3249,9 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
             (stage_lib / name).is_file() for name in WASM_CORE_ASSETS)
     else:
         stage_lib = root / "stage" / "lib"
-        lib_ready = stage_lib.is_dir()
+        # A release cell consumes the verified download instead of a local
+        # stage; the harness resolves it, so no stage is required here.
+        lib_ready = published is not None or stage_lib.is_dir()
     if not runner.is_file() or not lib_ready:
         # CI runs build → test, but a local `test` on an unbuilt tree is still a
         # skip: only `--strict` promises a runner. `--strict` is the release gate,
@@ -3215,7 +3283,6 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         sys.executable, str(harness),
         "--sample", str(runner),
         "--models", str(REPO_ROOT / "core" / "local" / "models"),
-        "--lib-dir", str(stage_lib),
         "--fixtures", str(Path(tempfile.gettempdir()) / "KylinOCR" / "fixtures"),
         "--golden", str(REPO_ROOT / "test" / "e2e" / "golden.json"),
         "--out", str(outcome),
@@ -3227,6 +3294,14 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         # `sample<Platform><Lang>Test`), not by the delegated runner.
         "--sample-name", sample_dir(platform_slug, lang),
     ]
+    if published:
+        # C15: consume the verified download; the harness owns the pin check and
+        # derives the lib dir from the unpacked tree (never the local stage).
+        cmd += ["--published", published["KYLIN_PUBLISHED_ARTIFACT"],
+                "--published-sha256", published["KYLIN_PUBLISHED_SHA256"],
+                "--published-version", published["KYLIN_PUBLISHED_VERSION"]]
+    else:
+        cmd += ["--lib-dir", str(stage_lib)]
     for peer in peers:
         cmd += ["--compare-with", str(peer)]
     if strict:
