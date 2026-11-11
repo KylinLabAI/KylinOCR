@@ -436,6 +436,56 @@ def _published_core_matches(raw, published):
     return True, ""
 
 
+# Same anchored shapes and the same "a set, not the first hit" rule as
+# `scripts/build.py` (a Homebrew lib dir can hold several runtimes, and a
+# neighbouring `onnxruntime-genai-*` is a different package). Two small copies
+# rather than a cross-tree import: this harness runs from any cwd, stdlib only.
+_ORT_DIR_VERSION = re.compile(
+    r"onnxruntime-(?:osx|win|linux|android|ios|ohos)[^/\\]*?-(\d+\.\d+\.\d+)")
+_ORT_LIB_VERSION = re.compile(
+    r"libonnxruntime\.(?:so\.)?(\d+\.\d+\.\d+)(?:\.(?:dylib|so))?")
+
+
+def _observed_runtime_versions(directories):
+    """Every inference-runtime version visible on the loader path (ordered)."""
+    versions = []
+    for directory in directories:
+        if not directory:
+            continue
+        root = Path(directory)
+        names = [root.name] + [parent.name for parent in list(root.parents)[:3]]
+        try:
+            names += [entry.name for entry in sorted(root.iterdir())]
+        except OSError:
+            pass
+        for name in names:
+            for pattern in (_ORT_DIR_VERSION, _ORT_LIB_VERSION):
+                match = pattern.fullmatch(name)
+                if match:
+                    if match.group(1) not in versions:
+                        versions.append(match.group(1))
+    return versions
+
+
+def _observed_runtime_version(raw, directories, expected=None):
+    """TODO-011: the inference runtime version this run can actually prove.
+
+    A device capture may stamp `runtime.ort.version` (the `ort` level leaves
+    `runtime` free for a wrapper's own runtime block — the node sample already
+    uses it); otherwise the version is read from the ONNX Runtime install the
+    gate put on the loader path. A version that is not visible yields None: it
+    is not evidence of a mismatch, and guessing one would be worse.
+    """
+    declared = (raw.get("runtime") or {}).get("ort") or {}
+    version = str(declared.get("version") or "").strip()
+    if version:
+        return version, "capture"
+    versions = _observed_runtime_versions(directories)
+    if not versions:
+        return None, ""
+    return (expected if expected in versions else versions[0]), "loader path"
+
+
 def _mobile_surface_result(raw, c01_status, device_capture, expect_core_sha256):
     """C16 — a REAL device capture, not a hand-written surface declaration.
 
@@ -879,6 +929,10 @@ def main(argv=None):
     parser.add_argument("--loader-dir", action="append", default=[],
                         help="extra runtime directory on the loader path "
                              "(e.g. ONNX Runtime); repeatable")
+    parser.add_argument("--expect-runtime-version", default=None, metavar="X.Y.Z",
+                        help="inference runtime version this repo pins; C01 fails "
+                             "when the capture stamps, or the loader path exposes, "
+                             "another version (TODO-011)")
     parser.add_argument("--fixtures", default=str(fixtures.default_fixture_dir()),
                         help="fixture directory (rebuilt from test/core/testfiles)")
     parser.add_argument("--golden", default=str(HERE / "golden.json"))
@@ -1152,6 +1206,17 @@ def main(argv=None):
             continue
         golden_case = _golden_case(golden, case_id)
         mismatches = _compare_with_golden(raw_case, golden_case)
+        # TODO-011: the basic case carries the runtime identity too — a run on
+        # another ONNX Runtime than the pinned one fails even when the OCR
+        # output happens to match, because the plan's drift risk is exactly the
+        # runtime, not the model.
+        if case_id == "C01" and args.expect_runtime_version:
+            observed, source = _observed_runtime_version(
+                raw, args.loader_dir, args.expect_runtime_version)
+            if observed and observed != args.expect_runtime_version:
+                mismatches.append(
+                    "loaded inference runtime %s (%s) but this repo pins %s"
+                    % (observed, source, args.expect_runtime_version))
         # A deleted golden entry must never turn into a silent pass, and neither
         # may an emptied one: C04/C06 compare against a nested value, so `{}`
         # or `{"fixtures": {}}`/`{"minBoxes": 0}` would otherwise pass vacuously.
@@ -1199,6 +1264,12 @@ def main(argv=None):
         # carries this block, so a local stage can never be mistaken for it.
         report["published"] = {key: args.published_info[key]
                                for key in ("archive", "sha256", "version")}
+    if args.expect_runtime_version:
+        # TODO-011 evidence: what the gate pinned and what it could prove.
+        observed, source = _observed_runtime_version(
+            raw, args.loader_dir, args.expect_runtime_version)
+        report["runtime"] = {"expected": args.expect_runtime_version,
+                             "observed": observed, "source": source}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                               encoding="utf-8")

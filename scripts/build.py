@@ -253,6 +253,89 @@ IOS_CORE_MODULES = ("cls", "det", "rec", "ocr")
 # supply a simulator-sliced KylinMask (recorded follow-up; nothing is fabricated).
 IOS_KYLINMASK_SLICE = "ios-arm64"
 
+# TODO-011: the inference runtime version is single-sourced HERE. Every workflow
+# row downloads `runtime_version_for(<slug>)`, `provisioned_runtime_version()`
+# refuses a build whose visible ONNX Runtime path disagrees, `package` records
+# the version in `<product>.json`, and `test/scripts/test_runtime_version.py`
+# fails on any workflow literal that drifts from this table.
+RUNTIME_NAME = "onnxruntime"
+RUNTIME_VERSION = "1.28.0"
+# iOS is the one recorded exception: `onnxruntime-mobile-c` is the ONLY iOS
+# distribution and its newest published pod archive is 1.18.0 — every later
+# version (1.18.1, 1.19.x … 1.29.0) returns 404 from download.onnxruntime.ai
+# (verified 2026-11-11). Raising it needs an upstream release, not a code change.
+RUNTIME_VERSION_EXCEPTIONS = {
+    "ios-arm64": "1.18.0",
+    "ios-sim-arm64": "1.18.0",
+    "ios-sim-x64": "1.18.0",
+}
+
+
+def runtime_version_for(platform_slug):
+    """The inference runtime version `platform_slug` builds and ships against."""
+    return RUNTIME_VERSION_EXCEPTIONS.get(platform_slug, RUNTIME_VERSION)
+
+
+# A distribution archive is `onnxruntime-<os>-<arch>-<ver>`, the Android AAR
+# unpacks under `onnxruntime-android-<ver>`, and a flat install names its
+# library `libonnxruntime.<ver>.dylib` / `.so.<ver>`. Both patterns are
+# ANCHORED: `onnxruntime-genai-0.4.0` sits beside the runtime in some trees and
+# is not this runtime, so a loose match would read the wrong version. Only a
+# version visible in the path is reported — a generic install directory says
+# nothing and must not be guessed.
+_RUNTIME_DIR_VERSION = re.compile(
+    r"onnxruntime-(?:osx|win|linux|android|ios|ohos)[^/\\]*?-(\d+\.\d+\.\d+)")
+_RUNTIME_LIB_VERSION = re.compile(
+    r"libonnxruntime\.(?:so\.)?(\d+\.\d+\.\d+)(?:\.(?:dylib|so))?")
+
+
+def provisioned_runtime_versions(*paths):
+    """Every `X.Y.Z` visible in the ONNX Runtime install paths (a set).
+
+    A SET, not the first hit: Homebrew can keep several runtimes in one lib
+    directory, and a build is fine as long as the pinned version is one of
+    them. Collapsing to the first match would fail such a host for no reason.
+    """
+    versions = set()
+    for path in paths:
+        if not path:
+            continue
+        root = Path(path)
+        names = [root.name] + [parent.name for parent in list(root.parents)[:3]]
+        try:
+            names += [entry.name for entry in sorted(root.iterdir())]
+        except OSError:
+            pass
+        for name in names:
+            for pattern in (_RUNTIME_DIR_VERSION, _RUNTIME_LIB_VERSION):
+                match = pattern.fullmatch(name)
+                if match:
+                    versions.add(match.group(1))
+    return versions
+
+
+def _check_runtime_version(platform_slug, libdir, incdir):
+    """Fail when the provisioned runtime is not the one this repo pinned.
+
+    A version that is not visible in the install path is NOT a failure — a
+    caller may point `ONNXRUNTIME_LIBDIR` at any layout — but a visible
+    mismatch means the build would link a runtime the table does not record,
+    which is exactly the drift TODO-011 removes.
+    """
+    expected = runtime_version_for(platform_slug)
+    found = provisioned_runtime_versions(libdir, incdir)
+    if not found:
+        log("  runtime: %s %s (version not visible in %s)"
+            % (RUNTIME_NAME, expected, libdir))
+        return
+    if expected not in found:
+        fail("%s %s is provisioned for %s but this repo pins %s "
+             "(scripts/build.py RUNTIME_VERSION / RUNTIME_VERSION_EXCEPTIONS); "
+             "provision %s %s or change the table deliberately"
+             % (RUNTIME_NAME, "/".join(sorted(found)), platform_slug, expected,
+                RUNTIME_NAME, expected))
+
+
 # Engine §3: host → target capability envelope (the SOLE authoritative matrix).
 # Keep these rows byte-faithful to that table; environment policy and this repo's
 # actually implemented targets are narrower and are represented separately below.
@@ -2042,6 +2125,9 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     # `lib/`, and the install prefix is the staging dir consumed by `package`.
     onnx_libdir = os.environ.get("ONNXRUNTIME_LIBDIR") or "/usr/local/lib"
     onnx_incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR") or "/usr/local/include/onnxruntime"
+    # TODO-011: the linked runtime must be the version this repo records, not
+    # whatever happens to be installed on the host.
+    _check_runtime_version(platform_slug, onnx_libdir, onnx_incdir)
     # Pin the macOS build arch to the REQUESTED target (ScriptContract §6.2:
     # arch is explicit, never inferred from the runner); an explicit
     # CMAKE_OSX_ARCHITECTURES env still wins for a caller that knows better.
@@ -2126,6 +2212,9 @@ def kotlin_ort_root():
     ort_so = root_dir / "jni" / ANDROID_JNI_ABI / "libonnxruntime.so"
     if not ort_so.is_file():
         return None, "onnxruntime-android slice has no %s" % ort_so
+    # TODO-011: every consumer of this root (the gradle wrapper AAR and the
+    # store AAR that embeds the .so) links the version the table records.
+    _check_runtime_version("android-arm64", str(root_dir), "")
     return root_dir, None
 
 
@@ -2140,6 +2229,8 @@ def ohos_ort_root():
     env_dir = os.environ.get("ONNXRUNTIME_OHOS_DIR", "").strip()
     if env_dir:
         if Path(env_dir).is_dir():
+            # TODO-011: the NAPI bridges and the HAR both ship this runtime.
+            _check_runtime_version("ohos-arm64", env_dir, "")
             return Path(env_dir), None
         return None, "ONNXRUNTIME_OHOS_DIR=%s is not a directory" % env_dir
     incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "").strip()
@@ -2149,6 +2240,7 @@ def ohos_ort_root():
         root_dir = Path(incdir).parent
         lib = Path(libdir)
         if lib == root_dir / "lib" and lib.is_dir() and any(lib.glob("libonnxruntime.so")):
+            _check_runtime_version("ohos-arm64", str(root_dir), "")
             return root_dir, None
     return None, ("ONNXRUNTIME_OHOS_DIR not set (and ONNXRUNTIME_LIBDIR/INCLUDE_DIR do "
                   "not carry the OHOS root layout: ONNX Runtime under lib/ + include/)")
@@ -3169,6 +3261,11 @@ def _run_mobile_e2e(root, platform_slug, lang, harness, strict, peers):
         "--golden", str(REPO_ROOT / "test" / "e2e" / "golden.json"),
         "--out", str(outcome),
         "--expect-lang", lang,
+        # TODO-011: when a device capture stamps `runtime.ort.version`, C01
+        # fails on any version but the pinned one. A capture that does not
+        # stamp it stays unproven rather than silently green (the runtime is
+        # already pinned at build time for this platform).
+        "--expect-runtime-version", runtime_version_for(platform_slug),
     ]
     if core_sha:
         # C16 (TODO-009): the capture must stamp the core this run staged.
@@ -3294,6 +3391,11 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         # `sample<Platform><Lang>Test`), not by the delegated runner.
         "--sample-name", sample_dir(platform_slug, lang),
     ]
+    if lang != "js-lite":
+        # TODO-011: C01 fails when the runtime the gate exposes is not the
+        # version this repo pins. js-lite runs the wasm core and links no
+        # native ONNX Runtime, so it has nothing to compare.
+        cmd += ["--expect-runtime-version", runtime_version_for(platform_slug)]
     if published:
         # C15: consume the verified download; the harness owns the pin check and
         # derives the lib dir from the unpacked tree (never the local stage).
@@ -4075,6 +4177,13 @@ def write_product_metadata(staging, platform_slug, version, exclude=(), dependen
                           "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
     meta = {"product": PRODUCT, "version": version, "platforms": [platform_slug],
             "files": files}
+    if platform_slug != "any":
+        # TODO-011 (additive): the inference runtime this slice was built
+        # against. `any` assets (dart/python/java/rust/go/node/swift source and
+        # wasm/js-lite) vendor no native runtime, so they record nothing and
+        # older readers see exactly the previous document.
+        meta["runtime"] = {"name": RUNTIME_NAME,
+                           "version": runtime_version_for(platform_slug)}
     deps = declared_dependencies() if dependencies is None else dependencies
     if deps:
         meta["dependencies"] = deps

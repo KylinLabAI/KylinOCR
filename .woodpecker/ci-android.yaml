@@ -57,11 +57,13 @@ steps:
       - rm -rf "$KYLINARTIFACTS_DIR"
       - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # ONNX Runtime for Android: arm64-v8a jni lib + headers from the Maven AAR.
-      - export ONNX_ANDROID_DIR="$HOME/dev-tools/onnxruntime-android-1.19.2"
+      # Version single-sourced from scripts/build.py RUNTIME_VERSION (TODO-011);
+      # test/scripts/test_runtime_version.py fails if it drifts.
+      - export ONNX_ANDROID_DIR="$HOME/dev-tools/onnxruntime-android-1.28.0"
       - |
         if [ ! -f "$ONNX_ANDROID_DIR/jni/arm64-v8a/libonnxruntime.so" ]; then
           mkdir -p "$HOME/dev-tools"
-          curl -fsSL -o /tmp/ort-android.aar "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.19.2/onnxruntime-android-1.19.2.aar"
+          curl -fsSL -o /tmp/ort-android.aar "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.28.0/onnxruntime-android-1.28.0.aar"
           rm -rf "$ONNX_ANDROID_DIR" && mkdir -p "$ONNX_ANDROID_DIR"
           (cd "$ONNX_ANDROID_DIR" && unzip -o -q /tmp/ort-android.aar)
         fi
