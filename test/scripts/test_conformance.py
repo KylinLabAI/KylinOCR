@@ -126,7 +126,9 @@ class MatrixTests(BaseCase):
         ]
         code, out, _ = self.run_cli(runners)
         report = self.load_report()
-        self.assertEqual(code, 0)
+        # All six cells skipped: the report is complete (so the matrix is
+        # visible) but the run measured nothing, so it must not exit zero.
+        self.assertEqual(code, 1)
         self.assertEqual(len(report["cells"]), 1 + 3 + 2)
         self.assertEqual(report["summary"]["PASS"], 0)
         self.assertEqual(report["summary"]["SKIP"], 6)
@@ -145,7 +147,7 @@ class MatrixTests(BaseCase):
         code, _, _ = self.run_cli([runner])
         cell = self.load_report()["cells"][0]
         self.assertEqual(cell["status"], conf.STATUS_SKIP)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # skip is not a pass; nothing was measured
 
     def test_runtime_error_is_fail(self):
         runner = FakeRunner(run_error=RuntimeError("driver crashed"))
@@ -206,7 +208,7 @@ class DatasetTests(BaseCase):
             [FakeRunner(probe_ok=False, probe_reason="no bridge")],
             extra=["--dataset", str(manifest)])
         report = self.load_report()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # provenance recorded, but no cell executed
         self.assertEqual(report["dataset"]["dataset_version"], "ds-1")
         self.assertEqual(report["cells"][0]["dataset_version"], "ds-1")
         self.assertEqual(report["cells"][0]["gt_source"], "ocr_label:approved")
@@ -414,11 +416,63 @@ class ReportPathTests(BaseCase):
     def test_report_has_summary_and_hashes(self):
         code, _, _ = self.run_cli([FakeRunner(probe_ok=False)])
         report = self.load_report()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # a lone skip is still an unmeasured run
         self.assertEqual(report["summary"]["SKIP"], 1)
         self.assertEqual(report["fixtures"][0]["name"], "alpha")
         self.assertEqual(len(report["fixtures"][0]["sha256"]), 64)
         self.assertEqual(report["cells"][0]["fallback_chain"], [])
+
+
+class UnmeasuredRunTests(BaseCase):
+    """TODO-010: an empty or all-skipped run must fail, with the reason on record."""
+
+    def test_all_skipped_run_fails_with_an_explicit_reason(self):
+        code, _, err = self.run_cli(
+            [FakeRunner(probe_ok=False, probe_reason="no bridge")])
+        summary = self.load_report()["summary"]
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["executed"], 0)
+        self.assertEqual(summary["verdict"], "UNMEASURED")
+        self.assertIn("unmeasured", summary["verdict_reason"])
+        self.assertIn("unmeasured", err)
+
+    def test_empty_report_fails(self):
+        code, _, _ = self.run_cli([FakeRunner(keys=())])
+        summary = self.load_report()["summary"]
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["verdict"], "UNMEASURED")
+        self.assertIn("empty", summary["verdict_reason"])
+
+    def test_measured_run_keeps_its_exit_code(self):
+        self.write_golden({"system": {"alpha": {"blocks": 1, "text": "hello"}}})
+        code, _, _ = self.run_cli([FakeRunner()])
+        summary = self.load_report()["summary"]
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["executed"], 1)
+        self.assertEqual(summary["verdict"], "MEASURED")
+        self.assertEqual(summary["verdict_reason"], "")
+
+    def test_mixed_run_with_skips_still_passes(self):
+        # The common real configuration: one channel is provisioned, the others
+        # are not. Skips must not drag a measured run down.
+        self.write_golden({"system": {"alpha": {"blocks": 1, "text": "hello"}}})
+        code, _, _ = self.run_cli([
+            FakeRunner(),
+            FakeRunner("cloud", keys=("deepseek",), probe_ok=False,
+                       probe_reason="no creds"),
+        ])
+        summary = self.load_report()["summary"]
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["verdict"], "MEASURED")
+        self.assertEqual(summary["executed"], 1)
+        self.assertEqual(summary["SKIP"], 1)
+
+    def test_measured_failure_is_still_a_failure(self):
+        self.write_golden({"system": {"alpha": {"blocks": 2, "text": "hello"}}})
+        code, _, _ = self.run_cli([FakeRunner()])
+        summary = self.load_report()["summary"]
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["verdict"], "MEASURED")
 
 
 class BenchmarkGateTests(BaseCase):
@@ -492,7 +546,7 @@ class BenchmarkGateTests(BaseCase):
 
     def test_regression_still_runs_without_a_dataset(self):
         code, _, _ = self.run_cli([FakeRunner(probe_ok=False)], cases="regression")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # it ran, but only skipped: unmeasured
         self.assertEqual(self.load_report()["cases"], "regression")
 
     def test_pass_writes_hypothesis_and_raw_scores(self):

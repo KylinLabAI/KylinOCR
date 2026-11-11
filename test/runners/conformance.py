@@ -663,6 +663,27 @@ def main(argv: list[str] | None = None) -> int:
             "SKIP": sum(1 for r in records if r["status"] == STATUS_SKIP),
         },
     }
+    # TODO-010: a run that executed nothing proves nothing. Deriving the exit
+    # code from the failure count alone made an all-skipped report exit zero, so
+    # an unprovisioned host looked green. An empty or all-skipped report is now a
+    # failure with an explicit reason, while a normal run keeps its behaviour.
+    summary = report["summary"]
+    executed = summary["PASS"] + summary["FAIL"]
+    summary["executed"] = executed
+    if executed:
+        summary["verdict"] = "MEASURED"
+        summary["verdict_reason"] = ""
+    else:
+        summary["verdict"] = "UNMEASURED"
+        if summary["SKIP"]:
+            summary["verdict_reason"] = (
+                "no case executed: all %d cell(s) are SKIP-with-reason — an "
+                "unmeasured run cannot be green" % summary["SKIP"])
+        else:
+            summary["verdict_reason"] = (
+                "no case executed: the report is empty — an unmeasured run "
+                "cannot be green")
+        print(summary["verdict_reason"], file=sys.stderr)
     if args.report is not None:
         if device_harness_path_inside_repo(args.report):
             print(f"refusing to write runtime artifacts inside the repo: {args.report}",
@@ -694,6 +715,8 @@ def main(argv: list[str] | None = None) -> int:
         if specs:
             print("report input: " + " ".join(f"--score {spec}" for spec in specs))
 
+    if report["summary"]["verdict"] != "MEASURED":
+        return 1
     return 1 if report["summary"]["FAIL"] else 0
 
 
