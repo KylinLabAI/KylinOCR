@@ -580,10 +580,15 @@ exist until that workflow's first release creates it, so a `404` on it is expect
     (C15). It proves the release-channel resolution and digest, not the KylinArtifacts store path;
     `mirror-gitee` and `notify` depend on it, so a red smoke blocks the mirror and the "Released"
     notice.
-  `cleanup.yml` is scheduled. Tag auto-trigger stays disabled (`app-ci-workflow-creator`); the tag IS the
-  version (`v0.1.0` / `v0.1.0-rc1`), never product-prefixed (Engine §12–§14). These run on the **GitHub
-  mirror** (`github.com/KylinLabAI/KylinOCR`, this repo's `source_repo_mirror`), which a Gitee tag push
-  syncs — the source repo's own remote is Gitee-only.
+  `cleanup.yml` is scheduled. Tag auto-trigger stays disabled (`app-ci-workflow-creator`).
+  Two tag sets, never one rule for both: the **source tag** (this repo, the value
+  `--version` carries) is the bare version `v0.1.0` / `v0.1.0-rc1` — Engine §12–§14 and the
+  quick-reference "Source tag" row; the **KylinArtifacts release tag** (shared central repo,
+  global across products) is `<product>-v<version>`, e.g. `kylinocr-v0.1.0`, with bare
+  versions forbidden there, and `kyart publish` creates it from the bare source tag. These
+  run on the **GitHub mirror** (`github.com/KylinLabAI/KylinOCR`, this repo's
+  `source_repo_mirror`), which a Gitee tag push syncs — the source repo's own remote is
+  Gitee-only.
   **Recorded deviation from the CI generator contract:** `app-ci-workflow-creator` describes the GitHub
   backend as `workflow_dispatch`-only, and the tag-push trigger stays disabled here; the `pull_request`
   and `schedule` triggers are ADDED because §8.3 requires those two cadence stages, and both are

@@ -373,8 +373,33 @@ PRODUCIBLE_MATRIX = {
 # OutputFolder §3.3: config names
 CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel", "asan")
 
-# Engine quick-reference: version contract (v required in asset name / gate regex; -dev is always rejected)
+# Engine quick-reference: version contract (v required in asset name / gate regex; -dev is always rejected).
+# TWO tag sets — reading only one of them is how "the tag is the version" and "the
+# tag is product-prefixed" came to look contradictory:
+#   * SOURCE tag — the tag in THIS repo, and the value `--version` carries. It is
+#     the bare version (`v0.1.0` / `v0.1.0-rc1`): this repo's tag namespace is
+#     already product-exclusive, and this is the shape CI triggers on (Engine
+#     quick-reference row "Source tag (triggers CI)").
+#   * KylinArtifacts RELEASE tag — the tag in the SHARED central repo, global
+#     across products and therefore product-prefixed (`kylinocr-v0.1.0`; bare
+#     versions forbidden). `kyart publish` derives it from the bare version; this
+#     gate never accepts it as `--version` (SDK architecture §7.1 "Tag Naming",
+#     Engine quick-reference row "KylinArtifacts release tag").
 VERSION_RE = re.compile(r'^v\d+(?:\.\d+)*(?:-rc\d+)?$')
+STORE_TAG_RE = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*-v(?P<version>\d+(?:\.\d+)*(?:-rc\d+)?)$')
+
+
+def _invalid_version_reason(value):
+    """Explain a rejected `--version`, naming the tag set the value belongs to."""
+    store = STORE_TAG_RE.match(value)
+    if store:
+        return ("'%s' is a KylinArtifacts RELEASE tag (product-prefixed, created by "
+                "`kyart publish` in the shared central repo); pass the bare SOURCE tag "
+                "'v%s' instead — that is the tag CI triggers on and the one --version "
+                "carries (SDK architecture §7.1 'Tag Naming')"
+                % (value, store.group("version")))
+    return r"must be v\d+(\.\d+)*(-rc\d+)?; see Engine quick-reference"
+
 
 # PackageConfig §2 / §8: <product>-<version>-<platform>.<ext> (an SDK language binding
 # inserts <language> before <platform>). The product slug is PARSED FROM EACH ASSET, never
@@ -1157,7 +1182,8 @@ def resolve_version(version_arg, strict=False):
     """ScriptContract §2.4 / §3.3: when omitted, read the repo package manifest; the fallback must never return 'dev'."""
     if version_arg:
         if not VERSION_RE.match(version_arg):
-            fail(r"invalid --version '%s' (must be v\d+(\.\d+)*(-rc\d+)?; see Engine quick-reference)" % version_arg)
+            fail("invalid --version '%s' (%s)"
+                 % (version_arg, _invalid_version_reason(version_arg)))
         # The tag == manifest gate (Engine §3 / ScriptContract §3.3) is enforced
         # HERE — one implementation for local + CI — instead of being inlined as
         # a shell one-liner in ci.yml (which then hard-codes manifest paths).

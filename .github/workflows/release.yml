@@ -19,6 +19,12 @@
 # Distribution (B.4b): KylinArtifacts is the internal channel; the user-facing
 # binary assets go to the external `KylinLabAI/KylinOCR-SDK` release repo (mirrored
 # to Gitee `KylinLab/KylinOCR-SDK`) — NEVER to this SOURCE repo.
+#
+# Tag shape (two sets, never one rule for both): this workflow consumes the SOURCE
+# tag — the bare version `vX.Y.Z` (Engine quick-reference "Source tag"), which is
+# what `--version` carries. The KylinArtifacts RELEASE tag in the shared central
+# repo is a DIFFERENT tag: `<product>-v<version>` (`kylinocr-vX.Y.Z`), created
+# there by `kyart publish`, never by this repository (SDK architecture §7.1).
 
 name: KylinOCR Release
 

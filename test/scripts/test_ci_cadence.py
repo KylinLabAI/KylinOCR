@@ -8,19 +8,24 @@ actual workflow files, so a later edit cannot silently drop a stage:
   3. nightly — the same native E2E matrix on a schedule, strict;
   4. official `v*` — smoke against the bytes of the release just cut.
 
-Also pins the tag shape (Unified Build & Publish Engine §12–§14: the tag IS the
-version, never product-prefixed), the failure-artifact contract, and the rule
-that the write token is scoped to the publish job instead of the workflow.
+Also pins the TWO tag sets (Unified Build & Publish Engine §12–§14): the source
+tag is the bare version, while the KylinArtifacts release tag is
+`<product>-v<version>` and is created centrally — so no statement may claim one
+shape for both. Also covers the failure-artifact contract and the rule that the
+write token is scoped to the publish job instead of the workflow.
 
     python3 test/scripts/test_ci_cadence.py
 """
 
+import importlib.util
 import re
+import sys
 import unittest
 from pathlib import Path
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = SDK_ROOT / ".github" / "workflows"
+BUILD_SCRIPT = SDK_ROOT / "scripts" / "build.py"
 
 CI = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
 RELEASE = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
@@ -149,22 +154,66 @@ class CadenceStages(unittest.TestCase):
 
 
 class TagShape(unittest.TestCase):
-    def test_tag_is_the_version_never_product_prefixed(self):
-        """Engine §12–§14: the source tag is `v<version>[-rcN]`."""
+    def test_source_tag_is_bare_and_store_tag_is_product_prefixed(self):
+        """Engine §12–§14: source tag `v<version>[-rcN]`; central tag `<product>-v<version>`."""
         for name, text in (("ci.yml", CI), ("release.yml", RELEASE),
                            ("nightly.yml", NIGHTLY)):
             # Tag auto-trigger stays disabled (app-ci-workflow-creator), so no
             # workflow can encode a tag shape in a `tags:` filter at all.
             self.assertNotRegex(text, r"(?m)^\s+tags:\s*$", name)
             self.assertNotIn("refs/tags/kylinocr", text, name)
+            # A bare-only claim without naming its tag set is what made the two
+            # contracts look contradictory; it must not come back.
+            self.assertNotIn("never a product-prefixed name", text, name)
+            self.assertNotIn("never product-prefixed", text, name)
         # The dispatch input takes a BARE version...
         self.assertIn("e.g. v1.2.0", RELEASE)
         # ...while the product prefix belongs to the ASSET name derived from it.
         self.assertIn("kylinocr-${VERSION}-linux-x64.tar.gz", RELEASE)
+        # The workflow header must name BOTH tag sets, so a reader is never left
+        # with half of the rule (SDK architecture §7.1 "Tag Naming").
+        for text, name in ((CI, "ci.yml"), (RELEASE, "release.yml")):
+            # YAML comments wrap and keep a leading `#`, so compare on a
+            # comment-stripped, whitespace-normalized copy.
+            flat = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*#\s?", "", text))
+            self.assertIn("SOURCE tag", flat, name)
+            self.assertIn("KylinArtifacts RELEASE tag", flat, name)
+            self.assertIn("kylinocr-v0.1.0" if text is CI else "kylinocr-vX.Y.Z", flat, name)
 
     def test_rc_and_official_versions_stay_apart(self):
         self.assertIn("'-rc'", CI)
         self.assertIn("-rc[0-9]", RELEASE)
+
+
+class VersionGateTagSets(unittest.TestCase):
+    """scripts/build.py validates the SOURCE tag; the store tag is rejected by name."""
+
+    @staticmethod
+    def _build():
+        spec = importlib.util.spec_from_file_location("kylinocr_build_tagshape", BUILD_SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
+        return module
+
+    def test_bare_source_tags_are_accepted(self):
+        build = self._build()
+        for value in ("v0.1.0", "v1.2.3", "v1.2.3-rc1", "v2-rc4"):
+            self.assertTrue(build.VERSION_RE.match(value), value)
+
+    def test_product_prefixed_value_is_rejected_with_the_store_tag_reason(self):
+        build = self._build()
+        reason = build._invalid_version_reason("kylinocr-v1.2.3")
+        self.assertIn("KylinArtifacts RELEASE tag", reason)
+        self.assertIn("'v1.2.3'", reason)
+        # A malformed value keeps the grammar error instead of the tag-set hint.
+        self.assertIn("must be v", build._invalid_version_reason("1.2.3"))
+        self.assertNotIn("KylinArtifacts", build._invalid_version_reason("1.2.3"))
 
 
 class FailureArtifacts(unittest.TestCase):

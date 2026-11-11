@@ -13,8 +13,15 @@
 #                             publish the complete slot set to KylinArtifacts.
 #   * nightly (`nightly.yml`) — the same native E2E matrix on a schedule.
 #   * `v*` official (`release.yml`) — official track + the official-bytes smoke.
-# Release/tag/version contracts stay in Unified Build & Publish Engine §12–§14: the
-# tag IS the version (`v0.1.0`, `v0.1.0-rc1`) — never a product-prefixed name.
+# Release/tag/version contracts stay in Unified Build & Publish Engine §12–§14.
+# TWO tag sets, and every statement below names which one it governs:
+#   * SOURCE tag (this repo; triggers CI; carried as `--version`): the version
+#     itself — `v0.1.0` / `v0.1.0-rc1`, no product prefix, because a repo's own tag
+#     namespace is already product-exclusive (Engine quick-reference "Source tag").
+#   * KylinArtifacts RELEASE tag (shared central repo, global across products):
+#     `<product>-v<version>` — `kylinocr-v0.1.0`; bare versions are forbidden there.
+#     `kyart publish` creates it from the bare source tag; this repo never does
+#     (SDK architecture §7.1 "Tag Naming").
 #
 # The `-rc` stage is a PUBLISHING path (`publish --strict`), so it must produce the
 # SAME full non-blocked slot set as the official track (plan R-17). The `-any`
