@@ -113,8 +113,13 @@ KYLINARTIFACTS_VERSION = os.environ.get("KYLINARTIFACTS_VERSION", "master").stri
 # two blocked desktop arm64 slots. Declaring it is what makes the binding visible to
 # every gate; the blocker is stated loudly instead of leaving the language out of
 # `LANGS` (a silent gap).
+# `data` is the exception to "every entry is a language": it is the model payload
+# package (`-data-any`, PackageConfig §6.1 item 6) that used to be duplicated into
+# dart/python/rust/go/node. It is declared here so it stages through `run_step()`,
+# appears in the lane slot analysis and is required by the release completeness gate
+# instead of being an untracked extra asset.
 LANGS = ("cpp", "dart", "python", "rust", "go", "node", "js-lite", "swift", "java",
-         "kotlin", "arkts")
+         "kotlin", "arkts", "data")
 
 # The two mobile binding languages are PLATFORM-BOUND (TODO-006): each has exactly
 # one target, so a default `--lang all` build of any other target has no work for
@@ -528,7 +533,7 @@ EXPECTED_RELEASE_SLOTS = (
     "ios-arm64", "android-arm64", "ohos-arm64",
     "kotlin-android-arm64", "arkts-ohos-arm64",
     "dart-any", "python-any", "rust-any", "go-any", "ts-any", "swift-any", "java-any",
-    "wasm-any",
+    "wasm-any", "data-any",
 )
 
 # Slots EXPECTED_RELEASE_SLOTS declares as part of a complete release but that NO
@@ -569,6 +574,11 @@ BLOCKED_RELEASE_SLOTS = {
 # collected; only the named deliverable tarballs in pkg/ are shipped
 # (PackageConfig §2 / OutputFolder §0).
 PACKAGE_SOURCES = ("pkg",)
+
+# PackageConfig §6.1 item 6: a single asset may not exceed 2 GB — a store that
+# receives one is a release defect, not a warning. Models are the payload that
+# crosses it, which is why they are a separate `-data-any` package.
+MAX_ASSET_BYTES = 2 * 1024 ** 3
 
 # Top-level staging entries the `dart` package neither ships nor records. `flutter pub get`
 # creates them while resolving the package graph; the consumer regenerates them on its own
@@ -619,6 +629,13 @@ LANG_TOOL_PROBES = {
     # gated in mobile_sample_problem — keeping them OUT of this probe keeps the
     # packaging lane honest about what it actually needs.
     "arkts": ("cmake",),
+    # `data` is not a language binding — it is the platform-INDEPENDENT model
+    # payload (`<product>-<version>-data-any.tar.gz`, PackageConfig §6.1 item 6 /
+    # §6.3 `data` row). It needs no external toolchain: its payload already lives
+    # in `core/local/models/`. Declaring it here is what makes the asset a
+    # first-class deliverable — it stages through `run_step()`, travels in the
+    # lane slot analysis and is required by the release completeness gate.
+    "data": (),
 }
 
 ENVVAR = PRODUCT.upper().replace("-", "_") + "_LIB"
@@ -719,8 +736,12 @@ def run(cmd, cwd=None, check=True, env=None, display=None):
 
 
 def toolchain_present(lang):
-    probes = LANG_TOOL_PROBES.get(lang, ())
-    return any(shutil.which(tool) for tool in probes)
+    probes = LANG_TOOL_PROBES.get(lang)
+    if probes is None:
+        return False
+    # An EMPTY probe tuple means "declares no toolchain": the `data` package
+    # assembles payload that already lives in the repo, so it is always ready.
+    return not probes or any(shutil.which(tool) for tool in probes)
 
 
 def select_langs(lang_arg, strict, exempt=frozenset(), platform_slug=None):
@@ -1473,13 +1494,15 @@ def assemble_dart_package(root, version):
     """Build phase for `dart`: assemble the self-contained `kylin_ocr` package.
 
     Produces `build/<p>/<c>/pkg/<product>-<version>-dart-any.tar.gz` (the contract
-    SDK language-binding asset name) containing:
-      - the Dart package sources from `wrappers/dart/` (build caches excluded)
-      - the ONNX models from `core/local/models/` at `assets/models/`
+    SDK language-binding asset name) containing the Dart package sources from
+    `wrappers/dart/` (build caches excluded).
     The native core libs are deliberately NOT embedded here — they are separate
-    per-platform assets (`<product>-<version>-<os>-<arch>.tar.gz`) and the consumer
-    places them under `<package-root>/lib/<os>/<arch>/`, which is the layout the
-    wrapper's own loader resolves (see scripts/README.md, "Recorded decision").
+    per-platform assets (`<product>-<version>-<os>-<arch>.tar.gz`, assembled by
+    `kyart` into `lib/<os>-<arch>/` beside this package). The ONNX models are NOT
+    embedded either: they have exactly ONE owner, the `-data-any` package
+    (`assemble_data_package`), so a release does not ship the same weights once
+    per language. `assets/models/` stays a declared (empty) asset directory the
+    consumer fills from that data package.
     Then validates with `flutter pub get` + `dart pub publish --dry-run`.
     """
     if DRY_RUN:
@@ -1492,22 +1515,11 @@ def assemble_dart_package(root, version):
         shutil.copytree(str(pkg_src), str(stage), dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns(".dart_tool", "build",
                                                       ".gradle", ".git", ".DS_Store"))
-        # 2) ONNX models from core/local/models — bundled into the Dart package's
-        #    assets/models/ (Flutter assets; the provider copies them to a writable
-        #    dir at runtime, since native FFI cannot open Flutter assets directly).
-        #    Native libs are NOT embedded here: they are platform-specific and are
-        #    published as separate per-platform kylinocr-<ver>-<platform> assets by
-        #    the cpp build step, so this dart-any package stays platform-independent.
-        models_src = REPO_ROOT / "core" / "local" / "models"
-        if models_src.is_dir():
-            models_dst = stage / "assets" / "models"
-            models_dst.mkdir(parents=True, exist_ok=True)
-            for m in models_src.rglob("*"):
-                if m.is_file():
-                    rel = m.relative_to(models_src)
-                    (models_dst / rel).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(str(m), str(models_dst / rel))
-            log("  staged ONNX models -> assets/models")
+        # 2) ONNX models are NOT staged here. They have a single owner — the
+        #    `-data-any` package — so the weights are published once instead of
+        #    once per language. `wrappers/dart/assets/models/.gitkeep` keeps the
+        #    declared Flutter asset directory valid; the consumer fills it from
+        #    the data package (see KylinOcrModels).
         # 3) validate (local: does not require network for dry-run).
         # `flutter pub get` is a hard requirement (resolves the package graph);
         # `dart pub publish --dry-run` is an ADVISORY pub.dev readiness check
@@ -1543,13 +1555,13 @@ def assemble_python_package(root, version):
     """Build phase for `python`: assemble the self-contained `kylin_ocr` ctypes package.
 
     Produces `build/<p>/<c>/pkg/<product>-<version>-python-any.tar.gz` (the contract
-    SDK language-binding asset name) containing:
-      - the Python package sources from `wrappers/python/` (build caches excluded)
-      - the ONNX models from `core/local/models/` at `assets/models/`
+    SDK language-binding asset name) containing the Python package sources from
+    `wrappers/python/` (build caches excluded).
     The native core libs are deliberately NOT embedded here — they are separate
     per-platform assets (`<product>-<version>-<os>-<arch>.tar.gz`) and the consumer
-    sets `KYLIN_OCR_LIB_DIR` to point at them (the python-any contract; the dart
-    binding instead resolves `<package-root>/lib/<os>/<arch>/` itself).
+    sets `KYLIN_OCR_LIB_DIR` to point at the assembled `lib/<os>-<arch>/` directory.
+    The ONNX models are NOT embedded: they have exactly ONE owner, the
+    `-data-any` package (`assemble_data_package`).
     Then validates the STAGED copy with `py_compile` + a module import (local,
     no network; the import performs no dlopen, so no native lib is required).
     """
@@ -1563,17 +1575,8 @@ def assemble_python_package(root, version):
                         ignore=shutil.ignore_patterns(
                             "__pycache__", ".venv", "venv", "build", "dist",
                             "*.egg-info", ".git", ".DS_Store"))
-        # ONNX models bundled at assets/models (same rationale as dart-any).
-        models_src = REPO_ROOT / "core" / "local" / "models"
-        if models_src.is_dir():
-            models_dst = stage / "assets" / "models"
-            models_dst.mkdir(parents=True, exist_ok=True)
-            for m in models_src.rglob("*"):
-                if m.is_file():
-                    rel = m.relative_to(models_src)
-                    (models_dst / rel).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(str(m), str(models_dst / rel))
-            log("  staged ONNX models -> assets/models")
+        # ONNX models are NOT bundled (same single-owner rule as dart-any): the
+        # `-data-any` package carries them once for every binding.
         # Validate the STAGED copy, not the source tree — this is the exact tree
         # that gets archived. py_compile catches syntax, the import catches
         # module-level breakage (both need no native lib: libs load lazily).
@@ -1622,14 +1625,67 @@ def assemble_python_package(root, version):
         shutil.rmtree(str(stage), ignore_errors=True)
 
 
+def assemble_data_package(root, version, models_src=None):
+    """Assemble the SINGLE-OWNER model package `<product>-<version>-data-any.tar.gz`.
+
+    PackageConfig §6.1 item 6 splits model / resource payload out of a normal
+    package, and §6.3's `data` row gives it its own in-package manifest shape:
+    `models/` + `manifest.json` + `checksums.txt` (a `data` package carries those
+    instead of `<product>.json` — same filename as the store's global index but a
+    different meaning).
+
+    Before this, `core/local/models` was copied into every `-any` language package
+    (dart / python / rust / go / node), so one release shipped the same weights
+    several times and the copies could drift. This package is the only owner.
+    """
+    if DRY_RUN:
+        log("  [dry-run] would assemble the model data package")
+        return None
+    models_src = Path(models_src) if models_src is not None else (
+        REPO_ROOT / "core" / "local" / "models")
+    if not models_src.is_dir():
+        fail("data package: model directory %s is missing — a data package with no "
+             "payload must never be published" % models_src)
+    stage = Path(tempfile.mkdtemp(prefix="kylinocr-data-"))
+    try:
+        shutil.copytree(str(models_src), str(stage / "models"), dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(".DS_Store"))
+        entries = []
+        for path in sorted((stage / "models").rglob("*")):
+            if path.is_file():
+                entries.append({
+                    "path": path.relative_to(stage).as_posix(),
+                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                })
+        manifest = {"product": PRODUCT, "version": version, "kind": "data",
+                    "files": entries}
+        (stage / "manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        (stage / "checksums.txt").write_text(
+            "".join("%s  %s\n" % (entry["sha256"], entry["path"]) for entry in entries),
+            encoding="utf-8")
+        _stage_package_docs(stage)
+        archive = root / "pkg" / asset_name(version, "any", ".tar.gz", language="data")
+        with tarfile.open(str(archive), "w:gz") as tf:
+            for item in sorted(stage.iterdir()):
+                tf.add(str(item), arcname=item.name, recursive=True)
+        _write_sha256_sidecar(archive)
+        log("  -> " + archive.name)
+        return archive
+    finally:
+        shutil.rmtree(str(stage), ignore_errors=True)
+
+
 def assemble_source_binding_package(root, version, language, source_dir, ignore, validate,
                                     extras=(), dependencies=None):
     """Assemble a platform-independent `<language>-any` binding asset (plan §7 P3).
 
     rust/go/node are source-consumed exactly like dart/python: the compiled core
     stays a separate per-platform asset and the binding resolves it at run time.
-    The archive carries the wrapper sources plus `assets/models/`, and `validate`
-    runs against the STAGED copy so it checks what actually ships.
+    The archive carries only the wrapper sources (plus `extras`); the ONNX models
+    have a single owner in the `-data-any` package, so they are never copied into
+    a language binding. `validate` runs against the STAGED copy so it checks what
+    actually ships.
 
     `extras` are `(source_path, relative_dest)` pairs staged INTO the archive. Only
     `js-lite` passes them: its wasm32 core is platform-independent (it cannot be a
@@ -1650,11 +1706,6 @@ def assemble_source_binding_package(root, version, language, source_dir, ignore,
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(str(src_path), str(dest))
             log("  staged %s -> %s" % (src_path.name, rel_dest))
-        models_src = REPO_ROOT / "core" / "local" / "models"
-        if models_src.is_dir():
-            shutil.copytree(str(models_src), str(stage / "assets" / "models"),
-                            dirs_exist_ok=True)
-            log("  staged ONNX models -> assets/models")
         validate(stage)
         # `cargo check` materialises a Cargo.lock next to the workspace manifest, INSIDE
         # the staged tree. The lock describes this builder's resolution, not the binding's
@@ -2044,6 +2095,82 @@ def _missing_core_dep(what, how, strict):
         "(best-effort tier; --strict makes this fatal)")
 
 
+def _stage_package_docs(tree):
+    """Copy the package-root documents PackageConfig §6.1 item 5 requires.
+
+    Fail-closed: a package root without `LICENSE` / `README.md` is a contract
+    violation, so a missing source document aborts the package instead of
+    shipping an incomplete tree.
+    """
+    for name in ("LICENSE", "README.md"):
+        src = REPO_ROOT / name
+        if not src.is_file():
+            fail("packaging: %s is missing at the repository root — every package "
+                 "root must carry it (PackageConfig §6.1 item 5)" % name)
+        copy2(src, tree / name)
+
+
+def _write_sha256_sidecar(archive):
+    """Write `<archive>.sha256` in the `sha256sum` form the store expects."""
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_suffix(archive.suffix + ".sha256").write_text(
+        "%s  %s\n" % (digest, archive.name))
+
+
+def package_core_slice(stage_dir, root, platform_slug, version):
+    """Archive ONE core slice in the platform-addressed in-package layout.
+
+    PackageConfig §6.2: a core slice extracts into `include/` +
+    `lib/<os>-<arch>/` + the package root documents (`LICENSE` / `README.md` /
+    `<product>.json`); the symbols tree is written by whoever produces symbols.
+    The CMake install prefix is FLAT (`lib/` + `include/`), so the platform
+    directory is added here, on a temporary tree: the stage stays exactly the
+    link input that samples and tests consume, and only the PUBLISHED bytes
+    change shape. A consumer assembling several slices into one tree (`kyart`)
+    can then hold one `lib/<os>-<arch>/` per platform instead of one colliding
+    `lib/`.
+    """
+    tree = Path(tempfile.mkdtemp(prefix="kylinocr-core-"))
+    try:
+        lib_dir = tree / "lib" / platform_slug
+        lib_dir.mkdir(parents=True)
+        for item in sorted((stage_dir / "lib").iterdir()):
+            dest = lib_dir / item.name
+            if item.is_dir():
+                shutil.copytree(str(item), str(dest), symlinks=True)
+            else:
+                copy2(item, dest)
+        include_src = stage_dir / "include"
+        if not include_src.is_dir():
+            # Fail-closed: a core slice without the public headers cannot be
+            # consumed, and silently omitting them hides an install-rule drift.
+            fail("packaging: %s is missing — a core slice must ship the public "
+                 "headers (PackageConfig §6.2)" % include_src)
+        shutil.copytree(str(include_src), str(tree / "include"), symlinks=True)
+        _stage_package_docs(tree)
+        # Written LAST, so the per-file sha256 list covers every staged file and
+        # therefore matches the archive members exactly.
+        write_product_metadata(tree, platform_slug, version)
+        core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
+        with tarfile.open(str(core_tar), "w:gz") as tf:
+            for item in sorted(tree.iterdir()):
+                tf.add(str(item), arcname=item.name, recursive=True)
+        _write_sha256_sidecar(core_tar)
+        log("  -> " + core_tar.name)
+        return core_tar
+    finally:
+        shutil.rmtree(str(tree), ignore_errors=True)
+
+
+def assert_asset_size(path, limit=MAX_ASSET_BYTES):
+    """Refuse a single asset above the 2 GB ceiling (PackageConfig §6.1 item 6)."""
+    size = path.stat().st_size
+    if size > limit:
+        fail("asset %s is %.2f GB — a single asset must stay <= 2 GB (PackageConfig "
+             "§6.1 item 6); split it into a component slice (e.g. `-data-any`)"
+             % (path.name, size / float(1024 ** 3)))
+
+
 def build_cpp_core_slice(platform_slug, config, strict, root=None):
     """Configure + build + install ONE native core slice (the single CMake path).
 
@@ -2402,30 +2529,23 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             return
         stage_dir = root / "stage"
         # Package the platform-specific native core as a deliverable asset
-        # (kylinocr-<version>-<platform>.tar.gz): libs + public headers. The
-        # `any` slug is platform-independent (the Dart/Python bindings), so it
-        # carries no native core — only real <os>-<arch> targets get one (Engine §3:
-        # build-time slugs never enter asset names).
+        # (kylinocr-<version>-<platform>.tar.gz) in the platform-addressed layout
+        # `lib/<os>-<arch>/` (PackageConfig §6.2). The `any` slug is
+        # platform-independent (the Dart/Python bindings), so it carries no native
+        # core — only real <os>-<arch> targets get one (Engine §3: build-time slugs
+        # never enter asset names).
         if platform_slug != "any" and (stage_dir / "lib").is_dir():
-            # The install prefix holds exactly lib/ + include/ (core/local/CMakeLists.txt
-            # install rules), so writing the in-package metadata here and archiving those
-            # two trees plus the metadata keeps the recorded sha256 list and the archive in
-            # exact agreement for every FILE (tarfile additionally emits the directory
-            # members themselves, which a per-file digest list deliberately omits).
-            # Written LAST, after every other staged file.
-            write_product_metadata(stage_dir, platform_slug, version)
-            core_tar = root / "pkg" / asset_name(version, platform_slug, ".tar.gz")
-            with tarfile.open(str(core_tar), "w:gz") as tf:
-                for sub in ("lib", "include"):
-                    subp = stage_dir / sub
-                    if subp.is_dir():
-                        tf.add(str(subp), arcname=sub, recursive=True)
-                tf.add(str(stage_dir / (PRODUCT + ".json")),
-                       arcname=PRODUCT + ".json")
-            digest = hashlib.sha256(core_tar.read_bytes()).hexdigest()
-            core_tar.with_suffix(core_tar.suffix + ".sha256").write_text(
-                "%s  %s\n" % (digest, core_tar.name))
-            log("  -> " + core_tar.name)
+            package_core_slice(stage_dir, root, platform_slug, version)
+        return
+    if lang == "data":
+        # Platform-INDEPENDENT model payload: `<product>-<version>-data-any.tar.gz`
+        # (PackageConfig §6.1 item 6). Staged on whichever lane runs the `-any`
+        # languages; `test` has nothing to compile.
+        if phase == "build":
+            assemble_data_package(root, version)
+        elif phase == "test":
+            log("  data: no test suite — the payload is content-addressed by its "
+                "manifest, and `test_package_contract.py` verifies it")
         return
     if lang == "dart":
         if phase == "build":
@@ -3742,21 +3862,24 @@ def assemble_ios_xcframework(root, config, version, strict):
             fail("ios: the assembled XCFramework carries no simulator slice (%s) — the "
                  "build-stage-only simulator slugs must be built before packaging"
                  % slices)
-        # 4. The asset: ONLY the framework + the product metadata the store's
-        #    sha256 audit lists. No lib/, no include/, no dylib.
+        # 4. The asset: the framework WHOLE under the platform-addressed directory
+        #    (PackageConfig §6.2: an `.xcframework` is copied as one directory, never
+        #    dismantled) + the public headers + the package root documents. No flat
+        #    `lib/`, no loose dylib.
         stage_out = tmp_path / "stage"
-        shutil.copytree(str(framework), str(stage_out / framework.name))
+        lib_dir = stage_out / "lib" / "ios-arm64"
+        lib_dir.mkdir(parents=True)
+        shutil.copytree(str(framework), str(lib_dir / framework.name))
+        shutil.copytree(str(root / "stage" / "include"), str(stage_out / "include"))
+        _stage_package_docs(stage_out)
         write_product_metadata(stage_out, "ios-arm64", version)
         pkg = root / "pkg"
         pkg.mkdir(parents=True, exist_ok=True)
         core_tar = pkg / asset_name(version, "ios-arm64", ".tar.gz")
         with tarfile.open(str(core_tar), "w:gz") as tf:
-            tf.add(str(stage_out / framework.name), arcname=framework.name,
-                   recursive=True)
-            tf.add(str(stage_out / (PRODUCT + ".json")), arcname=PRODUCT + ".json")
-        digest = hashlib.sha256(core_tar.read_bytes()).hexdigest()
-        core_tar.with_suffix(core_tar.suffix + ".sha256").write_text(
-            "%s  %s\n" % (digest, core_tar.name))
+            for item in sorted(stage_out.iterdir()):
+                tf.add(str(item), arcname=item.name, recursive=True)
+        _write_sha256_sidecar(core_tar)
         log("  -> %s (static XCFramework: %s)" % (core_tar.name, ", ".join(slices)))
 
 
@@ -4019,6 +4142,10 @@ def cmd_package(args):
                  "them into one archive (Engine quick-reference / PackageConfig §2)."
                  % (staged[name].name, item.name, name))
         staged[name] = item
+    # PackageConfig §6.1 item 6: refuse an oversized single asset BEFORE it reaches
+    # build/dist (the input of `publish`), where the store would reject or truncate it.
+    for item in staged.values():
+        assert_asset_size(item)
     # SDK architecture §2: a `<language>-any` wrapper must embed NO core libs. Asserted
     # rather than only written down, because a fat wrapper regresses the two-layer packaging
     # model and shipped undetected for a full release cycle when the rule was prose only.

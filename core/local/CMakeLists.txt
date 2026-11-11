@@ -285,7 +285,8 @@ install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr
     ARCHIVE DESTINATION lib
     # Windows: RUNTIME is the .dll, ARCHIVE is the import .lib. Both must land
     # in lib/ — scripts/build.py's install prefix carries `lib` + `include`, and
-    # KylinOcrBindings.resolveLibDir() opens <pkg>/lib/<os>/<arch>/<name>.dll.
+    # the packaging step maps that flat `lib/` onto `lib/<os>-<arch>/` while
+    # archiving (PackageConfig §6.2), which is where the loader looks.
     # Sending the .dll to bin/ left consumers with import libs but no runtime,
     # so DynamicLibrary.open failed at runtime.
     RUNTIME DESTINATION lib

@@ -200,24 +200,33 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > version mismatch, not on staleness). CI is unaffected: each local-backend workflow runs in a
 > fresh workspace.
 
-> **Recorded decision — the `-any` language assets are source-only by design.** The SDK rule for a
-> language package is "one `<language>-any` per version that embeds every published platform's core lib
-> under `lib/<os>-<arch>/`, and a package step that finds ZERO native tarballs must fail". KylinOCR's
-> binding contract is deliberately different and is implemented by the wrapper's own loader
-> (`wrappers/dart/lib/src/ffi/kylin_ocr_bindings.dart` resolves `<package-root>/lib/<os>/<arch>/`,
-> i.e. `lib/macos/x86_64`, not `lib/<os>-<arch>`; `wrappers/python/kylin_ocr/__init__.py` reads
-> `KYLIN_OCR_LIB_DIR`): the bindings ship the wrapper **source** + the ONNX models (`java-any` ships
-> COMPILED classes instead of source and, because its API takes an explicit model path from the caller,
-> no bundled models — still thin, and never a core lib) and the native core
-> travels as its own per-platform asset (`<product>-<version>-<os>-<arch>.tar.gz`), which consumers
-> place under `lib/<os>/<arch>/` — the canonical consumer flow is `kyart install` (consume-kylin-sdk),
-> which materializes both the Dart wrapper and its native core from KylinArtifacts; for the **Dart** loader
-> that resolves to exactly this `lib/<os>/<arch>/` layout — or, for **Python**, unpack the core asset and point
-> `KYLIN_OCR_LIB_DIR` at it. Embedding the cores here would require changing the bindings' runtime
-> lookup layout — an
-> application-semantics change, not a build/orchestration one — so it is **not** done silently. This is
-> the same class of gap as an inexpressible store slot: a recorded, loud decision. Revisit together with
-> the loaders if the unified `lib/<os>-<arch>` layout is ever adopted.
+> **Adopted contract — thin `-any` wrappers, platform-addressed core slices, one owner for
+> the models (TODO-012).** The pre-TODO-012 text here recorded a flat/segmented
+> `lib/<os>/<arch>/` consumer layout plus per-language model bundles. That conflicted with the
+> authoritative layout in `ReleaseAndDistribution/.unify_package_config.md` §6.1–§6.3 and is
+> replaced; the surrounding statements in `wrappers/README.md` were stale in the same way.
+>
+> - A **core slice** (`<product>-<version>-<os>-<arch>.tar.gz`) extracts into `include/` +
+>   `lib/<os>-<arch>/` + `LICENSE` / `README.md` / `<product>.json` at the package root. The
+>   directory name is the hyphenated STORE slug (`darwin-arm64`, `linux-x64`, `android-arm64`),
+>   never `lib/macos/x86_64`. `package_core_slice()` adds that directory while archiving, so the
+>   CMake stage stays the flat link input that samples and tests consume and only the published
+>   bytes change shape. `test/scripts/test_package_contract.py` pins the layout and feeds the
+>   result through the real published-artifact reader in `test/e2e/run_e2e.py`.
+> - A **`-any` language asset** ships the wrapper source and never a core lib (enforced by the
+>   [thin-wrapper gate](#thin-wrapper-gate--enforced-not-merely-documented)). Consumers
+>   materialize the core with `kyart install`, which puts it at `<version>/lib/<os>-<arch>/`; the
+>   Dart loader resolves exactly that directory (with the legacy in-package
+>   `<pkg>/lib/<os>/<arch>/` fallback retained for older trees) and the Python loader reads
+>   `KYLIN_OCR_LIB_DIR`.
+> - The **ONNX models have exactly one owner**: `kylinocr-<version>-data-any.tar.gz`, holding
+>   `models/` + the in-package `manifest.json` + `checksums.txt` (a `data` package uses those
+>   instead of `<product>.json`, §6.3). They are never copied into a language package —
+>   `java-any` keeps taking an explicit model path from the caller. `assemble_data_package()`
+>   runs as the `data` language in `run_step()`, so whichever `-any` lane carries
+>   `--lang …,data` stages it and the release completeness gate requires the slot.
+> - A single asset over **2 GB** is refused by `package` (`assert_asset_size`), which is why model
+>   payload is split out at all.
 
 >
 > This decision is now **machine-enforced**, not merely written down: the [thin-wrapper
@@ -441,27 +450,28 @@ bare scaffold). The KylinOCR-specific behaviour:
   **skips locally and fails under
   `--strict`** (`_missing_core_dep()`): the core is a declared deliverable, so CI must not go green
   without it while a developer keeps the convenience skip. On a provisioned machine it produces
-  `kylinocr-<version>-<platform>.tar.gz` (lib + include)
+  `kylinocr-<version>-<platform>.tar.gz` (the platform-addressed `lib/<os>-<arch>/` tree plus
+  `include/` and the package root documents)
   into `pkg/`. The macOS arch is pinned from the **requested** target slug
   (`darwin-arm64` → `arm64`, `darwin-x64` → `x86_64`) so a mislabeled artifact cannot be produced.
   iOS / Android / OHOS native cores are **not** built centrally (per-consumer SPM / Gradle / ohpm) — the
   `cpp` step skips those slugs so it never publishes a mislabeled host library.
 - **`dart`.** Assembles a self-contained `kylin_ocr` package
-  (`build/<p>/<c>/pkg/kylinocr-<version>-dart-any.tar.gz`) from `wrappers/dart/` + the ONNX models under
-  `core/local/models/`, validated with `flutter pub get` + `dart pub publish --dry-run`.
+  (`build/<p>/<c>/pkg/kylinocr-<version>-dart-any.tar.gz`) from `wrappers/dart/`, validated with
+  `flutter pub get` + `dart pub publish --dry-run`. No models: the `-data-any` package owns them.
 - **`python`.** Assembles the self-contained `kylin_ocr` ctypes package
-  (`build/<p>/<c>/pkg/kylinocr-<version>-python-any.tar.gz`) from `wrappers/python/` + the ONNX models
-  under `core/local/models/`, validated with `py_compile` + a module import against the STAGED copy.
+  (`build/<p>/<c>/pkg/kylinocr-<version>-python-any.tar.gz`) from `wrappers/python/`, validated with
+  `py_compile` + a module import against the STAGED copy. No models (same single-owner rule).
   It is a **pure-Python** binding — no compiled
   extension — so the native libs are not bundled; consumers unpack the tarball and point
   `KYLIN_OCR_LIB_DIR` at a per-platform
-  core asset (the same source-only contract as `dart-any`, see the recorded decision above). `test`
+  core asset (the same source-only contract as `dart-any`, see the adopted contract above). `test`
   always runs the structural compile + import, and additionally runs an ABI smoke when
   `KYLIN_OCR_LIB_DIR` holds a `libkylin_ocr.*` (an existing-but-empty directory stays on the
   structural tier; libs present but unloadable fail the step).
 - **`swift`.** Assembles the thin SwiftPM **source** package
-  (`build/<p>/<c>/pkg/kylinocr-<version>-swift-any.tar.gz`) from `wrappers/swift/` + the ONNX models
-  under `core/local/models/`, validated on the STAGED copy with `swift package dump-package` (manifest
+  (`build/<p>/<c>/pkg/kylinocr-<version>-swift-any.tar.gz`) from `wrappers/swift/`, validated on the
+  STAGED copy with `swift package dump-package` (manifest
   parse, no Apple SDK needed; the macOS CI row's Swift sample remains the real compile gate). This is
   the source-consumed shape of `rust-any` / `go-any` / `ts-any`, and it is why `swift` belongs to
   `SOURCE_ONLY_BUILD_LANGS`: a builder without a Swift toolchain still ships the package.

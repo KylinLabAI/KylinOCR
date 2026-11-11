@@ -21,10 +21,12 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
-# Bundled ONNX models (shipped via the kylin_models-<ver>.tar.gz Release asset
-# and staged into assets/models/ by the consumer tool (kyart install). Native FFI
-# cannot open Flutter assets directly, so consumers copy these to a writable
-# dir (see KylinOcrModels.ensure) and pass that path as modelDir.
+# ONNX models are NOT bundled in this package: they have one owner, the
+# `kylinocr-<ver>-data-any.tar.gz` Release asset (`models/`), pulled with
+# `kyart pull --product kylinocr --version <tag> --platform data-any`. The app
+# stages them into assets/models/; native FFI cannot open Flutter assets
+# directly, so consumers copy them to a writable dir (see KylinOcrModels.ensure)
+# and pass that path as modelDir.
 flutter:
   assets:
     - assets/models/

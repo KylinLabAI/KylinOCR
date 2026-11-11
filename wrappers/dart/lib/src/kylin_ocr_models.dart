@@ -10,8 +10,11 @@ import 'package:flutter/services.dart';
 /// copied into a writable directory (e.g. `getApplicationSupportDirectory`)
 /// and that directory is passed as [LocalAiOcrProvider.modelDir].
 class KylinOcrModels {
-  /// Model filenames bundled under `assets/models/` (kept in sync with the
-  /// `kylin_models-<ver>.tar.gz` Release asset produced by `release.yml`).
+  /// Model filenames expected under `assets/models/`, kept in sync with the
+  /// `models/` payload of the `kylinocr-<ver>-data-any.tar.gz` Release asset.
+  /// The models are NOT bundled by the build (one release ships them once in
+  /// that package, not once per language); the consuming app stages them into
+  /// `assets/models/` itself.
   static const List<String> assetNames = [
     'ch_PP-OCRv4_det_infer.onnx',
     'ch_PP-OCRv4_rec_infer.onnx',
