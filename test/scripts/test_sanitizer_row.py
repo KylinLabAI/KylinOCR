@@ -73,6 +73,7 @@ class SanitizerConfig(unittest.TestCase):
         for sample in ("sampleLinuxCppTest", "sampleMacCppTest"):
             cmake = (SDK_ROOT / "samples" / sample / "CMakeLists.txt").read_text(encoding="utf-8")
             self.assertIn("-fsanitize=${KYLIN_SANITIZE}", cmake, sample)
+            self.assertIn("is not supported by MSVC", cmake, sample)
 
     def test_subcommands_cannot_bypass_the_guard(self):
         """`test`/`package`/`publish` used to skip the config entirely (green)."""
@@ -88,6 +89,15 @@ class SanitizerConfig(unittest.TestCase):
         # before any instrumented byte could reach build/dist/.
         for command in ("package", "publish"):
             self.assertIn("verification-only", results[command].stderr, command)
+
+    def test_tsan_requires_the_cpp_core(self):
+        """A wrapper-only `--lang` would build nothing instrumented and go green."""
+        completed = subprocess.run(
+            [sys.executable, str(BUILD_SCRIPT), "build", "--config", "tsan",
+             "--lang", "python", "--platform", "any"],
+            capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("only instruments the cpp core", completed.stderr)
 
 
 class TsanCiRow(unittest.TestCase):

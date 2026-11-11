@@ -4899,6 +4899,13 @@ def main():
     # the single dispatch point, is what keeps `test` / `package` / `publish` from
     # bypassing the per-build guard in `sanitizer_flag()`.
     if args.config in ("asan", "tsan") and args.command != "clean":
+        # A sanitizer config instruments the C++ core. A run whose --lang set
+        # excludes it would build nothing instrumented and still go green, so
+        # the TSan request is refused instead of silently doing no work.
+        if args.config == "tsan" and args.command in ("build", "test"):
+            langs = (getattr(args, "lang", None) or "all").split(",")
+            if "cpp" not in langs and "all" not in langs:
+                fail("--config tsan only instruments the cpp core; add 'cpp' to --lang")
         platform_slug = resolve_platform(getattr(args, "platform", "auto"),
                                          getattr(args, "allow_cross", False))
         if args.command in ("package", "publish"):

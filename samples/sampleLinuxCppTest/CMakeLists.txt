@@ -20,7 +20,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(KYLIN_SANITIZE)
     if(MSVC)
         # Compile-time only: cl.exe adds the ASan runtime default-library itself,
-        # while link.exe rejects /fsanitize (LNK4044).
+        # while link.exe rejects /fsanitize (LNK4044). `thread` has no MSVC
+        # runtime, so refuse it rather than silently building ASan.
+        if(NOT KYLIN_SANITIZE STREQUAL "address")
+            message(FATAL_ERROR "KYLIN_SANITIZE='${KYLIN_SANITIZE}' is not supported by MSVC (only 'address')")
+        endif()
         add_compile_options(/fsanitize=address)
     else()
         add_compile_options(-fsanitize=${KYLIN_SANITIZE} -fno-omit-frame-pointer -g)
