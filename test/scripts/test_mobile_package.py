@@ -682,5 +682,52 @@ class TestMobileDeclarationContract(unittest.TestCase):
              "libkylin_ocr.so", "libonnxruntime.so", "libkylinmask.so"))
 
 
+class TestKylinmaskSliceScoping(unittest.TestCase):
+    """A platform-addressed KylinMask package must yield the TARGET's slice.
+
+    Regression: the core CMake globs `${KYLINMASK_DIR}/lib/*`, so handing it the
+    multi-slice vendor root let find_library resolve whichever slug listed
+    first — on this host it linked `lib/android-arm64/libkylinmask.so` into the
+    darwin-x64 core and ld rejected it ("unknown file type"). The scope helper
+    must therefore copy the requested slice for host-native targets too, not
+    only for MOBILE_SLUGS.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="kylinocr-km-scope-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        patcher = unittest.mock.patch.object(build, "BUILD_ROOT", self.tmp / "build")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.km = self.tmp / "kylinmask"
+        for slug in build.MOBILE_SLUGS + ("darwin-x64", "linux-x64"):
+            lib = self.km / "lib" / slug
+            lib.mkdir(parents=True)
+            (lib / "libkylinmask.so").write_bytes(_stub(slug))
+        (self.km / "include").mkdir()
+        (self.km / "include" / "kylinmask.hpp").write_text("stub\n")
+
+    def test_host_native_target_gets_only_its_slice(self):
+        scoped = build.cpp_scope_kylinmask("darwin-x64", self.km)
+        self.assertNotEqual(scoped, self.km, "host-native must be scoped too")
+        self.assertTrue((scoped / "lib" / "darwin-x64" / "libkylinmask.so").is_file())
+        self.assertFalse((scoped / "lib" / "android-arm64").exists(),
+                         "a sibling slug must never reach the core CMake glob")
+        self.assertTrue((scoped / "include" / "kylinmask.hpp").is_file())
+
+    def test_mobile_target_still_gets_its_slice(self):
+        scoped = build.cpp_scope_kylinmask("ios-arm64", self.km)
+        self.assertTrue((scoped / "lib" / "ios-arm64" / "libkylinmask.so").is_file())
+        self.assertFalse((scoped / "lib" / "android-arm64").exists())
+
+    def test_flat_legacy_package_is_used_as_is(self):
+        flat = self.tmp / "flat-kylinmask"
+        (flat / "lib").mkdir(parents=True)
+        (flat / "lib" / "libkylinmask.dylib").write_bytes(_stub("flat"))
+        (flat / "include").mkdir()
+        self.assertEqual(build.cpp_scope_kylinmask("darwin-x64", flat), flat)
+
+
 if __name__ == "__main__":
     unittest.main()

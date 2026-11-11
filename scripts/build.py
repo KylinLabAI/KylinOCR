@@ -1441,21 +1441,22 @@ def cpp_mobile_toolchain(platform_slug):
 
 
 def cpp_scope_kylinmask(platform_slug, km_root):
-    """Stage a mobile KylinMask slice into an isolated root so the core CMake's
-    `lib/*` glob can only resolve the requested ABI (never a sibling slug).
+    """Stage the target's KylinMask slice into an isolated root so the core
+    CMake's `lib/*` glob can only resolve the requested ABI (never a sibling
+    slug).
 
     The shared CMakeLists globs `${KYLINMASK_DIR}/lib/*`; pointing it at the
     vendor tree would let find_library pick whichever slug dir lists first
-    (e.g. android-arm64 while building ios-arm64). We copy ONLY
-    `lib/<platform_slug>/` + `include/` into a fresh staging root and return its
-    path (the caller exports KYLINMASK_DIR to it before configuring). Returns
-    `km_root` unchanged for host-native (non-mobile) targets.
+    (e.g. android-arm64 while building ios-arm64 — or while building the
+    darwin-x64 host, which is how the multi-slice package first surfaced this).
+    We copy ONLY `lib/<platform_slug>/` + `include/` into a fresh staging root
+    and return its path (the caller exports KYLINMASK_DIR to it before
+    configuring). A flat/legacy package (no `lib/<slug>/`) is returned
+    unchanged; the caller's dependency check reports a genuinely missing slice.
     """
     if DRY_RUN:
         log("  [dry-run] would scope the vendored KylinMask native slice")
         return None
-    if platform_slug not in MOBILE_SLUGS:
-        return km_root
     # The iOS simulator slices share the published device KylinMask slice: it is
     # the only iOS slice the store has, and a static ARCHIVE never resolves its
     # dependency line at build time (the archive keeps the same undefined
@@ -2225,12 +2226,17 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
             "KYLINMASK_DIR at a package root holding "
             "include/kylinmask.hpp + lib/", strict)
         return
-    # Scope the KylinMask slice to the requested ABI so the core CMake's
+    # Scope the KylinMask slice to the requested platform so the core CMake's
     # `lib/*` glob cannot resolve a sibling slug (e.g. android-arm64 while
-    # building ios-arm64). No-op for host-native targets.
-    km = cpp_scope_kylinmask(platform_slug, km)
+    # building darwin-x64 or ios-arm64). A flat/legacy package carries no slug
+    # dirs and is used as-is; a platform-addressed package must hold the
+    # target's slice, never silently link a sibling's.
     km_slice = IOS_KYLINMASK_SLICE if platform_slug in IOS_SIM_SLUGS else platform_slug
-    if platform_slug in MOBILE_SLUGS and not (km / "lib" / km_slice).is_dir():
+    lib_root = km / "lib"
+    platform_addressed = lib_root.is_dir() and any(
+        p.is_dir() for p in lib_root.iterdir())
+    km = cpp_scope_kylinmask(platform_slug, km)
+    if platform_addressed and not (km / "lib" / km_slice).is_dir():
         _missing_core_dep(
             "KylinMask (%s)" % km_slice,
             "the %s KylinMask slice is missing (pull it via kyart / "
