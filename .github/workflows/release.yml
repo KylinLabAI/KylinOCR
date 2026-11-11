@@ -313,15 +313,20 @@ jobs:
         # `shell: bash` is REQUIRED on the windows row: pwsh does not honor a
         # trailing `\`, so the command would stop after `build`.
         shell: bash
+        # Tee'd so a build/package failure (which precedes the gate's own log)
+        # still leaves evidence for the `build/**/*.log` failure artifact.
         run: |
-          # `langs` is per-row (see the matrix): the mobile binding rows extend the
-          # core build — android-arm64 also gradle-builds the Kotlin wrapper AAR
-          # inputs, ohos-arm64 CMake-builds the OHOS NAPI bridges. A missing mobile
-          # input fails the row at --strict (binding never shipped half-made).
-          python3 scripts/build.py build --config release \
-            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
-          python3 scripts/build.py package --config release \
-            --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+          mkdir -p build/${{ matrix.platform }}/release
+          {
+            # `langs` is per-row (see the matrix): the mobile binding rows extend the
+            # core build — android-arm64 also gradle-builds the Kotlin wrapper AAR
+            # inputs, ohos-arm64 CMake-builds the OHOS NAPI bridges. A missing mobile
+            # input fails the row at --strict (binding never shipped half-made).
+            python3 scripts/build.py build --config release \
+              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+            python3 scripts/build.py package --config release \
+              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+          } 2>&1 | tee build/${{ matrix.platform }}/release/build.log
       # Plan §7 P5.3: a release row must PROVE the artifact it just built, not just
       # that it compiled. `test --strict` runs the sample against the staged core
       # (R-12: "nothing ran" is a failure, never a skip), and the publish job waits
@@ -381,20 +386,38 @@ jobs:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         shell: bash
         run: |
-          python3 -m pip install --user --quiet pillow numpy
+          set -o pipefail
+          python3 -m pip install --user --break-system-packages --quiet pillow numpy
+          mkdir -p build/${{ matrix.platform }}/release/test
           python3 scripts/build.py test --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross \
             --e2e-langs ${{ matrix.e2e-langs }} \
-            --version "$VERSION" --strict
+            --version "$VERSION" --strict \
+            2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kylinocr-native-${{ matrix.platform }}
           path: build/dist/
           retention-days: 1
+      - name: Collect native-row failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-native-failure-${{ matrix.platform }}-${{ github.run_id }}
+          path: |
+            build/**/test/**
+            build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
+  # Build-script contract gate on all three OSes. `--platform any` has no binaries
+  # to execute, so `cmd_test` skips the per-language tier (flutter analyze/test,
+  # py_compile) by design; what runs is the full self-test suite in
+  # `test/scripts/test_*.py`. The wrapper runtime tiers are recorded as a coverage
+  # gap in scripts/README.md — the native runtime matrix is the `-rcN` E2E stage.
   test:
-    name: Test (${{ matrix.os }})
+    name: Build-script contract gate (${{ matrix.os }})
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
     needs: build-test-package
     runs-on: ${{ matrix.os }}
@@ -416,8 +439,18 @@ jobs:
         # `shell: bash` is REQUIRED on the windows row (the syntax below is bash).
         shell: bash
         run: |
+          mkdir -p build/any/release/test
           python3 scripts/build.py test --config release \
-            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict
+            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict \
+            2>&1 | tee build/any/release/test/gate.log
+      - name: Collect failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-contract-gate-failure-${{ matrix.os }}-${{ github.run_id }}
+          path: build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   publish-release:
     name: Publish to KylinArtifacts (official)
@@ -509,6 +542,114 @@ jobs:
             gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
           done
 
+  # ─── Official-bytes smoke (stage 4) ───────────────────────────────
+  # The release gate the plan calls "official bytes": re-download the asset the
+  # users actually get from the public release repo and run the conformance suite
+  # against THAT archive, digest-pinned (C15). It is a SEPARATE job on purpose —
+  # publish-release must finish the cut before there is anything to download, and
+  # a red smoke must not retroactively make the publish step look failed.
+  #
+  # It builds the cpp sample before `test`: `--strict` requires a runner
+  # (`build/<p>/<c>/obj/sample/bin/...`), and only `build` produces one. The
+  # runtime/descriptor inputs are provisioned exactly as the native rows do, so
+  # the only thing under test is the released BYTES, not the build inputs.
+  official-smoke:
+    name: Official-bytes smoke (linux-x64)
+    if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
+    needs: [publish-release]
+    runs-on: ubuntu-latest
+    # Read-only: this job downloads bytes and runs them, it never writes back.
+    permissions:
+      contents: read
+    env:
+      GITHUB_APP_REPO: ${{ vars.GITHUB_APP_REPO || 'KylinLabAI/KylinOCR-SDK' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
+      - name: Provision ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Single-sourced from scripts/build.py RUNTIME_VERSION (TODO-011).
+          ORT_VERSION="1.28.0"
+          ORT_ROOT="${RUNNER_TEMP}/onnxruntime"
+          mkdir -p "$ORT_ROOT"
+          pkg="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+          url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${pkg}"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${pkg}"
+          tar -xzf "${RUNNER_TEMP}/${pkg}" -C "$ORT_ROOT"
+          ONNX_HOME="$(find "$ORT_ROOT" -maxdepth 1 -type d -name 'onnxruntime-*' | head -n1)"
+          echo "ONNXRUNTIME_LIBDIR=${ONNX_HOME}/lib"          >> "$GITHUB_ENV"
+          echo "ONNXRUNTIME_INCLUDE_DIR=${ONNX_HOME}/include" >> "$GITHUB_ENV"
+      - name: Materialize the KylinMask binary dependency
+        shell: bash
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          KA_DIR="$RUNNER_TEMP/kylinartifacts"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
+          export GIT_CONFIG_VALUE_0="https://gitee.com/"
+          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+            "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
+          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
+      # `--strict` needs the sample runner to exist; only `build` produces it.
+      - name: Build the cpp sample (scripts/build.py build)
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        run: |
+          python3 scripts/build.py build --config release \
+            --lang cpp --platform linux-x64 --version "$VERSION" --strict
+      - name: Download the released bytes
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+          GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/published"
+          mkdir -p "$OUT"
+          # Exact patterns: the archive and ITS sidecar, nothing else.
+          gh release download "$VERSION" --repo "$GITHUB_APP_REPO" \
+            --pattern "kylinocr-${VERSION}-linux-x64.tar.gz" \
+            --pattern "kylinocr-${VERSION}-linux-x64.tar.gz.sha256" \
+            -D "$OUT"
+          echo "KYLIN_PUBLISHED_ARTIFACT=${OUT}/kylinocr-${VERSION}-linux-x64.tar.gz" >> "$GITHUB_ENV"
+          echo "KYLIN_PUBLISHED_SHA256=$(awk '{print $1}' "$OUT/kylinocr-${VERSION}-linux-x64.tar.gz.sha256")" >> "$GITHUB_ENV"
+          echo "KYLIN_PUBLISHED_VERSION=${VERSION}" >> "$GITHUB_ENV"
+      - name: Official-bytes E2E gate (scripts/build.py test)
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+        shell: bash
+        # `pipefail` keeps `tee` from masking the gate's exit code.
+        run: |
+          set -o pipefail
+          python3 -m pip install --user --break-system-packages --quiet pillow numpy
+          mkdir -p build/linux-x64/release/test
+          python3 scripts/build.py test --config release \
+            --lang cpp --platform linux-x64 \
+            --e2e-langs cpp --version "$VERSION" --strict \
+            2>&1 | tee build/linux-x64/release/test/e2e.log
+      # Failures must carry the evidence (plan §8: results + logs), not just a red
+      # check. Uploaded only on failure so it never competes with a dist artifact.
+      - name: Collect official-smoke failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-smoke-failure-${{ github.run_id }}
+          path: |
+            build/**/test/**
+            build/**/*.log
+            ${{ runner.temp }}/published/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ─── Mirror to Gitee (SDK channel) ────────────────────────────────
   # KylinOCR is an SDK (Engine §11 / B.4b): the official release is also mirrored
   # to the external `KylinOCR-SDK` Gitee repo. Gitee Actions cannot build/publish,
@@ -516,7 +657,9 @@ jobs:
   # release already exists (e.g. produced by the Woodpecker fleet for the same tag).
   mirror-gitee:
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
-    needs: [publish-release]
+    # Stage 4 gates the downstream steps: the official bytes must resolve, verify
+    # and load before the release is mirrored or announced.
+    needs: [publish-release, official-smoke]
     runs-on: ubuntu-latest
     env:
       GITHUB_APP_REPO: ${{ vars.GITHUB_APP_REPO || 'KylinLabAI/KylinOCR-SDK' }}
@@ -613,7 +756,7 @@ jobs:
   notify:
     name: Notify
     if: ${{ startsWith(github.event.inputs.RELEASE_TAG, 'v') && !contains(github.event.inputs.RELEASE_TAG, '-rc') }}
-    needs: [build-test-package, build-any-apple, build-native, test, publish-release, mirror-gitee]
+    needs: [build-test-package, build-any-apple, build-native, test, publish-release, official-smoke, mirror-gitee]
     runs-on: ubuntu-latest
     steps:
       - name: Feishu/email notice

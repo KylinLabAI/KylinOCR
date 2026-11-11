@@ -555,12 +555,39 @@ exist until that workflow's first release creates it, so a `404` on it is expect
 
 ## CI wiring (this repo)
 
-- **GitHub Actions** — `.github/workflows/{ci,release,cleanup}.yml`, the track that serves the declared
-  `github-release` channel (the external `KylinLabAI/KylinOCR-SDK` release repo). `ci.yml` reacts to
-  `v*-rc*` (internal QA → KylinArtifacts); `release.yml` reacts to `v*` excluding `!v*-rc*`;
-  `cleanup.yml` is scheduled. These run on the **GitHub mirror** (`github.com/KylinLabAI/KylinOCR`, this
-  repo's `source_repo_mirror`), which a Gitee tag push syncs — the source repo's own remote is
-  Gitee-only, so nothing schedules them from this clone.
+- **GitHub Actions** — `.github/workflows/{ci,release,nightly,cleanup}.yml`, the track that serves the
+  declared `github-release` channel (the external `KylinLabAI/KylinOCR-SDK` release repo). The release
+  cadence is `sdk-e2e-sample-app-matrix` §8.3:
+  - **pull request** — `ci.yml` `pr-offline`: union build/package + quality gate, offline (no store, no
+    publish). **Recorded deviation from §8.3's PR row** (which also builds the native core): this stage
+    cannot provision ONNX Runtime / KylinMask without the store, so it builds every `-any` binding and
+    runs the build script's full self-test suite; `--platform any` has no binaries to execute, so the
+    per-language runtime tiers are skipped by design and the native runtime matrix is the `-rcN` stage.
+  - **`-rcN` pre-release** (manual dispatch) — `ci.yml`: full native matrix + E2E gate, then
+    `publish --strict` to KylinArtifacts. **Recorded deviation from §8.3's ordering** (publish the
+    candidate, then E2E the published `<rcN>` bytes): the row proves the LOCALLY BUILT candidate —
+    `publish` uploads exactly those `build/dist/` bytes without recompiling (Engine §4.1/§4.3).
+    Two consequences are NOT covered and are recorded here rather than claimed: (a) the
+    KylinArtifacts store-consumption path (`kyart pull` of the published `<rcN>` slots) is not
+    exercised by this workflow (only the store DELIVERY side is, by `publish`), and (b) no cell
+    runs the wrapper runtime tiers (`flutter analyze`/`flutter test`, `py_compile`+import), because
+    `--platform any` has no binaries and every native row selects `--lang cpp`.
+  - **nightly** — `nightly.yml` (`schedule`): the same desktop-native E2E matrix under `--strict`; the
+    real-device cells stay blocked in the plan (no device provisioning in this fleet).
+  - **official `v*`** (manual dispatch) — `release.yml`: official track, then the separate
+    `official-smoke` job re-downloads the asset **from the user-facing release repo**
+    (`gh release download`) and runs it digest-pinned against the release's own `.sha256` sidecar
+    (C15). It proves the release-channel resolution and digest, not the KylinArtifacts store path;
+    `mirror-gitee` and `notify` depend on it, so a red smoke blocks the mirror and the "Released"
+    notice.
+  `cleanup.yml` is scheduled. Tag auto-trigger stays disabled (`app-ci-workflow-creator`); the tag IS the
+  version (`v0.1.0` / `v0.1.0-rc1`), never product-prefixed (Engine §12–§14). These run on the **GitHub
+  mirror** (`github.com/KylinLabAI/KylinOCR`, this repo's `source_repo_mirror`), which a Gitee tag push
+  syncs — the source repo's own remote is Gitee-only.
+  **Recorded deviation from the CI generator contract:** `app-ci-workflow-creator` describes the GitHub
+  backend as `workflow_dispatch`-only, and the tag-push trigger stays disabled here; the `pull_request`
+  and `schedule` triggers are ADDED because §8.3 requires those two cadence stages, and both are
+  definition-only (they never publish).
   **Note:** every call site passes `--config` AFTER the subcommand (`build.py build --config release`),
   because `--config` is a subcommand option and argparse cannot match a subparser option that precedes
   the subcommand name.
@@ -583,5 +610,9 @@ exist until that workflow's first release creates it, so a `404` on it is expect
   MANUAL-TRIGGER SAFE: `when.event: [tag, manual]` (the server's only trigger path hard-codes
   `event: manual`) plus a `when.evaluate` track gate, with an in-script `-rc`/official guard as
   the second layer.
+  **Cadence coverage:** Woodpecker carries the `-rc` and official stages only. It has no forge
+  webhook, so it cannot observe a pull request (stage 1), and the fleet attaches no physical
+  devices, so the nightly trend job has no runner there (stage 3); both are GitHub-only by
+  design, which is why the stage-1/3 definitions live in `ci.yml` / `nightly.yml` alone.
 
 Both backends call **only** `scripts/build.py` — no inlined build commands.
