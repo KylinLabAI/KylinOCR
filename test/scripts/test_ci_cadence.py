@@ -178,7 +178,15 @@ class TagShape(unittest.TestCase):
             flat = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*#\s?", "", text))
             self.assertIn("SOURCE tag", flat, name)
             self.assertIn("KylinArtifacts RELEASE tag", flat, name)
-            self.assertIn("kylinocr-v0.1.0" if text is CI else "kylinocr-vX.Y.Z", flat, name)
+            self.assertIn("kylinocr-v0.1.0" if name == "ci.yml" else "kylinocr-vX.Y.Z",
+                          flat, name)
+        # The script README carries the same rule; it used to state only the bare
+        # half, which is how the two contracts came to look contradictory.
+        readme = " ".join((SDK_ROOT / "scripts" / "README.md")
+                          .read_text(encoding="utf-8").split())
+        self.assertIn("source tag", readme)
+        self.assertIn("KylinArtifacts release tag", readme)
+        self.assertNotIn("never product-prefixed", readme)
 
     def test_rc_and_official_versions_stay_apart(self):
         self.assertIn("'-rc'", CI)
@@ -208,9 +216,12 @@ class VersionGateTagSets(unittest.TestCase):
 
     def test_product_prefixed_value_is_rejected_with_the_store_tag_reason(self):
         build = self._build()
-        reason = build._invalid_version_reason("kylinocr-v1.2.3")
-        self.assertIn("KylinArtifacts RELEASE tag", reason)
-        self.assertIn("'v1.2.3'", reason)
+        for value, version in (("kylinocr-v1.2.3", "v1.2.3"),
+                               ("KylinOCR-v1.2.3", "v1.2.3"),
+                               ("kylin_asr-v2-rc1", "v2-rc1")):
+            reason = build._invalid_version_reason(value)
+            self.assertIn("KylinArtifacts RELEASE tag", reason, value)
+            self.assertIn("'%s'" % version, reason, value)
         # A malformed value keeps the grammar error instead of the tag-set hint.
         self.assertIn("must be v", build._invalid_version_reason("1.2.3"))
         self.assertNotIn("KylinArtifacts", build._invalid_version_reason("1.2.3"))

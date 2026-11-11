@@ -386,18 +386,19 @@ CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel", "asan")
 #     gate never accepts it as `--version` (SDK architecture §7.1 "Tag Naming",
 #     Engine quick-reference row "KylinArtifacts release tag").
 VERSION_RE = re.compile(r'^v\d+(?:\.\d+)*(?:-rc\d+)?$')
-STORE_TAG_RE = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*-v(?P<version>\d+(?:\.\d+)*(?:-rc\d+)?)$')
+STORE_TAG_RE = re.compile(
+    r'^[A-Za-z0-9][A-Za-z0-9._-]*-v(?P<version>\d+(?:\.\d+)*(?:-rc\d+)?)$')
 
 
 def _invalid_version_reason(value):
     """Explain a rejected `--version`, naming the tag set the value belongs to."""
     store = STORE_TAG_RE.match(value)
     if store:
-        return ("'%s' is a KylinArtifacts RELEASE tag (product-prefixed, created by "
+        return ("this is a KylinArtifacts RELEASE tag (product-prefixed, created by "
                 "`kyart publish` in the shared central repo); pass the bare SOURCE tag "
-                "'v%s' instead — that is the tag CI triggers on and the one --version "
+                "'v%s' instead — that is the tag CI consumes and the one --version "
                 "carries (SDK architecture §7.1 'Tag Naming')"
-                % (value, store.group("version")))
+                % store.group("version"))
     return r"must be v\d+(\.\d+)*(-rc\d+)?; see Engine quick-reference"
 
 
