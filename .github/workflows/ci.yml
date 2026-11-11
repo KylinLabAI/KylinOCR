@@ -451,6 +451,33 @@ jobs:
             --version "$VERSION" --strict \
             2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
 
+      # TSan row (TODO-016): C10/C12 are concurrency cases, and a race is only
+      # observable under a threading sanitizer — which MSVC does not ship. This
+      # runs on the one Linux row with clang, over a SEPARATE
+      # `build/<platform>/tsan` tree: the release tree above stays exactly what
+      # gets published, and `--config tsan` makes build.py fail closed on any
+      # non-Linux target rather than silently building uninstrumented. A TSan
+      # report fails the job (its exit code is not a case verdict), so the
+      # evidence is the red row, not a log nobody reads.
+      - name: TSan race check (linux-x64, clang)
+        if: ${{ matrix.platform == 'linux-x64' }}
+        env:
+          VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+          CC: clang
+          CXX: clang++
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build/${{ matrix.platform }}/tsan/test
+          {
+            python3 scripts/build.py build --config tsan \
+              --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+              --version "$VERSION" --strict
+            python3 scripts/build.py test --config tsan \
+              --lang cpp --platform ${{ matrix.platform }} --allow-cross \
+              --e2e-langs cpp --version "$VERSION" --strict
+          } 2>&1 | tee build/${{ matrix.platform }}/tsan/test/tsan.log
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

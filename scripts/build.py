@@ -371,7 +371,7 @@ PRODUCIBLE_MATRIX = {
 }
 
 # OutputFolder §3.3: config names
-CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel", "asan")
+CONFIGS = ("debug", "release", "relwithdebinfo", "minsizerel", "asan", "tsan")
 
 # Engine quick-reference: version contract (v required in asset name / gate regex; -dev is always rejected).
 # TWO tag sets — reading only one of them is how "the tag is the version" and "the
@@ -674,6 +674,24 @@ def log(msg):
 def fail(msg):
     print("Error: " + msg, file=sys.stderr)
     sys.exit(1)
+
+
+def sanitizer_flag(config, platform_slug):
+    """Return the CMake `-DKYLIN_SANITIZE` value for `config`, or '' when none.
+
+    Plan §5.3 wants C10/C12 evidence under a sanitizer. `address` works on every
+    host; `thread` needs a runtime MSVC does not ship and Apple arm64 does not
+    support, so it is Linux-only BY CONSTRUCTION — a silently uninstrumented
+    build would be a false green, worse than no race-checked row at all. The
+    restriction lives here, in one place, instead of being duplicated in CMake.
+    """
+    if config not in ("asan", "tsan"):
+        return ""
+    if config == "tsan" and not platform_slug.startswith("linux"):
+        fail("--config tsan needs a Linux target (ThreadSanitizer has no MSVC "
+             "runtime and is unsupported on Apple arm64); '%s' cannot be "
+             "race-checked — run it on the linux-x64 CI row" % platform_slug)
+    return "thread" if config == "tsan" else "address"
 
 
 def host_key():
@@ -2326,7 +2344,7 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     cmake_cfg = {
         "debug": "Debug", "release": "Release",
         "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
-        "asan": "RelWithDebInfo",
+        "asan": "RelWithDebInfo", "tsan": "RelWithDebInfo",
     }.get(config, "Release")
     configure = [
         "cmake", "-S", str(REPO_ROOT / "core" / "local"),
@@ -2354,11 +2372,9 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     ]
     if arch:
         configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
-    if config == "asan":
-        # Plan §5.3: an instrumented core for the C10/C12 evidence. Deliberately
-        # no `tsan` config — MSVC has no ThreadSanitizer, so a race-checked
-        # build needs a clang/Linux row rather than a Windows one.
-        configure.append("-DKYLIN_SANITIZE=address")
+    sanitizer = sanitizer_flag(config, platform_slug)
+    if sanitizer:
+        configure.append("-DKYLIN_SANITIZE=" + sanitizer)
     run(configure, cwd=REPO_ROOT)
     run(["cmake", "--build", str(build_dir), "--config", cmake_cfg])
     run(["cmake", "--install", str(build_dir), "--config", cmake_cfg])
@@ -3336,7 +3352,7 @@ def build_cpp_sample(root, platform_slug, config, strict):
     cmake_cfg = {
         "debug": "Debug", "release": "Release",
         "relwithdebinfo": "RelWithDebInfo", "minsizerel": "MinSizeRel",
-        "asan": "RelWithDebInfo",
+        "asan": "RelWithDebInfo", "tsan": "RelWithDebInfo",
     }.get(config, "Release")
     sample_build = root / "obj" / "sample"
     # One build dir serves every platform's C++ sample, but macOS compiles a
@@ -3359,9 +3375,12 @@ def build_cpp_sample(root, platform_slug, config, strict):
         "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
         "-DKYLIN_OCR_STAGE=" + str(stage_dir),
     ]
-    if config == "asan":
-        # Same instrumentation as the core it links (see build_core).
-        configure.append("-DKYLIN_SANITIZE=address")
+    sanitizer = sanitizer_flag(config, platform_slug)
+    if sanitizer:
+        # Same instrumentation as the core it links (see sanitizer_flag), so the
+        # sample's own allocations and thread starts are visible to the
+        # sanitizer; the Linux-only restriction for `thread` is enforced there.
+        configure.append("-DKYLIN_SANITIZE=" + sanitizer)
     # ScriptContract §6.2: the sample must be compiled for the REQUESTED target
     # arch, exactly like the core; otherwise a darwin-arm64 build on an Intel
     # agent links x86_64 objects against the staged arm64 dylibs.

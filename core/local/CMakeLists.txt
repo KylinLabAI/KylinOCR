@@ -74,11 +74,14 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # --- Optional sanitizer build (plan §5.3: C10/C12 evidence) ---
-# `scripts/build.py --config asan` passes -DKYLIN_SANITIZE=address, which gives the
-# E2E gate an instrumented core without a second build script. Only AddressSanitizer
-# is offered: MSVC (the Windows toolchain here) has no ThreadSanitizer, so a
-# race-checked build requires a clang/Linux row and is not expressible on this host.
-set(KYLIN_SANITIZE "" CACHE STRING "Enable a compiler sanitizer (address)")
+# `scripts/build.py --config asan` passes -DKYLIN_SANITIZE=address and
+# `--config tsan` passes -DKYLIN_SANITIZE=thread, so the E2E gate gets an
+# instrumented core+sample without a second build script. The MSVC branch below
+# only implements address (cl.exe has no ThreadSanitizer); the PLATFORM
+# RESTRICTION lives in one place — build.py rejects `--config tsan` on any
+# non-Linux target — so a race-checked build can never silently degrade to an
+# uninstrumented one here.
+set(KYLIN_SANITIZE "" CACHE STRING "Enable a compiler sanitizer (address|thread)")
 if(KYLIN_SANITIZE)
     if(MSVC)
         # cl.exe takes /fsanitize=address at compile time and emits the
