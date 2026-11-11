@@ -151,7 +151,7 @@ class PolicyTests(unittest.TestCase):
                                              "max_age_days": 30,
                                              "reminder_days": 7})
         self.assertEqual(policy["rollback"]["default_config"],
-                         "OcrConfig(preferred: system, fallback: [])")
+                         "preferred: system, fallback: []")
 
     def test_provisional_profile_cannot_enable_localai(self):
         policy = copy.deepcopy(shipped_policy())

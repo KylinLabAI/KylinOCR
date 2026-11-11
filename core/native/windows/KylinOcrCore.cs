@@ -38,8 +38,7 @@ namespace Kylin.OcrCore
     ///   "confidence" (double in [0.0, 1.0])
     ///
     /// This module has NO Flutter dependency — it only uses WinRT / Windows
-    /// App SDK APIs. The Dart wrapper's Flutter plugin calls this class via a
-    /// thin binding layer (or a future C# SDK wrapper calls it directly).
+    /// App SDK APIs. A C# SDK wrapper calls this class directly.
     ///
     /// Rotation detection (PaddleOCR cls):
     ///   Before OCR, a PaddleOCR cls direction classifier (kylin_cls C API,

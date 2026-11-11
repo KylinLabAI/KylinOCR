@@ -307,8 +307,8 @@ class KylinOcrBindings {
   /// non-fatal (rotation simply disabled).
   ///
   /// [libDir] lets the caller point at the directory where the native
-  /// libraries were staged (e.g. `kylin_ocr/lib/<os>/<arch>` populated by the
-  /// Option-B fetch script). When null, the bare library name is opened and
+  /// libraries were staged (e.g. `kylin_ocr/lib/<os>-<arch>` extracted from the
+  /// per-platform core asset). When null, the bare library name is opened and
   /// resolved via the platform loader search path (PATH / dyld).
   KylinOcrBindings({bool enableCls = true, String? libDir}) {
     _libDir = libDir;
@@ -504,8 +504,8 @@ class KylinOcrBindings {
   ///
   /// [rgb] must be RGB, HWC layout, uint8, length == [width] * [height] * 3.
   /// [outResults] is a caller-allocated buffer of [maxResults] ×
-  /// [KylinOcrResult.structBytes] bytes. Returns the result count, or -1 on
-  /// error.
+  /// [KylinOcrResult.structBytes] bytes; the result count is written to
+  /// [outCount]. Returns 0 on success, -1 on error (see [lastError]).
   int recognize(
     Pointer<Void> handle,
     Uint8List rgb,
@@ -602,7 +602,8 @@ class KylinOcrBindings {
   ///
   /// [rgb] must be RGB, HWC layout, uint8, length == [width] * [height] * 3.
   /// [outBoxes] is a caller-allocated buffer of [maxBoxes] ×
-  /// [KylinTextBox.structBytes] bytes. Returns the box count, or -1 on error.
+  /// [KylinTextBox.structBytes] bytes; the box count is written to [outCount].
+  /// Returns 0 on success, -1 on error (see [detLastError]).
   int detect(
     Pointer<Void> handle,
     Uint8List rgb,

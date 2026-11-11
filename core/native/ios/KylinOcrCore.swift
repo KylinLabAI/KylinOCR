@@ -5,11 +5,8 @@ import Vision
 /// KylinOcrCore — platform-native OCR implementation for iOS.
 ///
 /// This is the **core** OCR module. It has NO Flutter dependency — it only
-/// uses Apple's Vision framework. The Dart wrapper's Flutter plugin calls
-/// this class via a thin binding layer.
-///
-/// Other language wrappers (Swift framework, Java SDK) can also call this
-/// class directly without going through Flutter.
+/// uses Apple's Vision framework. Platform wrappers (e.g. a Swift SDK) call
+/// this class directly.
 ///
 /// Recognition: VNRecognizeTextRequest at `.accurate` level with
 /// Simplified Chinese, Traditional Chinese, and English support.
@@ -39,11 +36,6 @@ import Vision
 /// (cls only detects 0°/180°, while multi-pass scanning detects all 4
 /// orientations). cls is reserved for the local PaddleOCR engine on Android,
 /// where multi-pass det + rec would be too expensive.
-///
-/// - Important: This is the source of truth. For iOS Flutter builds,
-///   `scripts/sync_ios_core.sh` copies this file into
-///   `wrappers/dart/ios/Classes/` (gitignored) because CocoaPods cannot
-///   reference files outside the pod's root. Always edit THIS file.
 public class KylinOcrCore {
 
     // MARK: - OcrResultValidator

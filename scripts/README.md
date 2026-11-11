@@ -132,7 +132,7 @@ warnings are reported loudly but do not fail, because they are not that.
 Detection of **markers** is deliberately shallow: the repo root plus the **direct
 children** of `wrappers/` and `core/`. A recursive marker walk would sweep up files that
 are not bindings — `test/core/runners/windows/test_runner.csproj` (a test runner),
-`wrappers/dart/android/build.gradle` (the Dart package's embedded host app) and
+`wrappers/kotlin/src/main/cpp/CMakeLists.txt` (a wrapper's nested native project) and
 `core/native/ohos/**` (a per-consumer platform project). A gate that reports false
 obligations gets deleted, so that scope stays tight. The **source** probe behind the
 markerless rule is the opposite and is deliberately **recursive**, because a manifest-less

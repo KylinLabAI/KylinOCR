@@ -3,9 +3,7 @@
 Integration demo for the **zero-wrapper C ABI path from Dart**: load
 `libkylin_cls` directly with `dart:ffi` and drive the same
 create / operate / destroy lifecycle as `examples/core_only_cpp/main.cpp` —
-no `package:kylin_ocr` facade involved.
-
-See `examples/dart_with_wrapper` for the high-level `OcrEngine` facade instead.
+no higher-level facade involved.
 
 ## Prerequisites
 

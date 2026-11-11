@@ -1,28 +1,59 @@
 # kylin_ocr
 
-Kylin OCR Engine — Dart/Flutter adapter (thin wrapper).
+Kylin OCR Engine — Dart/Flutter adapter (thin FFI binding).
 
-This package is the **Dart/Flutter language wrapper** for the [KylinOCR SDK](https://gitee.com/KylinLab/KylinOCR).
-The engine itself is language-agnostic; this adapter is a thin channel
-registration layer that delegates to the native core (VisionKit / ML Kit /
-Core Vision) — no heavy OCR computation runs in Dart.
+This package is the **Dart/Flutter language wrapper** for the
+[KylinOCR SDK](https://gitee.com/KylinLab/KylinOCR). It is deliberately thin:
+it converts Dart values to the C ABI, owns the native handle lifecycle and maps
+errors. It contains **no** engine selection, fallback chain, system/cloud
+provider, model profile, prompt building, vendor response parsing or model
+download — those belong to your application (or to the language-agnostic core).
 
 ```dart
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
 import 'package:kylin_ocr/kylin_ocr.dart';
 
-final engine = OcrEngine();
-final blocks = await engine.recognize('/path/to/image.png');
-for (final b in blocks) {
-  print('${b.text} (conf=${b.confidence})');
+void runOcr(Uint8List rgb, int width, int height) {
+  const detModel = '/path/to/models/det.onnx';
+  const recModel = '/path/to/models/rec.onnx';
+  const dictPath = '/path/to/models/ppocr_keys_v1.txt';
+  final bindings = KylinOcrBindings(
+    libDir: '/path/to/kylinocr/lib/darwin-arm64', // lib/<os>-<arch>
+  );
+  final engine = bindings.createOcr(detModel, recModel, dictPath);
+  if (engine == null) throw StateError(bindings.lastError());
+
+  const maxResults = 256;
+  final out = calloc<Uint8>(KylinOcrResult.structBytes * maxResults);
+  final count = calloc<Int32>();
+  try {
+    final rc = bindings.recognize(
+        engine, rgb, width, height, out.cast<Void>(), maxResults, count);
+    if (rc != 0) throw StateError(bindings.lastError());
+    for (var i = 0; i < count.value; i++) {
+      final block =
+          KylinOcrResult.fromPointer(out + i * KylinOcrResult.structBytes);
+      print('${block.text} (conf=${block.confidence})');
+    }
+  } finally {
+    calloc.free(out);
+    calloc.free(count);
+    bindings.destroyOcr(engine);
+  }
 }
 ```
 
-`OcrEngine` tries the `OcrConfig.preferred` channel first (system OCR, local
-AI core, or cloud) and then the channels listed in `OcrConfig.fallback`, in
-order. The default `OcrConfig()` is privacy-first — `preferred: system` with an
-empty fallback list — so cloud or local-AI is used only when the caller
-explicitly opts in. The caller never touches the C ABI — the wrapper delegates
-to `core/` internally.
+Getting the native pieces:
 
-See `examples/` in the SDK repo for `dart_with_core` (direct FFI) and
-`dart_with_wrapper` (this facade) runnable demos.
+1. **Core** — fetch `kylinocr-<version>-<os>-<arch>.tar.gz` for your target; it
+   extracts to `include/` + `lib/<os>-<arch>/`. Point `libDir` there (or leave it
+   null and let the process loader search `PATH` / `DYLD_LIBRARY_PATH`).
+2. **Models** — fetch `kylinocr-<version>-data-any.tar.gz`; its `models/`
+   directory is the single owner of the ONNX weights.
+
+A missing core library is a hard error — it is never a cue to implement OCR in
+Dart. See `examples/dart_with_core` in the SDK repo for a runnable direct-FFI
+demo, and `samples/` for the E2E sample apps.

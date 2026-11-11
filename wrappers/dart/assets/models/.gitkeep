@@ -1,6 +1,0 @@
-# Models are NOT committed here and NOT bundled by the SDK build. One release
-# ships them once, in `kylinocr-<ver>-data-any.tar.gz` (`models/`; pull it with
-# `kyart pull --product kylinocr --version <tag> --platform data-any`). The
-# consuming app stages the ONNX files into this directory. This placeholder keeps
-# the pubspec `assets/models/` reference valid (Flutter requires the declared
-# asset directory to exist in the package).

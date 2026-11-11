@@ -1,57 +1,32 @@
-/// Kylin OCR Engine — independent OCR SDK, Dart/Flutter adapter.
+/// Kylin OCR Engine — Dart/Flutter adapter.
 ///
-/// This package is the **Dart/Flutter language wrapper** for the Kylin
-/// OCR Engine SDK. The engine itself is language-agnostic; sibling wrappers
-/// (C++ / Java / Swift / JS) expose the same black-box API to non-Flutter
-/// apps. Dart is only used here as a thin adapter — no heavy OCR computation
-/// runs in Dart.
+/// This package is the **thin Dart language binding** over the native core
+/// (`libkylin_ocr`, `libkylin_det`, `libkylin_rec`, optional `libkylin_cls`)
+/// through Dart FFI. It performs type conversion, handle lifecycle and error
+/// mapping — nothing else:
 ///
-/// Architecture:
-/// ```
-///   User App (Flutter / Java / Swift / JS)
-///        │
-///        ▼
-///   Language Wrapper (this package = Dart adapter)
-///        │  (FFI / Platform Channel / HTTP)
-///        ▼
-///   OCR Engine Core (language-agnostic orchestration + provider chain)
-///        │
-///        ├─► System OCR   — wraps OS built-in (VisionKit / ML Kit / Core Vision)
-///        ├─► Local AI     — C/C++ core (NCNN / ONNX Runtime, future)
-///        └─► Cloud OCR    — HTTP to remote service (opt-in)
-/// ```
+/// * no engine selection or fallback chain,
+/// * no system/cloud OCR providers,
+/// * no model profiles, prompt building or vendor response parsing,
+/// * no model download or asset staging.
 ///
-/// Usage (Dart):
+/// Those belong to the application or to the language-agnostic core. A missing
+/// native library is a hard error, never a cue to reimplement OCR in Dart.
+///
 /// ```dart
 /// import 'package:kylin_ocr/kylin_ocr.dart';
 ///
-/// final engine = OcrEngine();
-/// final blocks = await engine.recognize('/path/to/image.png');
-/// for (final b in blocks) {
-///   print('${b.text} (conf=${b.confidence})');
-/// }
+/// final bindings = KylinOcrBindings(libDir: '/path/to/lib/<os>-<arch>');
+/// final engine = bindings.createOcr(detModel, recModel, dictPath);
+/// // `recognize` fills a caller-allocated KylinOcrResult buffer; see
+/// // wrappers/dart/README.md for the full call.
 /// ```
 ///
-/// The caller does not know — and does not need to know — which OCR
-/// strategy is active. The engine selects a provider based on [OcrConfig]
-/// and falls back automatically on failure.
-///
-/// For non-Flutter apps, use the sibling SDK:
-/// - Android: `kylin_ocr_android` (Java/Kotlin SDK, may contain NDK core)
-/// - iOS: `kylin_ocr_ios` (Swift `.framework`)
-/// - Cross-language: `kylin_ocr_core` (C/C++ core for Local AI model)
+/// The native core is published per platform as
+/// `kylinocr-<version>-<os>-<arch>.tar.gz` and extracts to
+/// `lib/<os>-<arch>/`; point the `libDir` constructor argument (or the process
+/// loader search path) at it. ONNX models ship once in
+/// `kylinocr-<version>-data-any.tar.gz` (`models/`).
 library kylin_ocr;
 
-export 'src/ocr_engine.dart';
-export 'src/ocr_provider.dart';
-export 'src/ocr_config.dart';
-export 'src/ocr_text_block.dart';
-export 'src/ocr_exceptions.dart';
-export 'src/providers/system_ocr_provider.dart';
-export 'src/providers/local_ai_ocr_provider.dart';
-export 'src/providers/cloud_ocr_provider.dart';
-export 'src/kylin_ocr_models.dart';
-export 'src/model_profile.dart';
-export 'src/cloud/vendor_profile.dart';
-export 'src/cloud/deepseek_vision_profile.dart';
-export 'src/cloud/glm_ocr_profile.dart';
+export 'src/ffi/kylin_ocr_bindings.dart';
