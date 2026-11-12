@@ -50,7 +50,7 @@ steps:
       - export GIT_CONFIG_VALUE_2="https://gitee.com/"
       - export GIT_CONFIG_KEY_3="credential.helper"
       - export GIT_CONFIG_VALUE_3=""
-      - command -v python3 >/dev/null || { echo "ERROR: no python3 on this agent"; exit 1; }
+      - 'command -v python3 >/dev/null || { echo "ERROR: no python3 on this agent"; exit 1; }'
       # Device/toolchain preconditions (bridge presence, gradle/flutter, arm64 ABI)
       # are asserted by scripts/build.py itself — one entry point, no device command
       # duplicated in CI text.
@@ -91,6 +91,6 @@ steps:
         PY
       - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
       - export KYLINMASK_ANDROID_DIR="$PWD/vendor-kylinmask-android/pkg"
-      - test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR: kylinmask android-arm64 slice not normalized"; exit 1; }
+      - 'test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR: kylinmask android-arm64 slice not normalized"; exit 1; }'
       - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" test --platform android-arm64 --lang cpp --e2e-langs kotlin,dart --version "$TAG" --allow-cross --strict
