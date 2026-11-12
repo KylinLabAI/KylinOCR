@@ -130,9 +130,11 @@ class CoreSliceLayoutTest(unittest.TestCase):
         info, error = e2e._resolve_published(
             self.archive, _sha256(self.archive), VERSION)
         self.assertIsNone(error, "the C15 reader rejected a valid slice: %s" % error)
-        self.assertTrue(info["lib_dir"].endswith("lib/darwin-arm64"),
-                        "the reader resolved %r instead of the store slug"
-                        % info["lib_dir"])
+        # Compare path PARTS, not a "/"-joined suffix: the reader returns a native
+        # path, so the same store slug arrives with "\\" separators on Windows.
+        self.assertEqual(Path(info["lib_dir"]).parts[-2:], ("lib", SLUG),
+                         "the reader resolved %r instead of the store slug"
+                         % info["lib_dir"])
 
 
 class AdditiveMetadataTest(unittest.TestCase):
