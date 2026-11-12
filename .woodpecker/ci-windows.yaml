@@ -161,7 +161,7 @@ steps:
       - if not exist "%ORT_OHOS%\lib\libonnxruntime.so" cmd /c "echo ORT Runtime OHOS 1.28.0 missing - expand the release into C:\Users\kylin\dev-tools on this host & exit /b 1"
       - set "ONNXRUNTIME_LIBDIR=%ORT_OHOS%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_OHOS%\include"
-      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
+      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos)"
       # The per-platform KylinMask asset is tarred FLAT — `lib/libkylinmask.so`
       # + `include/` at the archive root (KylinMask scripts/package.py stage()).
       # build.py resolves a MOBILE slug from `lib/<slug>/` (build.py:1402 with
@@ -188,7 +188,11 @@ steps:
       # KYLINMASK_DIR, which build.py's resolver prefers over vendor/kylinmask —
       # the same mechanism the darwin-arm64 row uses on the macOS agent. The
       # guard makes a re-run skip the re-download.
-      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform linux-x64 --out vendor-kylinmask-linux || (ping -n 6 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform linux-x64 --out vendor-kylinmask-linux) || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform linux-x64 --out vendor-kylinmask-linux)"
+      # kylinartifacts.json pins kylinmask v0.1.0-rc4; copy-mode pull defaults to
+      # LATEST and rc5 tarred linux-x64 in the lib/<slug>/ store layout, which
+      # fails the flat-archive guard below (pipeline #54). Pin the declared
+      # version instead of following the store.
+      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux || (ping -n 6 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux) || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux)"
       - python -c "import glob,tarfile; [tarfile.open(p).extractall('vendor-kylinmask-linux/pkg') for p in glob.glob('vendor-kylinmask-linux/kylinmask-*.tar.gz')]"
       - if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so cmd /c "echo kylinmask linux-x64 slice extract failed & exit /b 1"
       # ONE `wsl` invocation for all three phases: the exports are identical for each, and

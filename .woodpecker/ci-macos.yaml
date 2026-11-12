@@ -294,10 +294,14 @@ steps:
       # Retry loop (same shape as the pull-kylinmask.py loop above): single
       # gh-backed downloads die on this fleet's transient CDN resets — pipeline
       # #27 lost the whole step to one `connection reset by peer` here.
+      # --version pins the row to kylinartifacts.json's declared kylinmask rc4:
+      # copy-mode pull defaults to LATEST, and rc5 switched the tarball to the
+      # lib/<slug>/ store layout while these rows are written for the flat rc4
+      # archive (build.py accepts both, but the slice guards assume rc4).
       - |
         PULL_ARM_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64; then PULL_ARM_OK=1; break; fi
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform darwin-arm64 --out vendor-kylinmask-arm64; then PULL_ARM_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then
             echo "arm64 kylinmask pull attempt $attempt failed; retrying in 10s"
             sleep 10
@@ -329,7 +333,7 @@ steps:
       - |
         PULL_AND_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "android-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
@@ -361,7 +365,7 @@ steps:
       - |
         PULL_IOS_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
+          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "ios-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_IOS_OK" ]; then echo "ERROR: kylinmask ios-arm64 not materialized after 3 attempts"; exit 1; fi
