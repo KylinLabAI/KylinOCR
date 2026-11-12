@@ -234,16 +234,21 @@ steps:
       # the sample compiles it with `javac --release 22`, so Maven would add a
       # network-dependent step with nothing to run.
       - export JAVA22_HOME="/Users/kylin/dev-tools/jdk-22"
+      # Provisioning channel is `gh release download`, NOT curl: adoptium's binary
+      # URL 302s to github.com, which this host cannot reach directly (pipeline #51:
+      # curl 28/56 on all three attempts), while gh goes through the API/objects
+      # hosts — the same fleet-proven path the arm64 ONNX Runtime row below uses.
       - |
         if [ ! -x "$JAVA22_HOME/bin/javac" ]; then
           mkdir -p "/Users/kylin/dev-tools"
+          JDK_ASSET="OpenJDK22U-jdk_x64_mac_hotspot_22.0.2_9.tar.gz"
           JDK_OK=""
           for attempt in 1 2 3; do
-            if curl -fsSL -o /tmp/jdk22.tar.gz "https://api.adoptium.net/v3/binary/latest/22/ga/mac/x64/jdk/hotspot/normal/eclipse"; then JDK_OK=1; break; fi
+            if gh release download 'jdk-22.0.2+9' --repo adoptium/temurin22-binaries --pattern "$JDK_ASSET" --dir /tmp --clobber; then JDK_OK=1; break; fi
             echo "jdk22 download attempt $attempt failed; retrying in 10s"; sleep 10
           done
           if [ -z "$JDK_OK" ]; then echo "ERROR: JDK 22 not downloadable (see the log above)"; exit 1; fi
-          rm -rf "$JAVA22_HOME" && mkdir -p "$JAVA22_HOME" && tar -xzf /tmp/jdk22.tar.gz -C "$JAVA22_HOME" --strip-components=1
+          rm -rf "$JAVA22_HOME" && mkdir -p "$JAVA22_HOME" && tar -xzf "/tmp/$JDK_ASSET" -C "$JAVA22_HOME" --strip-components=1
         fi
       - export JAVA_HOME="$JAVA22_HOME"
       - export PATH="$JAVA_HOME/bin:$PATH"
