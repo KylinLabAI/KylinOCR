@@ -82,7 +82,8 @@ class SanitizerConfig(unittest.TestCase):
             results[command] = subprocess.run(
                 [sys.executable, str(BUILD_SCRIPT), command,
                  "--config", "tsan", "--platform", "any"],
-                capture_output=True, text=True, timeout=120)
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=120)
             self.assertNotEqual(results[command].returncode, 0, command)
             self.assertIn("Error:", results[command].stderr, command)
         # package/publish name the verification-only rule; both are refused
@@ -95,7 +96,8 @@ class SanitizerConfig(unittest.TestCase):
         completed = subprocess.run(
             [sys.executable, str(BUILD_SCRIPT), "build", "--config", "tsan",
              "--lang", "python", "--platform", "any"],
-            capture_output=True, text=True, timeout=120)
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=120)
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("only instruments the cpp core", completed.stderr)
 
