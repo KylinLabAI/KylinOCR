@@ -136,7 +136,7 @@ set(OCR_SRC     ${OCR_DIR}/src/kylin_ocr.cpp)
 
 # --- Shared settings block: identical compile/link contract for all bridges ---
 #   libace_napi.z.so   — NAPI runtime
-#   libimage_native.so — OH_PixelMapNative_* APIs (pixelmap_native.h)
+#   libpixelmap.so    — OH_PixelmapNative_* APIs (pixelmap_native.h)
 set(KYLIN_NAPI_INCLUDES
     ${COMMON_INCLUDE}
     ${ONNXRUNTIME_INCLUDE}
@@ -144,7 +144,7 @@ set(KYLIN_NAPI_INCLUDES
 )
 set(KYLIN_NAPI_LIBS
     libace_napi.z.so
-    libimage_native.so
+    libpixelmap.so
     onnxruntime
     kylinmask
 )

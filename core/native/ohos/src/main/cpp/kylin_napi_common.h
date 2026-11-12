@@ -3,7 +3,7 @@
 //
 // Keeps the four bridges on one pixel-input contract:
 //   * a raw RGB HWC uint8 buffer (ArrayBuffer or Uint8Array), or
-//   * an OHOS PixelMap (RGBA_8888), converted via OH_PixelMapNative_*.
+//   * an OHOS PixelMap (RGBA_8888), converted via OH_PixelmapNative_*.
 // Everything else (preprocess / inference / postprocess) stays in the C++ core.
 #pragma once
 
@@ -161,10 +161,16 @@ inline bool ReadRawBuffer(napi_env env, napi_value value, const uint8_t** data,
 }
 
 /// Read an RGBA_8888 PixelMap into an RGB HWC uint8 buffer.
+///
+/// The Image Kit NDK names are the API-12+ `OH_PixelmapNative_*` spelling
+/// (`OH_PixelMapNative_*` no longer exists in the shipped sysroot), and image
+/// info is a separately allocated `OH_Pixelmap_ImageInfo` read through getters
+/// instead of the removed `OhosPixelMapInfo` struct.
 inline bool ReadPixelMap(napi_env env, napi_value value, RgbImage* out) {
-    OH_PixelMapNative* native_pixelmap = nullptr;
-    if (OH_PixelMapNative_CreateNativePixelMap(env, value, &native_pixelmap) != 0 ||
-        native_pixelmap == nullptr) {
+    OH_PixelmapNative* pixelmap = nullptr;
+    if (OH_PixelmapNative_ConvertPixelmapNativeFromNapi(env, value, &pixelmap) !=
+            IMAGE_SUCCESS ||
+        pixelmap == nullptr) {
         // Not a PixelMap: drop the exception the conversion may have raised so
         // the caller can report its own argument error.
         napi_value ignored = nullptr;
@@ -172,59 +178,75 @@ inline bool ReadPixelMap(napi_env env, napi_value value, RgbImage* out) {
         return false;
     }
 
-    OhosPixelMapInfo pm_info;
-    int32_t err = OH_PixelMapNative_GetImageInfo(native_pixelmap, &pm_info);
-    if (err != 0 || pm_info.width <= 0 || pm_info.height <= 0) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
+    OH_Pixelmap_ImageInfo* info = nullptr;
+    if (OH_PixelmapImageInfo_Create(&info) != IMAGE_SUCCESS || info == nullptr) {
+        OH_PixelmapNative_Release(pixelmap);
+        return false;
+    }
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t row_size = 0;
+    int32_t pixel_format = 0;
+    const bool described =
+        OH_PixelmapNative_GetImageInfo(pixelmap, info) == IMAGE_SUCCESS &&
+        OH_PixelmapImageInfo_GetWidth(info, &width) == IMAGE_SUCCESS &&
+        OH_PixelmapImageInfo_GetHeight(info, &height) == IMAGE_SUCCESS &&
+        OH_PixelmapImageInfo_GetRowStride(info, &row_size) == IMAGE_SUCCESS &&
+        OH_PixelmapImageInfo_GetPixelFormat(info, &pixel_format) == IMAGE_SUCCESS;
+    // The info object is its own allocation: release it before any early return
+    // so a rejected image cannot leak it.
+    OH_PixelmapImageInfo_Release(info);
+    if (!described || width == 0 || height == 0) {
+        OH_PixelmapNative_Release(pixelmap);
         return false;
     }
 
     // Only RGBA_8888 has the byte layout the extraction loop below assumes;
     // any other format would silently swap channels or read past the row.
-    if (pm_info.pixelFormat != PIXEL_FORMAT_RGBA_8888) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
+    if (pixel_format != PIXEL_FORMAT_RGBA_8888) {
+        OH_PixelmapNative_Release(pixelmap);
         napi_throw_type_error(env, nullptr,
                               "PixelMap must be RGBA_8888");
         return false;
     }
     // A row must hold at least width * 4 bytes; a smaller stride means the
     // pixel data is not the RGBA_8888 layout the loop is about to walk.
-    if (static_cast<size_t>(pm_info.rowSize) <
-        static_cast<size_t>(pm_info.width) * 4) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
+    if (static_cast<size_t>(row_size) < static_cast<size_t>(width) * 4) {
+        OH_PixelmapNative_Release(pixelmap);
         napi_throw_type_error(env, nullptr,
                               "PixelMap rowSize is smaller than width * 4");
         return false;
     }
 
     void* pixels = nullptr;
-    err = OH_PixelMapNative_AccessPixels(native_pixelmap, &pixels);
-    if (err != 0 || pixels == nullptr) {
-        OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
+    if (OH_PixelmapNative_AccessPixels(pixelmap, &pixels) != IMAGE_SUCCESS ||
+        pixels == nullptr) {
+        OH_PixelmapNative_Release(pixelmap);
         return false;
     }
 
-    const int width = static_cast<int>(pm_info.width);
-    const int height = static_cast<int>(pm_info.height);
-    std::vector<uint8_t> rgb(static_cast<size_t>(width) * height * 3);
+    const int width_px = static_cast<int>(width);
+    const int height_px = static_cast<int>(height);
+    std::vector<uint8_t> rgb(static_cast<size_t>(width_px) * height_px * 3);
     const uint8_t* src = static_cast<const uint8_t*>(pixels);
-    const int32_t row_bytes = pm_info.rowSize;
-    for (int y = 0; y < height; ++y) {
+    const int32_t row_bytes = static_cast<int32_t>(row_size);
+    for (int y = 0; y < height_px; ++y) {
         const uint8_t* row = src + static_cast<size_t>(y) * row_bytes;
-        for (int x = 0; x < width; ++x) {
+        for (int x = 0; x < width_px; ++x) {
             const uint8_t* px = row + static_cast<size_t>(x) * 4;  // RGBA
-            uint8_t* dst = &rgb[(static_cast<size_t>(y) * width + x) * 3];
+            uint8_t* dst =
+                &rgb[(static_cast<size_t>(y) * width_px + x) * 3];
             dst[0] = px[0];  // R
             dst[1] = px[1];  // G
             dst[2] = px[2];  // B
         }
     }
 
-    OH_PixelMapNative_UnAccessPixels(native_pixelmap);
-    OH_PixelMapNative_ReleaseNativePixelMap(native_pixelmap);
+    OH_PixelmapNative_UnaccessPixels(pixelmap);
+    OH_PixelmapNative_Release(pixelmap);
 
-    out->width = width;
-    out->height = height;
+    out->width = width_px;
+    out->height = height_px;
     out->rgb.swap(rgb);
     return true;
 }
