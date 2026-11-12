@@ -382,7 +382,9 @@ def _resolve_published(archive_path, pinned_sha256, pinned_version):
     extracted = {}
     for relative, expected in sorted(files.items()):
         member = Path(relative)
-        if member.is_absolute() or ".." in member.parts:
+        # anchor (not is_absolute) also catches rooted-but-drive-less paths such as
+        # "/etc/passwd" on Windows, where Path.is_absolute() is False.
+        if member.anchor or ".." in member.parts:
             return None, "published metadata lists an unsafe path %r" % relative
         path = (package_root / member).resolve()
         if not path.is_relative_to(package_root.resolve()):
