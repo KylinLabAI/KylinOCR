@@ -3831,10 +3831,36 @@ def run_script_self_tests():
                  "any deliverable is staged" % path.name)
 
 
+def apply_stage_loader_path(platform_slug):
+    """Put the staged core's external runtime deps on the ELF loader path.
+
+    `test` loads `libkylin_*.so` from the stage in-process (the ABI-contract
+    self-test and the ctypes binding smokes) and through the samples. On ELF the
+    dynamic loader resolves the core's own `DT_NEEDED` entries via
+    LD_LIBRARY_PATH, and neither `libonnxruntime.so.1` nor `libkylinmask.so` is
+    copied into the stage (see `core_runtime_link_dirs`). Prepending them here,
+    once per `test` run, keeps every tier on the same library set. No-op off
+    Linux and when nothing was resolved.
+    """
+    if platform_slug.startswith("linux"):
+        dirs = core_runtime_link_dirs(platform_slug)
+        if dirs:
+            existing = os.environ.get("LD_LIBRARY_PATH", "")
+            # scope: requirement=LD_LIBRARY_PATH carrying the staged core's external deps
+            # scope: owning-branch=linux-x64
+            # scope: supplying-host=every host that builds linux-x64 (the CI WSL payload
+            # exports KYLINMASK_DIR and ONNXRUNTIME_LIBDIR)
+            # scope: fail-without-it=ctypes self-tests and samples cannot load
+            # libkylin_*.so ("libkylinmask.so: cannot open shared object file", pipeline #57)
+            os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(
+                dirs + ([existing] if existing else []))
+
+
 def cmd_test(args):
     """ScriptContract §2.2: per-language smoke + cross-language conformance (mandatory CI gate)."""
     check_binding_coverage()
     platform_slug = resolve_platform(args.platform, args.allow_cross)
+    apply_stage_loader_path(platform_slug)
     langs = ordered_langs(select_langs(args.lang, args.strict,
                                        platform_slug=platform_slug))
     root = ensure_layout(platform_slug, args.config)
