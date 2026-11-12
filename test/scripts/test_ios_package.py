@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Offline packaging checks for the iOS static XCFramework (TODO-004 / F-03).
 
-The iOS deliverable is ONE static `KylinOCR.xcframework` (device + simulator
-slices) assembled by `scripts/build.py package --platform ios-arm64` — a dylib
-inside an app bundle has no stable @rpath slot and the App Store forbids dynamic
-loading of downloaded code (kylin-sdk-architecture.md §3.1). These tests pin the
+The iOS deliverable is ONE device-only static `KylinOCR.xcframework` assembled by
+`scripts/build.py package --platform ios-arm64` — a dylib inside an app bundle has
+no stable @rpath slot and the App Store forbids dynamic loading of downloaded code
+(kylin-sdk-architecture.md §3.1). Simulator slices are NOT part of the delivery:
+upstream KylinMask publishes no `ios-sim-*` slice, and the device archive must
+never be borrowed as one (same file name, different sysroot). These tests pin the
 assembly contract without a full toolchain matrix:
 
 1. fail-closed guards — a missing device archive, a leftover dynamic library in
@@ -13,8 +15,8 @@ assembly contract without a full toolchain matrix:
 2. the happy path — assembling REAL iOS-targeted per-arch archives (clang) into
    the tar.gz, and asserting the asset's shape: the whole `KylinOCR.xcframework`
    under `lib/ios-arm64/`, the public headers under `include/`, the package root
-   documents plus the product metadata, a device (`ios-arm64`) and a fat simulator
-   (`ios-arm64_x86_64-simulator`) slice, and a `.sha256` sidecar that matches.
+   documents plus the product metadata, EXACTLY the device (`ios-arm64`) slice and
+   no simulator slice, and a `.sha256` sidecar that matches.
 
 The assembly is Xcode-bound; the guards are pure Python. A host without
 xcodebuild (or a non-Darwin one) still runs the fail-closed checks with
@@ -135,79 +137,56 @@ class TestIosPackageGuards(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="kylinocr-ios-pkg-")
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
-        # Route the simulator slugs' ensure_layout into the temp tree so no
-        # build/ residue is written into the repo during a unit run.
-        self._roots = {slug: self.tmp / slug for slug in build.IOS_SIM_SLUGS}
-        self._roots["ios-arm64"] = self.tmp / "ios-arm64"
-        original = build.ensure_layout
-        build.ensure_layout = lambda slug, config: self._roots[slug]
-        self.addCleanup(setattr, build, "ensure_layout", original)
+        self.root = self.tmp / "ios-arm64"
 
-    def _stage(self, name, archs=None, with_dylib=False):
-        root = self._roots["ios-arm64"]
-        shutil.rmtree(root, ignore_errors=True)
-        _fake_stage(root, archs=archs, with_dylib=with_dylib)
-        return root
+    def _stage(self, archs=None, with_dylib=False):
+        shutil.rmtree(self.root, ignore_errors=True)
+        _fake_stage(self.root, archs=archs, with_dylib=with_dylib)
+        return self.root
 
     def test_missing_device_archive_fails_closed(self):
-        root = self._roots["ios-arm64"]
-        (root / "stage" / "lib").mkdir(parents=True)  # an empty stage
+        (self.root / "stage" / "lib").mkdir(parents=True)  # an empty stage
         with self.assertRaises(SystemExit):
-            build.assemble_ios_xcframework(root, "release", VERSION, False)
+            build.assemble_ios_xcframework(self.root, "release", VERSION, False)
 
     def test_stray_dylib_in_the_stage_fails_closed(self):
         # The F-03 defect itself: a dynamic library in the iOS stage must abort
         # the package, not ride along into the "static" asset.
-        root = self._stage("stray", with_dylib=True)
+        self._stage(with_dylib=True)
         with self.assertRaises(SystemExit):
-            build.assemble_ios_xcframework(root, "release", VERSION, False)
+            build.assemble_ios_xcframework(self.root, "release", VERSION, False)
 
     def test_missing_xcodebuild_fails_closed(self):
-        # A complete stage + staged sim slices, but no Xcode: fail closed with
-        # the actionable message, never ship the loose archives.
-        root = self._stage("noxcode")
-        for slug, target in zip(build.IOS_SIM_SLUGS,
-                                ("arm64-apple-ios-simulator",
-                                 "x86_64-apple-ios-simulator")):
-            _fake_stage(self._roots[slug])
+        # A complete stage, but no Xcode: fail closed with the actionable
+        # message, never ship the loose archives.
+        self._stage()
         original = build.shutil.which
         build.shutil.which = lambda name, _orig=original: (
             None if name == "xcodebuild" else _orig(name))
         self.addCleanup(setattr, build.shutil, "which", original)
         with self.assertRaises(SystemExit):
-            build.assemble_ios_xcframework(root, "release", VERSION, False)
+            build.assemble_ios_xcframework(self.root, "release", VERSION, False)
 
 
 @unittest.skipUnless(_HAVE_XCODE and _HAVE_CLANG,
                      "the XCFramework assembly needs macOS + xcodebuild; the "
                      "guards run on any host, the happy path does not")
 class TestIosPackageAssembly(unittest.TestCase):
-    """Assembling real iOS archives yields the documented asset shape."""
+    """Assembling real iOS archives yields the documented device-only shape."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="kylinocr-ios-asm-")
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
-        self._roots = {slug: self.tmp / slug for slug in build.IOS_SIM_SLUGS}
-        self._roots["ios-arm64"] = self.tmp / "ios-arm64"
-        original = build.ensure_layout
-        build.ensure_layout = lambda slug, config: self._roots[slug]
-        self.addCleanup(setattr, build, "ensure_layout", original)
+        self.root = self.tmp / "ios-arm64"
 
-    def _stage_all(self):
-        _fake_stage(self._roots["ios-arm64"], compiled=True)
-        for slug, target in zip(build.IOS_SIM_SLUGS,
-                                ("arm64-apple-ios-simulator",
-                                 "x86_64-apple-ios-simulator")):
-            _fake_stage(self._roots[slug],
-                        archs=(target,) * len(build.IOS_CORE_MODULES),
-                        compiled=True)
+    def _stage_device(self):
+        _fake_stage(self.root, compiled=True)
 
-    def test_asset_is_one_static_xcframework_with_both_slices(self):
-        self._stage_all()
-        root = self._roots["ios-arm64"]
-        build.assemble_ios_xcframework(root, "release", VERSION, False)
-        core_tar = root / "pkg" / ("kylinocr-%s-ios-arm64.tar.gz" % VERSION)
+    def test_asset_is_one_device_only_static_xcframework(self):
+        self._stage_device()
+        build.assemble_ios_xcframework(self.root, "release", VERSION, False)
+        core_tar = self.root / "pkg" / ("kylinocr-%s-ios-arm64.tar.gz" % VERSION)
         self.assertTrue(core_tar.is_file(), "the platform tarball was not staged")
         sidecar = core_tar.with_suffix(core_tar.suffix + ".sha256")
         self.assertTrue(sidecar.is_file(), "the sha256 sidecar was not written")
@@ -230,12 +209,15 @@ class TestIosPackageAssembly(unittest.TestCase):
             device = [name for name in framework
                       if name.startswith(prefix + "/ios-arm64/")]
             simulator = [name for name in framework
-                         if name.startswith(prefix + "/ios-arm64_x86_64-simulator/")]
+                         if "simulator" in name]
             self.assertTrue(device, "the framework carries no device slice")
-            self.assertTrue(simulator, "the framework carries no simulator slice")
+            self.assertFalse(simulator,
+                             "the device-only delivery shipped a simulator slice: %s"
+                             % simulator[:3])
             archives = [name for name in members if name.endswith(".a")]
-            self.assertEqual(len(archives), 2,
-                             "exactly one static library per slice, got %s" % archives)
+            self.assertEqual(len(archives), 1,
+                             "exactly one static library (the device slice), got %s"
+                             % archives)
             self.assertTrue(any(name.endswith("/Headers/cls/kylin_cls.h")
                                 for name in device),
                             "the device slice does not ship the module headers")

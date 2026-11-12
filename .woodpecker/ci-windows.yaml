@@ -172,7 +172,12 @@ steps:
       - python -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-ohos/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'ohos-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
       - if not exist "vendor-kylinmask-ohos\pkg\lib\ohos-arm64\libkylinmask.so" cmd /c "echo kylinmask ohos-arm64 slice not normalized into lib\ohos-arm64 & exit /b 1"
       - set "KYLINMASK_DIR=%CD%\vendor-kylinmask-ohos\pkg"
-      - python scripts/build.py build --platform ohos-arm64 --lang cpp --version "%TAG%" --allow-cross --strict
+      # `arkts` rides this row: the HAR (`arkts-ohos-arm64`) is a REQUIRED release
+      # slot, and its four NAPI bridges consume the SAME ohos-arm64 KylinMask slice
+      # + ONNX Runtime root exported above (build.py's ohos_ort_root accepts this
+      # LIBDIR/INCLUDE_DIR pair). Building cpp only left the slot empty and made
+      # `publish --strict` fail the completeness gate.
+      - python scripts/build.py build --platform ohos-arm64 --lang cpp,arkts --version "%TAG%" --allow-cross --strict
       - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
       # Linux (x64) is built on THIS Windows agent THROUGH WSL2 — a native Linux
       # environment (cmake + gcc + python3), not a cross build. `wsl --cd "%CD%"`

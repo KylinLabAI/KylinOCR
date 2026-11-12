@@ -243,9 +243,11 @@ PLATFORM_SLUGS = (
 # Engine §3 "build-time vs publish-time": these slugs are used only for directories and the matrix, never in asset names
 BUILD_STAGE_ONLY = ("wasm32", "ios-sim-x64", "ios-sim-arm64")
 
-# iOS simulator slices (build-stage-only, Engine §3): assembled INTO the ios-arm64
-# XCFramework (device + simulator slices, kylin-sdk-architecture.md §3.1) and never
-# published as assets of their own.
+# iOS simulator slugs (build-stage-only, Engine §3). The DELIVERY SHAPE is
+# device-only (plan decision): upstream KylinMask publishes no simulator slice, and
+# the device archive is never borrowed as one (same file name, different sysroot).
+# The slugs stay registered in PLATFORM_SLUGS / the toolchain matrix — they are
+# capability names, not asset names — but `package` no longer assembles them.
 IOS_SIM_SLUGS = ("ios-sim-arm64", "ios-sim-x64")
 # The four static core modules: each is built per variant, then merged into ONE
 # `libkylinocr.a` per variant (xcodebuild -create-xcframework keys a library by
@@ -3944,21 +3946,22 @@ def package_target_name(item_name, version, platform_slug):
 
 
 def assemble_ios_xcframework(root, config, version, strict):
-    """Package step for ios-arm64: ONE static XCFramework, device + simulator.
+    """Package step for ios-arm64: ONE device-only static XCFramework.
 
     F-03 / kylin-sdk-architecture.md §3.1: a dylib inside an app bundle has no
     stable @rpath slot and the App Store forbids dynamic loading of downloaded
-    code, so the iOS asset is a static XCFramework whose device slice and
-    simulator slices (arm64 + x86_64, merged with `lipo`) are built from the
-    build-stage-only IOS_SIM_SLUGS and merged with the device archive by
-    `xcodebuild -create-xcframework`. Everything fails closed — a missing
-    device archive, a leftover dynamic library (the F-03 defect itself), a slice
-    that did not build, or a missing xcodebuild aborts the package instead of
-    shipping the defect. The simulator slices are never published as assets of
-    their own (Engine §3: build-time slugs never enter asset names).
+    code, so the iOS asset is a static XCFramework.
+
+    The DELIVERY SHAPE is device-only: upstream KylinMask publishes no
+    `ios-sim-arm64` / `ios-sim-x64` slice, and the device archive is NEVER
+    borrowed as a simulator one — same file name, different sysroot, ABI
+    incompatible. So this step assembles the `ios-arm64` variant alone and fails
+    closed on everything else: a missing device archive, a leftover dynamic
+    library (the F-03 defect itself), a missing xcodebuild, or a simulator slice
+    appearing in the output (nobody can build one honestly) all abort the package.
     """
     if DRY_RUN:
-        log("  [dry-run] would assemble the iOS static XCFramework (device + simulator)")
+        log("  [dry-run] would assemble the iOS static XCFramework (device-only: ios-arm64)")
         return
     stage_lib = root / "stage" / "lib"
     # 1. The device archives must exist and must be ARCHIVES.
@@ -3976,83 +3979,34 @@ def assemble_ios_xcframework(root, config, version, strict):
         fail("ios: the staged core still ships dynamic libraries (%s) — the iOS "
              "deliverable is the static XCFramework (F-03); find why the core built "
              "SHARED before packaging" % ", ".join(stray))
-    # 2. The simulator slices: build-stage-only slugs, built ON DEMAND here so a
-    #    single-command lane (GitHub's ios-arm64 matrix row) needs no cross-job
-    #    stage. Each slice links its OWN KylinMask slice (TODO-017: ios-sim-arm64
-    #    / ios-sim-x64); the device archive is not a substitute (different
-    #    sysroot), so the dependency check fails this assembly closed until
-    #    KylinMask publishes the simulator slices — see binary-distribution.md.
-    sim = {module: [] for module in IOS_CORE_MODULES}
-    for slug in IOS_SIM_SLUGS:
-        sim_root = ensure_layout(slug, config)
-        built = [module for module in IOS_CORE_MODULES
-                 if (sim_root / "stage" / "lib" / ("libkylin_%s.a" % module)).is_file()]
-        if len(built) == len(IOS_CORE_MODULES):
-            log("  ios: reusing the staged %s slice" % slug)
-        else:
-            # A PARTIAL stage (a crashed prior run) must be rebuilt, not
-            # "reused" — otherwise the assembly aborts on the missing module
-            # with a log line that claims the slice was reused.
-            log("  ios: building the %s slice" % slug)
-            build_cpp_core_slice(slug, config, strict)
-        for module in IOS_CORE_MODULES:
-            archive = sim_root / "stage" / "lib" / ("libkylin_%s.a" % module)
-            if not archive.is_file():
-                fail("ios: the %s slice did not stage libkylin_%s.a — the simulator "
-                     "half of the XCFramework cannot be faked. Check the slice "
-                     "build's own diagnosis (a missing KylinMask %s slice fails "
-                     "closed there — an upstream publication gap, not a local "
-                     "build defect)" % (slug, module, slug))
-            sim[module].append(archive)
+    headers = root / "stage" / "include" / "kylin"
+    if not headers.is_dir():
+        fail("ios: the staged include tree is missing (%s) — the XCFramework "
+             "ships the public headers inside its slice" % headers)
     if not shutil.which("xcodebuild"):
         fail("ios: no xcodebuild on PATH — the XCFramework assembly needs Xcode; "
              "never fall back to shipping the loose archives")
     with tempfile.TemporaryDirectory(prefix="kylinocr-ios-xcframework-") as tmp:
         tmp_path = Path(tmp)
-        # 3. ONE library per variant, as the architecture's delivery shape
-        #    requires ("an XCFramework containing an arm64 staticlib, with
-        #    device + simulator slices merged"): the four per-module archives
-        #    merge into a single static library per variant (xcodebuild keys a
-        #    library by its platform variant, so four modules cannot ride one
-        #    xcframework as separate archives). The simulator pair is merged
-        #    with lipo first (one fat archive carrying both simulator arches).
-        def merge_archives(output, archives):
-            run(["libtool", "-static", "-o", str(output)] + [str(a) for a in archives])
-            return output
-
-        sim_archives = {}
-        for module in IOS_CORE_MODULES:
-            if len(sim[module]) > 1:
-                fat = tmp_path / ("libkylin_%s-sim.a" % module)
-                run(["lipo", "-create"] + [str(a) for a in sim[module]] +
-                    ["-output", str(fat)])
-            else:
-                fat = sim[module][0]
-            sim_archives[module] = fat
-        headers = root / "stage" / "include" / "kylin"
-        if not headers.is_dir():
-            fail("ios: the staged include tree is missing (%s) — the XCFramework "
-                 "ships the public headers inside each slice" % headers)
-        device_lib = merge_archives(
-            tmp_path / "libkylinocr.a", [device[m] for m in IOS_CORE_MODULES])
-        sim_lib = merge_archives(
-            tmp_path / "libkylinocr-sim.a", [sim_archives[m] for m in IOS_CORE_MODULES])
+        # 2. ONE library: the four per-module archives merge into a single static
+        #    library (xcodebuild keys a library by its platform variant, so four
+        #    modules cannot ride one xcframework as separate archives).
+        device_lib = tmp_path / "libkylinocr.a"
+        run(["libtool", "-static", "-o", str(device_lib)]
+            + [str(device[m]) for m in IOS_CORE_MODULES])
         framework = tmp_path / "KylinOCR.xcframework"
         run(["xcodebuild", "-create-xcframework",
              "-library", str(device_lib), "-headers", str(headers),
-             "-library", str(sim_lib), "-headers", str(headers),
              "-output", str(framework)])
-        # Fail closed on the acceptance itself: the framework must carry a device
-        # AND a simulator slice; a single-slice framework is the F-03 shape
-        # wearing a new name.
+        # 3. Fail closed on the acceptance itself: exactly the device variant, and
+        #    never a simulator slice. A simulator slice can only come from a
+        #    fabricated/borrowed archive — the one thing this decision forbids.
         slices = sorted(p.name for p in framework.iterdir() if p.is_dir())
-        if not any(name.startswith("ios-arm64") and "simulator" not in name
-                   for name in slices):
-            fail("ios: the assembled XCFramework carries no device slice (%s)" % slices)
-        if not any("simulator" in name for name in slices):
-            fail("ios: the assembled XCFramework carries no simulator slice (%s) — the "
-                 "build-stage-only simulator slugs must be built before packaging"
-                 % slices)
+        if slices != ["ios-arm64"]:
+            fail("ios: the assembled XCFramework must carry exactly the device slice "
+                 "`ios-arm64`, got %s. The delivery shape is device-only (upstream "
+                 "KylinMask ships no simulator slice) and a simulator slice is never "
+                 "faked or borrowed from the device archive." % slices)
         # 4. The asset: the framework WHOLE under the platform-addressed directory
         #    (PackageConfig §6.2: an `.xcframework` is copied as one directory, never
         #    dismantled) + the public headers + the package root documents. No flat
@@ -4285,8 +4239,8 @@ def cmd_package(args):
         DIST_ROOT.mkdir(parents=True, exist_ok=True)
     log("package %s %s %s" % (PRODUCT, version, platform_slug))
     collected = []
-    # F-03: the iOS asset is assembled here (one static XCFramework, device +
-    # simulator), not by the build step — so for ios-arm64 the pkg/ tarball is
+    # F-03: the iOS asset is assembled here (one device-only static XCFramework),
+    # not by the build step — so for ios-arm64 the pkg/ tarball is
     # produced by the assembler below before the collection loop runs.
     # TODO-006: the two mobile binding assets follow the SAME pattern — the
     # package step restages the build-produced wrapper AAR / NAPI bridges into
