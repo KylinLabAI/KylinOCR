@@ -262,6 +262,10 @@ class JsLiteBindingTest(unittest.TestCase):
                 cwd=str(REPO_ROOT),
                 capture_output=True,
                 text=True,
+                # Node writes stdout as UTF-8; Windows would otherwise decode with
+                # the ANSI code page (GBK here) and kill the reader thread.
+                encoding="utf-8",
+                errors="replace",
                 timeout=120,
             )
         if completed.returncode != 0:
