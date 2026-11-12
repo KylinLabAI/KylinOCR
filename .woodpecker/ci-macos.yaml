@@ -333,10 +333,15 @@ steps:
       - export ONNXRUNTIME_INCLUDE_DIR="$ONNX_ANDROID_DIR/headers"
       - test -f "$ONNXRUNTIME_LIBDIR/libonnxruntime.so" || { echo "ERROR - Android ONNX Runtime not provisioned under $ONNX_ANDROID_DIR"; exit 1; }
       - rm -rf vendor-kylinmask-android && mkdir -p vendor-kylinmask-android/pkg
+      # A bounded pull: this link to GitHub degrades to a few KB/s at times
+      # (pipeline #59 spent 22 min on a 2 MB asset and then never returned), and
+      # an unbounded call makes the 3-attempt retry loop useless. macOS ships no
+      # `timeout(1)`, so alarm(2) + exec enforces the bound; 600 s is generous for
+      # a 2 MB slice yet leaves room for the retries inside the pipeline budget.
       - |
         PULL_AND_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
+          if perl -e 'alarm shift; exec @ARGV' 600 python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "android-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
@@ -368,7 +373,7 @@ steps:
       - |
         PULL_IOS_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
+          if perl -e 'alarm shift; exec @ARGV' 600 python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --version v0.1.0-rc4 --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "ios-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_IOS_OK" ]; then echo "ERROR: kylinmask ios-arm64 not materialized after 3 attempts"; exit 1; fi
