@@ -3349,6 +3349,34 @@ def _windows_msvc_crt_dir():
     return None
 
 
+def core_runtime_link_dirs(platform_slug):
+    """Dirs holding the staged core's transitive runtime deps on an ELF target.
+
+    GNU `ld` resolves a shared library's own `DT_NEEDED` entries at link time
+    (unlike MSVC, whose import libraries carry no transitive symbols, and darwin,
+    whose slice is rewritten to `@loader_path` by `_fix_darwin_rpaths`). The staged
+    `libkylin_*.so` needs `libonnxruntime.so.1` and `libkylinmask.so`, and NEITHER
+    is copied into the stage: the package declares KylinMask as a runtime
+    dependency (`<product>.json`) and `kyart install` places it at the consumer's
+    own link dir, exactly as ONNX Runtime is supplied by the consumer. A consumer
+    that links the staged core must therefore name those directories — this is
+    that list, for the sample build and the sample's loader path.
+    """
+    if not platform_slug.startswith("linux"):
+        return []
+    dirs = []
+    km = _resolve_kylinmask_opt()
+    if km is not None:
+        slice_dir = km / "lib" / kylinmask_slice_for(platform_slug)
+        lib_dir = slice_dir if _km_has_library(slice_dir) else km / "lib"
+        if lib_dir.is_dir():
+            dirs.append(str(lib_dir))
+    onnx = _resolve_onnx_opt(platform_slug)
+    if onnx and onnx[0]:
+        dirs.append(str(onnx[0]))
+    return dirs
+
+
 def build_cpp_sample(root, platform_slug, config, strict):
     """Build the platform's C++ sample against the ALREADY-STAGED core (Phase 0).
 
@@ -3403,6 +3431,14 @@ def build_cpp_sample(root, platform_slug, config, strict):
         "-DCMAKE_BUILD_TYPE=" + cmake_cfg,
         "-DKYLIN_OCR_STAGE=" + str(stage_dir),
     ]
+    # ELF: the staged core's transitive deps are the consumer's to locate (see
+    # core_runtime_link_dirs), so hand the linker their directories. Without
+    # `-rpath-link` GNU ld reports every symbol of libonnxruntime/libkylinmask
+    # as undefined even though the core itself resolved them at its own link.
+    link_dirs = core_runtime_link_dirs(platform_slug)
+    if link_dirs:
+        configure.append("-DCMAKE_EXE_LINKER_FLAGS=" + " ".join(
+            "-Wl,-rpath-link," + d for d in link_dirs))
     sanitizer = sanitizer_flag(config, platform_slug)
     if sanitizer:
         # Same instrumentation as the core it links (see sanitizer_flag), so the
@@ -3652,6 +3688,15 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
     onnx_opt = _resolve_onnx_opt(platform_slug)
     if onnx_opt and onnx_opt[0]:
         cmd += ["--loader-dir", str(onnx_opt[0])]
+    # KylinMask is the other external runtime dependency, and on ELF it lives
+    # where the consumer installed it rather than in the stage (darwin's slice
+    # bundles it under `@loader_path` instead). Name it on the loader path so the
+    # local-stage run loads the same lib the sample was linked against.
+    if platform_slug.startswith("linux"):
+        for directory in core_runtime_link_dirs(platform_slug):
+            if onnx_opt and onnx_opt[0] and directory == str(onnx_opt[0]):
+                continue
+            cmd += ["--loader-dir", directory]
     crt_dir = _windows_msvc_crt_dir()
     if crt_dir:
         cmd += ["--loader-dir", str(crt_dir)]
