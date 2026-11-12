@@ -248,7 +248,9 @@ steps:
             echo "jdk22 download attempt $attempt failed; retrying in 10s"; sleep 10
           done
           if [ -z "$JDK_OK" ]; then echo "ERROR: JDK 22 not downloadable (see the log above)"; exit 1; fi
-          rm -rf "$JAVA22_HOME" && mkdir -p "$JAVA22_HOME" && tar -xzf "/tmp/$JDK_ASSET" -C "$JAVA22_HOME" --strip-components=1
+          # Temurin's macOS tarball is jdk-<ver>/Contents/Home/... — strip 3 so
+          # $JAVA22_HOME/bin/javac matches the guard above and JAVA_HOME below.
+          rm -rf "$JAVA22_HOME" && mkdir -p "$JAVA22_HOME" && tar -xzf "/tmp/$JDK_ASSET" -C "$JAVA22_HOME" --strip-components=3
         fi
       - export JAVA_HOME="$JAVA22_HOME"
       - export PATH="$JAVA_HOME/bin:$PATH"
