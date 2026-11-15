@@ -153,7 +153,7 @@ UNDELIVERABLE_LANGS = {
 
 # Which file reveals a language. Deliberately NOT a whole-repo recursive scan: the
 # marker set is applied to (a) the repo root and (b) each direct subdirectory of every
-# BINDING_ROOTS entry, because those are the only places a SHIPPABLE binding lives. A
+# BINDING_SCOPE entry, because those are the only places a SHIPPABLE binding lives. A
 # recursive scan would sweep up `test/core/runners/windows/test_runner.csproj` (a test
 # runner, not a binding) and `wrappers/kotlin/src/main/cpp/CMakeLists.txt` (a wrapper's
 # nested native project, not a C++ binding) and fail on languages this repo correctly does not
@@ -197,9 +197,9 @@ BINDING_DIR_LANGS = {
 # not left as the one shipping binding nothing can see. A marker's DEPTH matters: only
 # files directly inside a scope count, so the nested `core/native/ohos/**` and
 # `wrappers/kotlin/src/main/cpp/**` project files are never mistaken for bindings of their own.
-BINDING_ROOTS = ("wrappers", "core")
+BINDING_SCOPE = ("wrappers", "core")
 
-# The subset of BINDING_ROOTS that holds ONE BINDING PER CHILD. Only these get the
+# The subset of BINDING_SCOPE that holds ONE BINDING PER CHILD. Only these get the
 # markerless rule below; `core/` children are platform modules of the single native-core
 # binding, so a child without a marker there is a module, never an undeclared language.
 WRAPPER_ONLY_ROOTS = ("wrappers",)
@@ -864,7 +864,7 @@ def _has_binding_source(scope):
 def _detect_bindings(root=None):
     """Map every shipping binding this repo owns to the `--lang` token that reveals it.
 
-    Scoped to the repo root and the direct children of every BINDING_ROOTS entry — see
+    Scoped to the repo root and the direct children of every BINDING_SCOPE entry — see
     the LANG_MARKERS comment for why a recursive scan is wrong here. Returns a
     `(detected, markerless)` pair: `detected` maps a token to the list of marker paths
     that revealed it (a list, not a single path, so a language present in TWO
@@ -880,7 +880,7 @@ def _detect_bindings(root=None):
     found = {}
     markerless = []
     scopes = [(root, False)]
-    for root_name in BINDING_ROOTS:
+    for root_name in BINDING_SCOPE:
         root_dir = root / root_name
         if root_dir.is_dir():
             # A WRAPPER_ONLY root carries ONE BINDING PER CHILD, so a child holding

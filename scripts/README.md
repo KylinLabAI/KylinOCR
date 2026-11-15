@@ -105,7 +105,7 @@ So the decision is machine-readable, not just written down:
 |---|---|
 | `LANGS` | bindings this repo **delivers** — each has a `run_step()` branch and a store slot |
 | `UNDELIVERABLE_LANGS` | `{lang: reason}` for bindings that exist but ship nothing |
-| `LANG_MARKERS` / `BINDING_ROOTS` / `WRAPPER_ONLY_ROOTS` | which file reveals a language, which directories hold bindings, and which of those hold exactly one per child |
+| `LANG_MARKERS` / `BINDING_SCOPE` / `WRAPPER_ONLY_ROOTS` | which file reveals a language, which directories hold bindings, and which of those hold exactly one per child |
 | `BINDING_DIR_LANGS` | binding **directories** pinned to their own token when their manifest name is shared with another language — `wrappers/js-lite` presents `package.json`, which maps to `node`, so without the pin the WASM binding would be credited to the delivered `node` language |
 | `check_binding_coverage()` | runs on every `build` / `test` / `package` / `publish`; **fails** when a binding is in neither set |
 
