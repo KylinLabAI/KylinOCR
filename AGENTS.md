@@ -247,7 +247,7 @@ needed to lint and test them locally is installed and shared across projects:
 - **Android NDK / CMake pin**: the Kotlin wrapper (`wrappers/kotlin/build.gradle`) pins
   `ndkVersion "28.2.13676358"` and `externalNativeBuild.cmake.version '3.28.3'`. Both are
   NDK-native build inputs rather than lint/test dependencies, so change them only together
-  with the shared inventory (`user-config/dev-tools-info.md` §2.6 / §2.10).
+  with the shared inventory (`KylinLab.OPC/KylinAgents/user-config/dev-tools-info.md` §2.6 / §2.10).
 - **Flutter SDK**: `~/dev-tools/flutter-3.47.2` (Flutter 3.47.2, Dart 3.13.2) — the single
   canonical install on this host and on the Windows builder. Satisfies the
   package constraints `sdk: ^3.5.0` / `flutter: >=3.24.0`. Note: mirror-resolved
