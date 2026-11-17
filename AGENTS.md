@@ -276,9 +276,13 @@ needed to lint and test them locally is installed and shared across projects:
   directory holding `libkylin_ocr.*`, in which case it also runs the ABI smoke.
 
 
-## Build script dev subcommand (omitted in this repo)
+## Build script dev subcommand (`sdk` form)
 
-KylinOCR is a multi-language engine/SDK library (no runnable app), so no dev loop is detectable and the optional subcommand is omitted rather than shipped as a `fail()` placeholder (ScriptContract §2.6). Routine verification runs through `python3 scripts/build.py test`.
+KylinOCR is a multi-language engine/SDK library, so `dev` (ScriptContract §2.6)
+builds the engine (debug) and ends at the staged-artifact banner; the in-repo demos
+are compiled by hand against the staged headers/libs, so `DEV_PLAN.launch` is
+`None` by declaration. `dev --dry-run` prints the plan with zero side effects.
+Routine verification also runs through `python3 scripts/build.py test`.
 
 ## Unified Build
 

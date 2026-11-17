@@ -134,5 +134,9 @@ See `scripts/README.md` for the build-script contract and `core/local/README.md`
 
 Licensed under the KylinLab.tech Commercial License — see [LICENSE](LICENSE).
 
-There is **no `dev` subcommand** in this repo: KylinOCR is a multi-language engine/SDK library (no runnable app), so no dev loop is detectable and the optional subcommand is omitted rather than shipped as a `fail()` placeholder (ScriptContract §2.6).
-A cheap daily check: `python3 scripts/build.py test --dry-run` (zero side effects).
+KylinOCR is a multi-language engine/SDK library, so `dev` uses the `sdk` form: it
+builds the engine (debug) and ends at the staged-artifact banner. No runnable
+example is shipped in-repo, so `DEV_PLAN.launch` is `None` by declaration (legal
+for the `sdk` form). `python3 scripts/build.py dev --dry-run` prints the plan and
+executes nothing; a cheap daily check remains
+`python3 scripts/build.py test --dry-run` (zero side effects).

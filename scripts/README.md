@@ -5,7 +5,7 @@ The **single build entry point** shared by local + CI. The command an engineer r
 
 Recommended path: `scripts/build.py`.
 
-## Subcommands (ScriptContract §2; missing any one is non-compliant)
+## Subcommands (ScriptContract §2; missing any of the six required is non-compliant — only `deps` is optional)
 
 | Call | Purpose | Network |
 |------|---------|:---:|
@@ -15,8 +15,9 @@ Recommended path: `scripts/build.py`.
 | `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
 
-> There is **no `dev` subcommand** in this repo (multi-language engine/SDK library —
-> no runnable app, so no dev loop is detectable; ScriptContract §2.6 keeps dev optional).
+> `dev` is the `sdk` form: it builds the engine (`cargo build` under
+> `build/<platform>/debug/obj`) and ends at the staged artifact banner; `launch` is
+> `None` because this library ships no runnable example.
 
 ## Parameters (ScriptContract §3)
 
