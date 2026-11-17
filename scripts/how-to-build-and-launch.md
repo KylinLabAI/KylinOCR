@@ -38,7 +38,13 @@ The core build resolves its external dependencies through these environment vari
 
 ## 2. Build the SDK (the "development build")
 
-There is no dev loop; build the deliverables directly:
+`dev` is the build-only entry for this SDK (no runnable example is declared):
+
+```bash
+python3 scripts/build.py dev
+```
+
+For release-shaped deliverables, build explicitly:
 
 ```bash
 python3 scripts/build.py build --platform <platform> --lang cpp,dart,python
