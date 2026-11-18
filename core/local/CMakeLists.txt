@@ -329,8 +329,36 @@ if(WIN32)
     target_link_libraries(kylin_ocr ws2_32 ntdll userenv)
 endif()
 
+# --- Generic OCR facade (TODO-021) ---
+# Additive to the four frozen low-level libraries: consumers that do not use the
+# facade still load only cls/det/rec/ocr. The facade links the combined OCR core
+# for its built-in local-AI provider; system/cloud providers register through
+# the internal SPI.
+set(FACADE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../facade)
+add_library(kylin_ocr_facade ${KYLIN_CORE_LIB_TYPE}
+    ${FACADE_DIR}/src/facade.cpp
+)
+target_include_directories(kylin_ocr_facade PRIVATE
+    ${FACADE_DIR}/include
+    ${OCR_DIR}/include
+    ${COMMON_INCLUDE}
+)
+target_link_libraries(kylin_ocr_facade kylin_ocr)
+if(TARGET kylin_cloud)
+    target_link_libraries(kylin_ocr_facade kylin_cloud)
+endif()
+if(APPLE)
+    target_link_libraries(kylin_ocr_facade ${FOUNDATION_LIB})
+    set_target_properties(kylin_ocr_facade PROPERTIES
+        INSTALL_RPATH "@loader_path"
+        INSTALL_RPATH_USE_LINK_PATH FALSE
+        BUILD_WITH_INSTALL_RPATH FALSE
+        MACOSX_RPATH ON
+    )
+endif()
+
 # --- Install ---
-install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr
+install(TARGETS kylin_cls kylin_det kylin_rec kylin_ocr kylin_ocr_facade
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
     # Windows: RUNTIME is the .dll, ARCHIVE is the import .lib. Both must land
@@ -346,3 +374,4 @@ install(DIRECTORY ${DET_DIR}/include/     DESTINATION include/kylin/det)
 install(DIRECTORY ${REC_DIR}/include/     DESTINATION include/kylin/rec)
 install(DIRECTORY ${OCR_DIR}/include/     DESTINATION include/kylin/ocr)
 install(DIRECTORY common/include/         DESTINATION include/kylin/common)
+install(DIRECTORY ${FACADE_DIR}/include/ DESTINATION include/kylin/facade)
