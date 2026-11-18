@@ -66,6 +66,7 @@ FORBIDDEN = (
     "KYLIN_CLOUD_ENDPOINT",
     "KYLIN_SYSTEM_OCR_CMD",
     "device_harness",
+    "release_performance.py",
     "xcrun devicectl",
     "xcrun simctl",
     "adb ",
@@ -107,6 +108,15 @@ class CiHygieneTests(unittest.TestCase):
             if "--cases benchmark" in text or "run_benchmark" in text:
                 offenders.append(str(path.relative_to(SDK_ROOT)))
         self.assertEqual(offenders, [])
+
+    def test_ci_never_invokes_the_manual_release_performance_runner(self):
+        offenders = []
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "release_performance.py" in text:
+                offenders.append(str(path.relative_to(SDK_ROOT)))
+        self.assertEqual(offenders, [],
+                         "the release performance report is human-triggered only")
 
 
 class CaseListTests(unittest.TestCase):
