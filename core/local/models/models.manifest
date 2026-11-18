@@ -1,0 +1,196 @@
+{
+  "schema_version": "2.0",
+  "owner": "KylinOCR",
+  "contract": "native model plugin registry (TODO-019); no C ABI change",
+  "selection": {
+    "key": "KYLIN_NATIVE_MODEL_PLUGIN",
+    "default": "ppocr-v4",
+    "runtime_switching": false,
+    "registered_plugins": [
+      "ppocr-v4",
+      "ppocr-v6-tiny",
+      "ppocr-v6-small",
+      "ppocr-v6-medium",
+      "example-non-ppocr"
+    ]
+  },
+  "plugins": {
+    "ppocr-v4": {
+      "generation": "PP-OCRv4",
+      "pp_ocr_major": 4,
+      "status": "available",
+      "role": "read-only migration baseline; never a silent fallback",
+      "platform_families": ["desktop", "mobile"],
+      "decoder": "ctc-greedy",
+      "dictionary": "ppocr_keys_v1.txt",
+      "char_count": 6623,
+      "payload_bytes": 16146104,
+      "constants_status": "verified-against-core",
+      "capabilities": {
+        "hasBbox": true,
+        "hasConfidence": true,
+        "hasReadingOrder": false,
+        "supportsTables": false,
+        "supportsPdf": false,
+        "orientationModes": ["0", "180"],
+        "isOffline": true,
+        "vendorModelId": "ppocr-v4"
+      },
+      "stages": {
+        "det": {
+          "filename": "det/ch_PP-OCRv4_det_infer.onnx",
+          "sha256": "69ce850fec741a2a4568c7c924bb025c9d4f1129e5f96ab428c799ccc5ef2275",
+          "bytes": 4729474
+        },
+        "rec": {
+          "filename": "rec/ch_PP-OCRv4_rec_infer.onnx",
+          "sha256": "ad7dd55f6759fa02333bff6eb179a4f51be5b89cbe6f710249c95f47d0211350",
+          "bytes": 10812334
+        },
+        "cls": {
+          "filename": "cls/ch_ppocr_mobile_v2.0_cls.onnx",
+          "sha256": "e263cad54b85e6dd6ce5aed66154785682a221be2216300ce321e58a9d022296",
+          "bytes": 571423
+        },
+        "dict": {
+          "filename": "rec/ppocr_keys_v1.txt",
+          "sha256": "b22996db93ffedffa90abf62009659af14ae22df06a2da5a1ce0e6fb1117af86",
+          "bytes": 32873
+        }
+      }
+    },
+    "ppocr-v6-tiny": {
+      "generation": "PP-OCRv6",
+      "pp_ocr_major": 6,
+      "status": "declared-weights-missing",
+      "tier": "v6Tiny",
+      "platform_families": ["desktop"],
+      "decoder": "CTCHead",
+      "language_coverage": "49 languages (no Japanese)",
+      "payload_bytes": 1500000,
+      "constants_status": "notDerived",
+      "capabilities": {
+        "hasBbox": true,
+        "hasConfidence": true,
+        "hasReadingOrder": false,
+        "supportsTables": false,
+        "supportsPdf": false,
+        "orientationModes": [],
+        "isOffline": true,
+        "vendorModelId": "pp-ocr-v6"
+      },
+      "stages": {
+        "det": {"filename": null, "sha256": null, "bytes": null},
+        "rec": {"filename": null, "sha256": null, "bytes": null},
+        "dict": {"filename": null, "sha256": null, "bytes": null}
+      }
+    },
+    "ppocr-v6-small": {
+      "generation": "PP-OCRv6",
+      "pp_ocr_major": 6,
+      "status": "declared-weights-missing",
+      "tier": "v6Small",
+      "platform_families": ["desktop"],
+      "decoder": "CTCHead",
+      "language_coverage": "50 languages",
+      "payload_bytes": 7700000,
+      "constants_status": "notDerived",
+      "capabilities": {
+        "hasBbox": true,
+        "hasConfidence": true,
+        "hasReadingOrder": false,
+        "supportsTables": false,
+        "supportsPdf": false,
+        "orientationModes": [],
+        "isOffline": true,
+        "vendorModelId": "pp-ocr-v6"
+      },
+      "stages": {
+        "det": {"filename": null, "sha256": null, "bytes": null},
+        "rec": {"filename": null, "sha256": null, "bytes": null},
+        "dict": {"filename": null, "sha256": null, "bytes": null}
+      }
+    },
+    "ppocr-v6-medium": {
+      "generation": "PP-OCRv6",
+      "pp_ocr_major": 6,
+      "status": "declared-weights-missing",
+      "tier": "v6Medium",
+      "platform_families": ["desktop"],
+      "decoder": "CTCHead",
+      "language_coverage": "50 languages",
+      "payload_bytes": 34500000,
+      "constants_status": "notDerived",
+      "capabilities": {
+        "hasBbox": true,
+        "hasConfidence": true,
+        "hasReadingOrder": false,
+        "supportsTables": false,
+        "supportsPdf": false,
+        "orientationModes": [],
+        "isOffline": true,
+        "vendorModelId": "pp-ocr-v6"
+      },
+      "stages": {
+        "det": {"filename": null, "sha256": null, "bytes": null},
+        "rec": {"filename": null, "sha256": null, "bytes": null},
+        "dict": {"filename": null, "sha256": null, "bytes": null}
+      }
+    },
+    "example-non-ppocr": {
+      "generation": "example",
+      "pp_ocr_major": 0,
+      "status": "example-only",
+      "platform_families": ["desktop", "mobile"],
+      "decoder": "none",
+      "constants_status": "notDerived",
+      "capabilities": {
+        "hasBbox": false,
+        "hasConfidence": false,
+        "hasReadingOrder": false,
+        "supportsTables": false,
+        "supportsPdf": false,
+        "orientationModes": [],
+        "isOffline": true,
+        "vendorModelId": "example"
+      },
+      "stages": {}
+    }
+  },
+  "profiles": {
+    "ppocr-v4": {
+      "status": "ready",
+      "det": "det/ch_PP-OCRv4_det_infer.onnx",
+      "rec": "rec/ch_PP-OCRv4_rec_infer.onnx",
+      "dict": "rec/ppocr_keys_v1.txt"
+    },
+    "v6Tiny": {
+      "status": "declared-weights-missing",
+      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
+      "det": null,
+      "rec": null,
+      "dict": null
+    },
+    "v6Small": {
+      "status": "declared-weights-missing",
+      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
+      "det": null,
+      "rec": null,
+      "dict": null
+    },
+    "v6Medium": {
+      "status": "declared-weights-missing",
+      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
+      "det": null,
+      "rec": null,
+      "dict": null
+    },
+    "example-non-ppocr": {
+      "status": "example-only",
+      "reason": "SKIP-with-reason: registration example only: no inference backend and no pinned assets",
+      "det": null,
+      "rec": null,
+      "dict": null
+    }
+  }
+}
