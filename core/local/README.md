@@ -167,12 +167,36 @@ file is single-digit MB. To regenerate them, download from the
 and convert to ONNX, pinning the release archive you actually convert. See:
 - [models/cls/README.md](models/cls/README.md) — cls model (~0.6 MB; measured 571,423 B)
 - [models/det/README.md](models/det/README.md) — det model (~4.7 MB; measured 4,729,474 B)
-- [models/rec/README.md](models/rec/README.md) — rec model (~10.8 MB; measured 10,812,334 B) + dictionary (~26 KB; measured 26,250 B)
+- [models/rec/README.md](models/rec/README.md) — rec model (~10.8 MB; measured 10,812,334 B) + dictionary (~32 KB; measured 32,873 B)
 
 The det + rec + cls set measures 16,113,231 B (~15.4 MB); including the
-dictionary it is 16,139,481 B. It is distributed separately from the SDK core
-rather than built into the initial installation package. SHA-256 pinning is a
-design intent (solution.md D-3) and has not been verified on any platform yet.
+dictionary it is 16,146,104 B. It is distributed separately from the SDK core
+rather than built into the initial installation package. SHA-256 pins for all
+four files are recorded in [`models/models.manifest`](models/models.manifest)
+and verified by `python3 test/scripts/test_native_model_plugins.py`.
+
+## Native model plugin registry
+
+`wrappers/dart/lib/src/model_profile.dart` defines the plugin seam: a descriptor
+carries a stable id, `pp_ocr_major`, per-stage asset names plus SHA-256 pins,
+preprocessing constants, a decoder and explicit capability flags; the registry
+resolves exactly one plugin for the whole build. Selection is fixed by the
+`KYLIN_NATIVE_MODEL_PLUGIN` Dart environment constant (`--dart-define`), default
+`ppocr-v4`. There is no runtime engine switching and no C ABI change:
+`kylin_*_create` still takes caller-supplied paths and `kylin_ocr_recognize` is
+unchanged.
+
+- `ppocr-v4` — read-only compatibility baseline; committed assets and constants
+  verified against the C++ sources; available on desktop and mobile.
+- `ppocr-v6-{tiny,small,medium}` — registered desktop-first tiers. No obtainable
+  pinned ONNX assets or derived constants exist, so each resolves to
+  `SKIP-with-reason`; orientation is explicitly absent, never inherited from
+  the v2 cls model. Mobile keeps v4.
+- `example-non-ppocr` — registration example with no capabilities and no engine.
+
+A new native model joins by registering a descriptor, pinning its assets in
+`models/models.manifest` and passing the same conformance gate; consumers and
+the C ABI stay untouched.
 
 ## Engine parameters
 

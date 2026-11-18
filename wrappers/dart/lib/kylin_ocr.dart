@@ -5,10 +5,15 @@
 /// through Dart FFI. It performs type conversion, handle lifecycle and error
 /// mapping — nothing else:
 ///
-/// * no engine selection or fallback chain,
+/// * no runtime engine selection or fallback chain,
 /// * no system/cloud OCR providers,
-/// * no model profiles, prompt building or vendor response parsing,
+/// * no prompt building or vendor response parsing,
 /// * no model download or asset staging.
+///
+/// A build-time-selected native model plugin registry is exported alongside
+/// the binding. It resolves asset paths for the caller-supplied `*_create`
+/// calls and declares capabilities honestly; it never switches engines at
+/// runtime and never changes the C ABI.
 ///
 /// Those belong to the application or to the language-agnostic core. A missing
 /// native library is a hard error, never a cue to reimplement OCR in Dart.
@@ -30,3 +35,7 @@
 library kylin_ocr;
 
 export 'src/ffi/kylin_ocr_bindings.dart';
+export 'src/model_profile.dart';
+export 'src/model_profiles/example_plugin.dart';
+export 'src/model_profiles/v4_baseline.dart';
+export 'src/model_profiles/v6_desktop.dart';

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Guards the Dart wrapper's thin surface (TODO-013).
+"""Guards the Dart wrapper's thin surface (TODO-013, extended by TODO-019).
 
-The wrapper is FFI glue: type conversion, handle lifecycle and error mapping.
+The wrapper is FFI glue: type conversion, handle lifecycle and error mapping,
+plus the descriptor-only native model plugin registry selected at build time.
 This test fails closed when business logic creeps back in, because a single
 convenient `OcrEngine`/provider in one language wrapper is exactly how the
 bindings drifted apart in the first place.
@@ -15,7 +16,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DART = REPO_ROOT / "wrappers" / "dart"
 LIB = DART / "lib"
 
-ALLOWED_LIB_FILES = {"kylin_ocr.dart", "src/ffi/kylin_ocr_bindings.dart"}
+ALLOWED_LIB_FILES = {
+    "kylin_ocr.dart",
+    "src/ffi/kylin_ocr_bindings.dart",
+    # Descriptor-only plugin registry (TODO-019): no inference, no I/O.
+    "src/model_profile.dart",
+    "src/model_profiles/v4_baseline.dart",
+    "src/model_profiles/v6_desktop.dart",
+    "src/model_profiles/example_plugin.dart",
+}
 
 # A thin binding may depend on `ffi` (struct/path helpers) and `path`; anything
 # else in a wrapper is a business-logic smell (network, imaging, hashing).
@@ -50,7 +59,13 @@ class DartThinSurfaceTest(unittest.TestCase):
         exports = [line.strip() for line in
                    (LIB / "kylin_ocr.dart").read_text(encoding="utf-8").splitlines()
                    if line.strip().startswith("export ")]
-        self.assertEqual(exports, ["export 'src/ffi/kylin_ocr_bindings.dart';"])
+        self.assertEqual(exports, [
+            "export 'src/ffi/kylin_ocr_bindings.dart';",
+            "export 'src/model_profile.dart';",
+            "export 'src/model_profiles/example_plugin.dart';",
+            "export 'src/model_profiles/v4_baseline.dart';",
+            "export 'src/model_profiles/v6_desktop.dart';",
+        ])
 
     def test_the_package_declares_no_plugin_assets_or_heavy_deps(self):
         pubspec = (DART / "pubspec.yaml").read_text(encoding="utf-8")
@@ -71,14 +86,24 @@ class DartThinSurfaceTest(unittest.TestCase):
                          "business logic")
 
     def test_no_provider_or_engine_surface_survives_in_dart(self):
-        banned = ("MethodChannel", "OcrEngine", "OcrConfig", "OcrProvider",
-                  "ModelProfile")
+        banned = ("MethodChannel", "OcrEngine", "OcrConfig", "OcrProvider")
         for path in LIB.rglob("*.dart"):
             source = path.read_text(encoding="utf-8")
             for token in banned:
                 self.assertNotIn(token, source,
                                  "%s mentions `%s` — that belongs to the app or core"
                                  % (path.relative_to(REPO_ROOT), token))
+
+    def test_model_profile_files_are_descriptors_not_an_engine(self):
+        for relative in sorted(ALLOWED_LIB_FILES - {
+                "kylin_ocr.dart", "src/ffi/kylin_ocr_bindings.dart"}):
+            source = (LIB / relative).read_text(encoding="utf-8")
+            for token in ("dart:ffi", "DynamicLibrary", "dart:io", "recognize(",
+                          "package:http"):
+                self.assertNotIn(
+                    token, source,
+                    "%s contains engine/I/O code `%s`; the registry only "
+                    "resolves descriptors" % (relative, token))
 
     def test_a_missing_core_is_a_hard_error_not_a_pure_dart_path(self):
         source = (LIB / "src" / "ffi" / "kylin_ocr_bindings.dart").read_text(
