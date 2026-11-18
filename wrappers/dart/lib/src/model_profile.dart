@@ -105,7 +105,9 @@ class ModelPreprocessConstants {
 
   const ModelPreprocessConstants(this.status, this.values);
 
-  bool get isDerived => status == 'verified-against-core';
+  bool get isDerived =>
+      status == 'verified-against-core' ||
+      status == 'verified-against-official-config';
 
   Map<String, Object?> toJson() => <String, Object?>{
         'status': status,

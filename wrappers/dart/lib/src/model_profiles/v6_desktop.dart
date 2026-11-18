@@ -3,12 +3,11 @@ import '../model_profile.dart';
 /// PP-OCRv6 tiers as declared by the approved design (§4.5/§4.6 of
 /// `ocr-channel-benchmark-and-selection.md`).
 ///
-/// Official documentation publishes no ONNX asset or dictionary filename for
-/// iOS / Android / ohos, and no obtainable pinned asset for any target in this
-/// repository. All three tiers therefore stay `declaredWeightsMissing`: every
-/// stage has a null filename and null digest, constants are `notDerived`, and
-/// orientation is explicitly empty rather than inherited from the v4 cls
-/// model. Desktop is enabled first; mobile deliberately keeps the v4 baseline.
+/// `v6Small` is the first desktop tier: official PaddlePaddle ONNX assets and
+/// their derived constants are pinned under `core/local/models/v6/small/`.
+/// `v6Tiny` and `v6Medium` remain declared-but-unprovisioned and report an
+/// explicit skip; mobile keeps the v4 baseline. Orientation is never inherited
+/// from the v4 cls model — PP-OCRv6 uses separate optional orientation modules.
 const ModelPreprocessConstants _notDerived =
     ModelPreprocessConstants('notDerived', <String, Object?>{});
 
@@ -20,9 +19,28 @@ const ModelCapabilities _v6Capabilities = ModelCapabilities(
   vendorModelId: 'pp-ocr-v6',
 );
 
-const String _desktopFirstReason =
-    'no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not '
-    'derived; desktop tier disabled until a published asset is SHA-256 pinned';
+const String _unprovisionedReason =
+    'tier assets are not provisioned or SHA-256 pinned in this release';
+
+/// Derived from the official `det.inference.yml` / `rec.inference.yml` shipped
+/// with the upstream PaddlePaddle model cards. `verified-against-official-config`
+/// is distinct from the v4 `verified-against-core` status: the native core's
+/// shared det post-processing values were validated against this tier by E2E,
+/// but are not yet caller-configurable per plugin.
+const ModelPreprocessConstants _v6SmallPreprocess =
+    ModelPreprocessConstants('verified-against-official-config',
+        <String, Object?>{
+      'det.threshold': 0.2,
+      'det.boxThresh': 0.45,
+      'det.unclipRatio': 1.4,
+      'det.maxCandidates': 3000,
+      'det.mean': <double>[0.485, 0.456, 0.406],
+      'det.std': <double>[0.229, 0.224, 0.225],
+      'rec.height': 48,
+      'rec.maxWidth': 320,
+      'rec.classes': 18710,
+      'decoder': 'CTCHead',
+    });
 
 List<NativeModelPlugin> ppocrV6DesktopPlugins() {
   return const <NativeModelPlugin>[
@@ -33,7 +51,7 @@ List<NativeModelPlugin> ppocrV6DesktopPlugins() {
       tier: 'v6Tiny',
       platformFamilies: <String>['desktop'],
       status: ModelProfileStatus.declaredWeightsMissing,
-      skipReason: _desktopFirstReason,
+      skipReason: _unprovisionedReason,
       assets: <ModelStageAsset>[
         ModelStageAsset(id: 'det'),
         ModelStageAsset(id: 'rec'),
@@ -51,17 +69,36 @@ List<NativeModelPlugin> ppocrV6DesktopPlugins() {
       generation: 'PP-OCRv6',
       tier: 'v6Small',
       platformFamilies: <String>['desktop'],
-      status: ModelProfileStatus.declaredWeightsMissing,
-      skipReason: _desktopFirstReason,
+      status: ModelProfileStatus.available,
       assets: <ModelStageAsset>[
-        ModelStageAsset(id: 'det'),
-        ModelStageAsset(id: 'rec'),
-        ModelStageAsset(id: 'dict'),
+        ModelStageAsset(
+          id: 'det',
+          filename: 'v6/small/det.onnx',
+          sha256:
+              'd73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e',
+          bytes: 9880512,
+        ),
+        ModelStageAsset(
+          id: 'rec',
+          filename: 'v6/small/rec.onnx',
+          sha256:
+              '5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634',
+          bytes: 21159378,
+        ),
+        ModelStageAsset(
+          id: 'dict',
+          filename: 'v6/small/ppocr_keys_v6.txt',
+          sha256:
+              '769e7fa79bb297b5f18d8dbd149e364a45bc61f2b3f574e5ea836f0b261c23a6',
+          bytes: 93655,
+        ),
       ],
-      preprocess: _notDerived,
+      preprocess: _v6SmallPreprocess,
       decoder: 'CTCHead',
+      dictionary: 'ppocr_keys_v6.txt',
+      charCount: 18708,
       languageCoverage: '50 languages',
-      payloadBytes: 7700000,
+      payloadBytes: 31133545,
       capabilities: _v6Capabilities,
     ),
     NativeModelPlugin(
@@ -71,7 +108,7 @@ List<NativeModelPlugin> ppocrV6DesktopPlugins() {
       tier: 'v6Medium',
       platformFamilies: <String>['desktop'],
       status: ModelProfileStatus.declaredWeightsMissing,
-      skipReason: _desktopFirstReason,
+      skipReason: _unprovisionedReason,
       assets: <ModelStageAsset>[
         ModelStageAsset(id: 'det'),
         ModelStageAsset(id: 'rec'),

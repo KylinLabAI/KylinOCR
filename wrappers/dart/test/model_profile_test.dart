@@ -64,11 +64,10 @@ void main() {
       );
     });
 
-    test('unpinned v6 tiers report skip-with-reason, never a fabricated result', () {
+    test('unprovisioned v6 tiers report skip-with-reason, never a fabricated result', () {
       final NativeModelRegistry registry = buildRegistry();
       for (final String id in <String>[
         'ppocr-v6-tiny',
-        'ppocr-v6-small',
         'ppocr-v6-medium',
       ]) {
         final ModelResolution resolution = registry.resolve(
@@ -88,9 +87,33 @@ void main() {
       }
     });
 
-    test('v6 has no mobile claim; selected v6 does not fall back to v4', () {
+    test('v6Small desktop tier resolves from pinned official assets', () {
       final NativeModelRegistry registry = buildRegistry(
         selectedId: 'ppocr-v6-small',
+      );
+      final ModelResolution resolution = registry.resolveSelected(
+        modelRoot: '/models',
+        platformFamily: 'desktop',
+      );
+      expect(resolution.pluginId, 'ppocr-v6-small');
+      expect(resolution.available, isTrue);
+      expect(resolution.reason, isNull);
+      expect(resolution.assetPaths.length, 3);
+      expect(resolution.assetPaths['det'], '/models/v6/small/det.onnx');
+      expect(resolution.assetPaths['rec'], '/models/v6/small/rec.onnx');
+      expect(resolution.assetPaths['dict'],
+          '/models/v6/small/ppocr_keys_v6.txt');
+      final NativeModelPlugin plugin = registry.find('ppocr-v6-small')!;
+      expect(plugin.status, ModelProfileStatus.available);
+      expect(plugin.preprocess.isDerived, isTrue);
+      expect(plugin.assets.every((ModelStageAsset a) => a.isPinned), isTrue);
+      expect(plugin.charCount, 18708);
+      expect(plugin.capabilities.orientationModes, isEmpty);
+    });
+
+    test('v6 desktop tiers have no mobile claim; unprovisioned tier does not fall back', () {
+      final NativeModelRegistry registry = buildRegistry(
+        selectedId: 'ppocr-v6-tiny',
       );
       final ModelResolution mobile = registry.resolve(
         'ppocr-v6-small',
@@ -105,7 +128,7 @@ void main() {
         modelRoot: '/models',
         platformFamily: 'desktop',
       );
-      expect(selected.pluginId, 'ppocr-v6-small');
+      expect(selected.pluginId, 'ppocr-v6-tiny');
       expect(selected.available, isFalse);
       expect(selected.reason, startsWith('SKIP-with-reason: '));
     });

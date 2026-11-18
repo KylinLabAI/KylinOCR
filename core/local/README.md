@@ -188,10 +188,16 @@ unchanged.
 
 - `ppocr-v4` — read-only compatibility baseline; committed assets and constants
   verified against the C++ sources; available on desktop and mobile.
-- `ppocr-v6-{tiny,small,medium}` — registered desktop-first tiers. No obtainable
-  pinned ONNX assets or derived constants exist, so each resolves to
-  `SKIP-with-reason`; orientation is explicitly absent, never inherited from
-  the v2 cls model. Mobile keeps v4.
+- `ppocr-v6-small` — first enabled desktop tier. Official PaddlePaddle ONNX
+  assets, Apache-2.0 source, SHA-256 pins and constants derived from the
+  official `inference.yml` live under [`models/v6/small/`](models/v6/small/).
+  The descriptor's constants are *declared* from that official config; the
+  native core still applies its shared v4 det post-processing values, which
+  were validated against this tier by E2E but are not yet caller-configurable
+  per plugin. Orientation is explicitly absent, never inherited from the v2
+  cls model. Mobile keeps v4; there is no runtime switching.
+- `ppocr-v6-{tiny,medium}` — registered desktop-first tiers whose assets are not
+  provisioned/pinned in this release, so each resolves to `SKIP-with-reason`.
 - `example-non-ppocr` — registration example with no capabilities and no engine.
 
 A new native model joins by registering a descriptor, pinning its assets in
