@@ -1,3 +1,5 @@
+library;
+
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -11,7 +13,6 @@ import 'package:path/path.dart' as p;
 /// This file is FFI glue only: struct layout, handle lifecycle, type
 /// conversion and error mapping. Vendor profiles, HTTP, limits, audit and
 /// trace live in `core/cloud`; none of them are duplicated here.
-library;
 
 /// Layout of `KylinCloudBlock` from `core/cloud/include/kylin_cloud.h`.
 class KylinCloudBlockLayout {
@@ -88,33 +89,31 @@ class KylinCloudUsage {
       );
 }
 
-typedef _KylinCloudCreateNative = Pointer<Void> Function(
-  Pointer<Utf8>,
-  Int32,
-);
+typedef _KylinCloudCreateNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
+typedef _KylinCloudCreateDart = Pointer<Void> Function(Pointer<Utf8>, int);
 typedef _KylinCloudSetSinkNative = Int32 Function(
   Pointer<Void>,
   Pointer<NativeFunction<Void Function(Pointer<Void>, Pointer<Void>)>>,
   Pointer<Void>,
 );
-typedef _KylinCloudRecognizeNative = Int32 Function(
+typedef _KylinCloudSetSinkDart = int Function(
   Pointer<Void>,
-  Pointer<Uint8>,
-  Int32,
-  Pointer<Utf8>,
-  Int32,
-  Pointer<Utf8>,
-  Int32,
-  Int32,
-  Pointer<Void>,
-  Int32,
-  Pointer<Int32>,
+  Pointer<NativeFunction<Void Function(Pointer<Void>, Pointer<Void>)>>,
   Pointer<Void>,
 );
+typedef _KylinCloudRecognizeNative = Int32 Function(
+  Pointer<Void>, Pointer<Uint8>, Int32, Pointer<Utf8>, Int32, Pointer<Utf8>,
+  Int32, Int32, Pointer<Uint8>, Int32, Pointer<Int32>, Pointer<Uint8>);
+typedef _KylinCloudRecognizeDart = int Function(
+  Pointer<Void>, Pointer<Uint8>, int, Pointer<Utf8>, int, Pointer<Utf8>,
+  int, int, Pointer<Uint8>, int, Pointer<Int32>, Pointer<Uint8>);
 typedef _KylinCloudDestroyNative = Void Function(Pointer<Void>);
+typedef _KylinCloudDestroyDart = void Function(Pointer<Void>);
 typedef _KylinCloudLastErrorNative = Pointer<Utf8> Function();
 typedef _KylinCloudAbiVersionNative = Int32 Function();
+typedef _KylinCloudAbiVersionDart = int Function();
 typedef _KylinCloudResetErrorNative = Void Function();
+typedef _KylinCloudResetErrorDart = void Function();
 
 typedef KylinCloudAuditCallback = void Function(Pointer<Void> entry, Pointer<Void> userData);
 typedef KylinCloudTraceCallback = void Function(Pointer<Void> entry, Pointer<Void> userData);
@@ -128,14 +127,14 @@ class KylinCloudBindings {
 
   final String? _libDir;
   DynamicLibrary? _library;
-  _KylinCloudCreateNative? _create;
-  _KylinCloudSetSinkNative? _setAuditSink;
-  _KylinCloudSetSinkNative? _setTraceSink;
-  _KylinCloudRecognizeNative? _recognize;
-  _KylinCloudDestroyNative? _destroy;
+  _KylinCloudCreateDart? _create;
+  _KylinCloudSetSinkDart? _setAuditSink;
+  _KylinCloudSetSinkDart? _setTraceSink;
+  _KylinCloudRecognizeDart? _recognize;
+  _KylinCloudDestroyDart? _destroy;
   _KylinCloudLastErrorNative? _lastError;
-  _KylinCloudAbiVersionNative? _abiVersion;
-  _KylinCloudResetErrorNative? _resetError;
+  _KylinCloudAbiVersionDart? _abiVersion;
+  _KylinCloudResetErrorDart? _resetError;
   String _loadError = 'cloud library not loaded';
 
   static String _platformLib() => switch (Abi.current()) {
@@ -149,26 +148,26 @@ class KylinCloudBindings {
     if (_library != null) return true;
     final name = _platformLib();
     try {
-      final path = _libDir == null ? name : p.join(_libDir!, name);
+      final path = _libDir == null ? name : p.join(_libDir, name);
       final library = File(path).existsSync()
           ? DynamicLibrary.open(path)
           : DynamicLibrary.open(name);
       _create = library.lookupFunction<_KylinCloudCreateNative,
-          _KylinCloudCreateNative>('kylin_cloud_create');
+          _KylinCloudCreateDart>('kylin_cloud_create');
       _setAuditSink = library.lookupFunction<_KylinCloudSetSinkNative,
-          _KylinCloudSetSinkNative>('kylin_cloud_set_audit_sink');
+          _KylinCloudSetSinkDart>('kylin_cloud_set_audit_sink');
       _setTraceSink = library.lookupFunction<_KylinCloudSetSinkNative,
-          _KylinCloudSetSinkNative>('kylin_cloud_set_trace_sink');
+          _KylinCloudSetSinkDart>('kylin_cloud_set_trace_sink');
       _recognize = library.lookupFunction<_KylinCloudRecognizeNative,
-          _KylinCloudRecognizeNative>('kylin_cloud_recognize');
+          _KylinCloudRecognizeDart>('kylin_cloud_recognize');
       _destroy = library.lookupFunction<_KylinCloudDestroyNative,
-          _KylinCloudDestroyNative>('kylin_cloud_destroy');
+          _KylinCloudDestroyDart>('kylin_cloud_destroy');
       _lastError = library.lookupFunction<_KylinCloudLastErrorNative,
           _KylinCloudLastErrorNative>('kylin_cloud_last_error_message');
       _abiVersion = library.lookupFunction<_KylinCloudAbiVersionNative,
-          _KylinCloudAbiVersionNative>('kylin_cloud_abi_version');
+          _KylinCloudAbiVersionDart>('kylin_cloud_abi_version');
       _resetError = library.lookupFunction<_KylinCloudResetErrorNative,
-          _KylinCloudResetErrorNative>('kylin_cloud_reset_last_error');
+          _KylinCloudResetErrorDart>('kylin_cloud_reset_last_error');
       _library = library;
       return true;
     } on ArgumentError catch (error) {

@@ -67,4 +67,17 @@ internal object KylinNative {
 
     // rotation — kylin_image_rotate180
     external fun rotate180(rgb: ByteArray, width: Int, height: Int): ByteArray
+
+    // generic facade — kylin_ocr_facade.h
+    external fun facadeCatalog(): Array<String>
+    external fun facadeCreate(type: String, implementationId: String): Long
+    external fun facadeRecognize(
+        handle: Long,
+        rgb: ByteArray,
+        width: Int,
+        height: Int,
+        maxBlocks: Int,
+    ): Array<String>
+    external fun facadeDestroy(handle: Long)
+    external fun facadeLastError(): String
 }

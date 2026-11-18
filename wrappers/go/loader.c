@@ -10,7 +10,9 @@
 // the 17 public C-ABI entry points as plain functions.
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -235,4 +237,84 @@ const char *kylin_go_last_error(int module) {
     default:
         return "";
     }
+}
+
+/* --- generic OCR facade (TODO-021) --------------------------------------- */
+static kylin_lib g_facade_lib = NULL;
+static void *g_facade_count = NULL;
+static void *g_facade_describe = NULL;
+static void *g_facade_create = NULL;
+static void *g_facade_recognize = NULL;
+static void *g_facade_destroy = NULL;
+static void *g_facade_error = NULL;
+
+int kylin_go_facade_bind(const char *path) {
+    int missing = 0;
+    g_facade_lib = kylin_open(path);
+    if (!g_facade_lib) return 7;
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_catalog_count", &g_facade_count);
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_catalog_describe", &g_facade_describe);
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_engine_create", &g_facade_create);
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_engine_recognize", &g_facade_recognize);
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_engine_destroy", &g_facade_destroy);
+    missing += kylin_bind_one(g_facade_lib, "kylin_ocr_engine_last_error_message", &g_facade_error);
+    return missing;
+}
+
+int kylin_go_facade_count(void) {
+    return g_facade_count ? ((int (*)(void))g_facade_count)() : 0;
+}
+
+int kylin_go_facade_describe(int index, char *out, int capacity) {
+    if (!g_facade_describe) return 1;
+    unsigned char buffer[1024];
+    memset(buffer, 0, sizeof(buffer));
+    int rc = ((int (*)(int, void *))g_facade_describe)(index, buffer);
+    if (rc != 0) return rc;
+    const char *id = (const char *)buffer;
+    const char *type = (const char *)buffer + 96;
+    const char *reason = (const char *)buffer + 96 + 16 + 96 + 4 + 4;
+    snprintf(out, (size_t)capacity, "%s\x1f%s\x1f%s", id, type, reason);
+    return 0;
+}
+
+void *kylin_go_facade_create(const char *type, const char *id) {
+    if (!g_facade_create) return NULL;
+    unsigned char policy[64];
+    memset(policy, 0, sizeof(policy));
+    *(uint32_t *)policy = (uint32_t)sizeof(policy);
+    void *engine = NULL;
+    int rc = ((int (*)(const char *, const char *, void *, void **))g_facade_create)(
+        type, id, policy, &engine);
+    return rc == 0 ? engine : NULL;
+}
+
+int kylin_go_facade_recognize(void *engine, const uint8_t *rgb, int width, int height,
+                              char **out_texts, int max_blocks) {
+    if (!g_facade_recognize) return 1;
+    unsigned char *blocks = calloc((size_t)max_blocks, 1048);
+    int count = 0;
+    int rc = ((int (*)(void *, const uint8_t *, int, int, void *, void *, int, int *, void *))
+                  g_facade_recognize)(engine, rgb, width, height, NULL, blocks,
+                                      max_blocks, &count, NULL);
+    if (rc == 0) {
+        for (int i = 0; i < count; ++i) {
+            unsigned char *block = blocks + (size_t)i * 1048;
+            int text_len = *(int *)(block + 4 + 32 + 4 + 4);
+            if (text_len > 1023) text_len = 1023;
+            char *text = calloc((size_t)text_len + 1, 1);
+            memcpy(text, block + 4 + 32 + 4 + 4 + 4, (size_t)text_len);
+            out_texts[i] = text;
+        }
+    }
+    free(blocks);
+    return rc == 0 ? count : -rc;
+}
+
+void kylin_go_facade_destroy(void *engine) {
+    if (g_facade_destroy) ((void (*)(void *))g_facade_destroy)(engine);
+}
+
+const char *kylin_go_facade_last_error(void) {
+    return g_facade_error ? ((const char *(*)(void))g_facade_error)() : "";
 }

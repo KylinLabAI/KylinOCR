@@ -95,10 +95,11 @@ void main() {
       addTearDown(() => calloc.free(raw));
       (raw + KylinCloudBlockLayout.hasBboxOffset).cast<Int32>().value = 0;
       (raw + KylinCloudBlockLayout.hasConfidenceOffset).cast<Int32>().value = 0;
-      (raw + KylinCloudBlockLayout.textLenOffset).cast<Int32>().value = 2;
+      (raw + KylinCloudBlockLayout.textLenOffset).cast<Int32>().value = 3;
       final text = (raw + KylinCloudBlockLayout.textOffset).cast<Uint8>();
       text[0] = 0xE4;
       text[1] = 0xB8;
+      text[2] = 0xAD;
       final block = KylinCloudBlock.fromPointer(raw);
       expect(block.text, '中');
       expect(block.hasBbox, isFalse);

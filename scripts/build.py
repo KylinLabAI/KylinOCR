@@ -1846,6 +1846,17 @@ def _go_vet(stage):
     if not go:
         log("  go: go not on PATH — skipping `go vet` (the source package still ships)")
         return
+    try:
+        cgo = subprocess.run([go, "env", "CGO_ENABLED"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        cgo = os.environ.get("CGO_ENABLED", "")
+    if cgo == "0":
+        # Every Go file in this cgo binding is behind `//go:build cgo`; with cgo
+        # disabled `go vet ./...` finds no packages and exits 1. That is a host
+        # toolchain state, not a source failure: skip loudly, never fake a pass.
+        log("  go: CGO_ENABLED=0 — cgo-only binding has no packages to vet; skipping")
+        return
     run([go, "vet", "./..."], cwd=stage)
 
 
@@ -1894,6 +1905,8 @@ SWIFT_MODULE_HEADER_SOURCES = {
         "core/cloud/include/kylin_cloud.h",
     "include/kylin/common/kylin_abi.h":
         "core/local/common/include/kylin_abi.h",
+    "include/kylin/facade/kylin_ocr_facade.h":
+        "core/facade/include/kylin_ocr_facade.h",
 }
 
 # Path of the Swift package's C target (the module map + the staged headers).
@@ -3189,9 +3202,15 @@ def sample_toolchain_problem(lang, platform_slug):
     if lang == "rust" and not shutil.which("cargo"):
         return "no cargo on PATH"
     if lang == "go":
-        if not shutil.which("go"):
+        go = shutil.which("go")
+        if not go:
             return "no go on PATH"
-        if os.environ.get("CGO_ENABLED", "1").strip() in ("0", "false"):
+        try:
+            cgo = subprocess.run([go, "env", "CGO_ENABLED"], capture_output=True,
+                                 text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            cgo = os.environ.get("CGO_ENABLED", "1").strip()
+        if cgo in ("0", "false"):
             return "cgo is disabled (CGO_ENABLED=0); the go wrapper is a cgo binding"
     if lang == "node":
         if not shutil.which("node"):

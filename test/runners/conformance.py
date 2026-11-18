@@ -369,13 +369,17 @@ def _cloud_config(vendor: str) -> dict:
     """Build non-secret profile config for the core cloud C ABI."""
     contract = CLOUD_VENDOR_CONTRACTS[vendor]
     credential_env = contract["credential_env"]
-    if not (os.environ.get(credential_env) or os.environ.get("KYLIN_CLOUD_TOKEN")):
+    if not os.environ.get(credential_env) and os.environ.get("KYLIN_CLOUD_TOKEN"):
         credential_env = "KYLIN_CLOUD_TOKEN"
     endpoint = (os.environ.get(f"KYLIN_CLOUD_ENDPOINT_{vendor.upper()}")
                 or os.environ.get("KYLIN_CLOUD_ENDPOINT")
                 or contract["default_endpoint"]).rstrip("/")
     profile = os.environ.get(f"KYLIN_CLOUD_PROFILE_{vendor.upper()}", "")
-    model = profile if profile and not profile.startswith("http") else contract["default_model"]
+    # The profile env var is only an opt-in marker; the vendor model has its own
+    # override. Treating "core-profile" as a model name made the conformance
+    # gate depend on a fixture string instead of the contract default.
+    model = (os.environ.get(f"KYLIN_CLOUD_MODEL_{vendor.upper()}")
+             or contract["default_model"])
     config = {
         "vendor": vendor,
         "endpoint": endpoint,
