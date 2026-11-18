@@ -21,6 +21,8 @@ ALLOWED_LIB_FILES = {
     "src/ffi/kylin_ocr_bindings.dart",
     # TODO-020: thin FFI over the core cloud ABI; no vendor logic in Dart.
     "src/ffi/kylin_cloud_bindings.dart",
+    # TODO-021: thin FFI over the core generic facade; no OCR logic in Dart.
+    "src/facade.dart",
     # Descriptor-only plugin registry (TODO-019): no inference, no I/O.
     "src/model_profile.dart",
     "src/model_profiles/v4_baseline.dart",
@@ -64,6 +66,7 @@ class DartThinSurfaceTest(unittest.TestCase):
         self.assertEqual(exports, [
             "export 'src/ffi/kylin_ocr_bindings.dart';",
             "export 'src/ffi/kylin_cloud_bindings.dart';",
+            "export 'src/facade.dart';",
             "export 'src/model_profile.dart';",
             "export 'src/model_profiles/example_plugin.dart';",
             "export 'src/model_profiles/v4_baseline.dart';",
@@ -99,7 +102,8 @@ class DartThinSurfaceTest(unittest.TestCase):
 
     def test_model_profile_files_are_descriptors_not_an_engine(self):
         for relative in sorted(ALLOWED_LIB_FILES - {
-                "kylin_ocr.dart", "src/ffi/kylin_ocr_bindings.dart"}):
+                "kylin_ocr.dart", "src/ffi/kylin_ocr_bindings.dart",
+                "src/ffi/kylin_cloud_bindings.dart", "src/facade.dart"}):
             source = (LIB / relative).read_text(encoding="utf-8")
             for token in ("dart:ffi", "DynamicLibrary", "dart:io", "recognize(",
                           "package:http"):

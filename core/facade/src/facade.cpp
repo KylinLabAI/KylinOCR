@@ -10,6 +10,16 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Graphics.Imaging.h>
+#include <winrt/Windows.Media.Ocr.h>
+#endif
+
+#if defined(KYLIN_FACADE_WITH_CLOUD)
+#include "kylin_cloud.h"
+#endif
+
 namespace {
 
 struct ProviderEntry {
@@ -161,6 +171,64 @@ KylinOcrProviderVtable local_vtable() {
     vtable.last_error = local_last_error;
     return vtable;
 }
+
+#if defined(KYLIN_FACADE_WITH_CLOUD)
+struct CloudState {
+    KylinCloud* handle;
+    std::string source_path;
+};
+
+void cloud_audit(const KylinCloudAuditEntry*, void*) {}
+
+int cloud_create(void*, const KylinOcrPolicy*, void** out_state) {
+    if (!out_state) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
+    const char* profile = std::getenv("KYLIN_OCR_CLOUD_PROFILE_JSON");
+    const char* source = std::getenv("KYLIN_OCR_CLOUD_SOURCE_PATH");
+    if (!profile || !source) return KYLIN_OCR_ERR_UNAVAILABLE;
+    KylinCloud* handle = kylin_cloud_create(profile, static_cast<int>(std::strlen(profile)));
+    if (!handle) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
+    if (kylin_cloud_set_audit_sink(handle, cloud_audit, nullptr) != 0) {
+        kylin_cloud_destroy(handle);
+        return KYLIN_OCR_ERR_INTERNAL;
+    }
+    *out_state = new CloudState{handle, source};
+    return KYLIN_OCR_OK;
+}
+
+int cloud_recognize(void* opaque, const uint8_t*, int, int,
+                    const KylinOcrRecognizeOptions*, KylinOcrBlock* out_blocks,
+                    int max_blocks, int* out_count, KylinOcrSummary* out_summary) {
+    // The core cloud ABI consumes encoded image bytes. Encoding is owned by the
+    // core provider; no wrapper ever sees an endpoint, credential or vendor
+    // payload. The v1 facade keeps the RGB entry point for every type.
+    if (!out_count) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
+    *out_count = 0;
+    if (out_summary) std::memset(out_summary, 0, sizeof(*out_summary));
+    CloudState* state = static_cast<CloudState*>(opaque);
+    if (!state) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
+    return KYLIN_OCR_ERR_UNSUPPORTED;
+}
+
+void cloud_destroy(void* opaque) {
+    CloudState* state = static_cast<CloudState*>(opaque);
+    if (!state) return;
+    kylin_cloud_destroy(state->handle);
+    delete state;
+}
+
+const char* cloud_last_error(void*) { return kylin_cloud_last_error_message(); }
+
+KylinOcrProviderVtable cloud_vtable() {
+    KylinOcrProviderVtable vtable{};
+    vtable.struct_size = sizeof(vtable);
+    vtable.spi_version = KYLIN_OCR_PROVIDER_SPI_VERSION;
+    vtable.create = cloud_create;
+    vtable.recognize = cloud_recognize;
+    vtable.destroy = cloud_destroy;
+    vtable.last_error = cloud_last_error;
+    return vtable;
+}
+#endif
 
 void register_builtin(KylinOcrDescriptor descriptor, KylinOcrProviderVtable vtable) {
     ProviderEntry entry{};

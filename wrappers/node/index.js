@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const koffi = require('koffi');
+const { createFacade } = require('./facade');
 
 const OCR_TEXT_CAPACITY = 1024;
 const MODULES = ['kylin_cls', 'kylin_det', 'kylin_rec', 'kylin_ocr'];
@@ -409,4 +410,5 @@ module.exports = {
   OCR_TEXT_CAPACITY,
   KylinTextBox,
   KylinOcrResult,
+  createFacade,
 };

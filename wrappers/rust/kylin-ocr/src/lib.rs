@@ -17,6 +17,8 @@
 //! # Ok::<(), kylin_ocr::Error>(())
 //! ```
 
+pub mod facade;
+
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::fmt;
 use std::path::{Path, PathBuf};

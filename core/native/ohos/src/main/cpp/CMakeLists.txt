@@ -133,6 +133,8 @@ set(REC_INCLUDE ${OCR_DIR}/rec/include)
 set(REC_SRC     ${OCR_DIR}/rec/src/kylin_rec.cpp)
 set(OCR_INCLUDE ${OCR_DIR}/include)
 set(OCR_SRC     ${OCR_DIR}/src/kylin_ocr.cpp)
+set(FACADE_INCLUDE ${CORE_LOCAL_DIR}/../facade/include)
+set(FACADE_SRC     ${CORE_LOCAL_DIR}/../facade/src/facade.cpp)
 
 # --- Shared settings block: identical compile/link contract for all bridges ---
 #   libace_napi.z.so   — NAPI runtime
@@ -188,3 +190,21 @@ target_include_directories(ocr_napi PRIVATE
     ${KYLIN_NAPI_INCLUDES}
 )
 target_link_libraries(ocr_napi PUBLIC ${KYLIN_NAPI_LIBS})
+
+# generic facade bridge
+add_library(facade_napi SHARED
+    kylin_facade_napi.cpp
+    ${FACADE_SRC}
+    ${OCR_SRC}
+    ${DET_SRC}
+    ${REC_SRC}
+    ${COMMON_SRC}
+)
+target_include_directories(facade_napi PRIVATE
+    ${FACADE_INCLUDE}
+    ${OCR_INCLUDE}
+    ${DET_INCLUDE}
+    ${REC_INCLUDE}
+    ${KYLIN_NAPI_INCLUDES}
+)
+target_link_libraries(facade_napi PUBLIC ${KYLIN_NAPI_LIBS})

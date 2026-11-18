@@ -10,6 +10,20 @@
 // Uint8Array, requires width + height) or an OHOS PixelMap (width/height are
 // then ignored). Rotation is core compute: callers use `nativeOcr.rotate180`.
 
+declare module 'libfacade_napi.so' {
+  export const facadeCatalog: () => string[];
+  export const facadeCreate: (type: string, implementationId: string) => bigint;
+  export const facadeRecognize: (
+    handle: bigint,
+    rgb: Uint8Array,
+    width: number,
+    height: number,
+    maxBlocks: number,
+  ) => string[];
+  export const facadeDestroy: (handle: bigint) => void;
+  export const facadeLastError: () => string;
+}
+
 declare module 'libcls_napi.so' {
   import { image } from '@kit.ImageKit';
 

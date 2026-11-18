@@ -21,5 +21,6 @@ module CKylinOCR {
     header "include/kylin/ocr/kylin_ocr.h"
     header "include/kylin/cloud/kylin_cloud.h"
     header "include/kylin/common/kylin_abi.h"
+    header "include/kylin/facade/kylin_ocr_facade.h"
     export *
 }

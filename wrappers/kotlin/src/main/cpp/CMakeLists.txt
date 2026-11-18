@@ -40,9 +40,10 @@ set(KYLIN_INCLUDE_DIRS
     ${KYLIN_CORE_DIR}/include/kylin/rec
     ${KYLIN_CORE_DIR}/include/kylin/ocr
     ${KYLIN_CORE_DIR}/include/kylin/common
+    ${KYLIN_CORE_DIR}/include/kylin/facade
 )
 
-foreach(_module cls det rec ocr)
+foreach(_module cls det rec ocr ocr_facade)
     set(_lib "${KYLIN_CORE_DIR}/lib/libkylin_${_module}.so")
     if(NOT EXISTS "${_lib}")
         message(FATAL_ERROR
@@ -105,7 +106,7 @@ if(KYLINMASK_LIB)
 endif()
 
 # --- JNI bridge ------------------------------------------------------------
-add_library(kylin_ocr_jni SHARED kylin_jni.cpp)
+add_library(kylin_ocr_jni SHARED kylin_jni.cpp facade_jni.cpp)
 
 target_include_directories(kylin_ocr_jni PRIVATE
     ${KYLIN_INCLUDE_DIRS}
@@ -120,6 +121,7 @@ target_link_libraries(kylin_ocr_jni
     kylin_det
     kylin_rec
     kylin_ocr
+    kylin_ocr_facade
     onnxruntime
     ${log-lib}
 )
