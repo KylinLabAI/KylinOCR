@@ -51,11 +51,10 @@ class ManifestContractTests(unittest.TestCase):
             self.assertEqual(sha256(asset), pin["sha256"], f"{stage} digest drift")
             self.assertEqual(asset.stat().st_size, pin["bytes"], f"{stage} size drift")
 
-    def test_v6_tiers_are_declared_but_unpinned(self) -> None:
+    def test_unprovisioned_v6_tiers_are_declared_but_unpinned(self) -> None:
         tiers = self.payload["plugins"]
         for plugin_id, tier in (
             ("ppocr-v6-tiny", "v6Tiny"),
-            ("ppocr-v6-small", "v6Small"),
             ("ppocr-v6-medium", "v6Medium"),
         ):
             entry = tiers[plugin_id]
@@ -69,6 +68,33 @@ class ManifestContractTests(unittest.TestCase):
                 self.assertIsNone(entry["stages"][stage]["sha256"])
             self.assertIn(
                 "SKIP-with-reason", self.payload["profiles"][tier]["reason"])
+
+    def test_v6_small_pins_match_the_official_assets(self) -> None:
+        entry = self.payload["plugins"]["ppocr-v6-small"]
+        self.assertEqual(entry["status"], "available")
+        self.assertEqual(entry["constants_status"],
+                         "verified-against-official-config")
+        self.assertEqual(entry["platform_families"], ["desktop"])
+        self.assertEqual(entry["capabilities"]["orientationModes"], [])
+        self.assertEqual(entry["char_count"], 18708)
+        self.assertEqual(entry["source"]["license"], "apache-2.0")
+        for stage, pin in entry["stages"].items():
+            asset = MODELS / pin["filename"]
+            self.assertTrue(asset.is_file(), f"missing v6 asset {asset}")
+            self.assertEqual(sha256(asset), pin["sha256"], f"v6 {stage} digest drift")
+            self.assertEqual(asset.stat().st_size, pin["bytes"],
+                             f"v6 {stage} size drift")
+        profile = self.payload["profiles"]["v6Small"]
+        self.assertEqual(profile["status"], "ready")
+        for stage in ("det", "rec", "dict"):
+            self.assertTrue((MODELS / profile[stage]).is_file())
+        dict_text = (MODELS / "v6/small/ppocr_keys_v6.txt").read_text(
+            encoding="utf-8")
+        self.assertEqual(len(dict_text.splitlines()), 18708)
+        golden = json.loads((SDK_ROOT / "test" / "runners" / "golden.json")
+                            .read_text(encoding="utf-8"))
+        self.assertTrue(golden["localAi"]["v6Small"],
+                        "v6Small needs a provisioned conformance golden")
 
     def test_selection_is_build_time_only(self) -> None:
         selection = self.payload["selection"]
@@ -105,6 +131,8 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn("defaultPluginId = 'ppocr-v4'", contract)
         for pin in self.payload["plugins"]["ppocr-v4"]["stages"].values():
             self.assertIn(pin["sha256"], v4)
+        for pin in self.payload["plugins"]["ppocr-v6-small"]["stages"].values():
+            self.assertIn(pin["sha256"], v6)
         for plugin_id in ("ppocr-v6-tiny", "ppocr-v6-small", "ppocr-v6-medium"):
             self.assertIn(plugin_id, v6)
         self.assertIn("example-non-ppocr", example)
@@ -141,13 +169,18 @@ class ConformanceLaneTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copy2(MANIFEST, root / "models.manifest")
             (root / "kylin_ocr.dll").write_bytes(b"probe-only")
-            for pin in manifest["plugins"]["ppocr-v4"]["stages"].values():
-                asset = root / pin["filename"]
-                asset.parent.mkdir(parents=True, exist_ok=True)
-                asset.write_bytes(b"probe-only")
+            for plugin in manifest["plugins"].values():
+                for pin in plugin.get("stages", {}).values():
+                    filename = pin.get("filename")
+                    if not filename:
+                        continue
+                    asset = root / filename
+                    asset.parent.mkdir(parents=True, exist_ok=True)
+                    asset.write_bytes(b"probe-only")
             runner = CONF.LocalAiRunner(root, root)
             self.assertEqual(runner.probe("ppocr-v4"), (True, ""))
-            for tier in CONF.TIERS:
+            self.assertEqual(runner.probe("v6Small"), (True, ""))
+            for tier in ("v6Tiny", "v6Medium"):
                 available, reason = runner.probe(tier)
                 self.assertFalse(available)
                 self.assertIn("declared-weights-missing", reason)

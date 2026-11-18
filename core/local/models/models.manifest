@@ -88,13 +88,21 @@
     "ppocr-v6-small": {
       "generation": "PP-OCRv6",
       "pp_ocr_major": 6,
-      "status": "declared-weights-missing",
+      "status": "available",
       "tier": "v6Small",
       "platform_families": ["desktop"],
       "decoder": "CTCHead",
+      "dictionary": "ppocr_keys_v6.txt",
+      "char_count": 18708,
       "language_coverage": "50 languages",
-      "payload_bytes": 7700000,
-      "constants_status": "notDerived",
+      "payload_bytes": 31133545,
+      "constants_status": "verified-against-official-config",
+      "source": {
+        "license": "apache-2.0",
+        "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx",
+        "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx",
+        "provenance": "core/local/models/v6/small/README.md"
+      },
       "capabilities": {
         "hasBbox": true,
         "hasConfidence": true,
@@ -106,9 +114,21 @@
         "vendorModelId": "pp-ocr-v6"
       },
       "stages": {
-        "det": {"filename": null, "sha256": null, "bytes": null},
-        "rec": {"filename": null, "sha256": null, "bytes": null},
-        "dict": {"filename": null, "sha256": null, "bytes": null}
+        "det": {
+          "filename": "v6/small/det.onnx",
+          "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+          "bytes": 9880512
+        },
+        "rec": {
+          "filename": "v6/small/rec.onnx",
+          "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+          "bytes": 21159378
+        },
+        "dict": {
+          "filename": "v6/small/ppocr_keys_v6.txt",
+          "sha256": "769e7fa79bb297b5f18d8dbd149e364a45bc61f2b3f574e5ea836f0b261c23a6",
+          "bytes": 93655
+        }
       }
     },
     "ppocr-v6-medium": {
@@ -166,21 +186,20 @@
     },
     "v6Tiny": {
       "status": "declared-weights-missing",
-      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
+      "reason": "SKIP-with-reason: tier assets are not provisioned or SHA-256 pinned in this release",
       "det": null,
       "rec": null,
       "dict": null
     },
     "v6Small": {
-      "status": "declared-weights-missing",
-      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
-      "det": null,
-      "rec": null,
-      "dict": null
+      "status": "ready",
+      "det": "v6/small/det.onnx",
+      "rec": "v6/small/rec.onnx",
+      "dict": "v6/small/ppocr_keys_v6.txt"
     },
     "v6Medium": {
       "status": "declared-weights-missing",
-      "reason": "SKIP-with-reason: no obtainable pinned PP-OCRv6 ONNX asset or dictionary; constants not derived",
+      "reason": "SKIP-with-reason: tier assets are not provisioned or SHA-256 pinned in this release",
       "det": null,
       "rec": null,
       "dict": null
