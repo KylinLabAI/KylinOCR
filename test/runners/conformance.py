@@ -50,7 +50,7 @@ import device_harness  # noqa: E402  (sibling module, shared fixture rules)
 DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles"
 DEFAULT_GOLDEN = HERE / "golden.json"
 TIERS = ("v6Tiny", "v6Small", "v6Medium")
-VENDORS = ("deepseek", "glm")
+VENDORS = ("deepseek", "glm", "qwen")
 
 STATUS_PASS = "PASS"
 STATUS_FAIL = "FAIL"
@@ -73,9 +73,16 @@ class Observation:
     text: str = ""
     latency_ms: int = 0
     orientation: str | None = None
+    provider_id: str = ""
+    vendor_model_id: str = ""
+    capabilities: dict | None = None
+    token_usage: dict | None = None
+    audit: dict | None = None
+    trace: list | None = None
+    trace_id: str = ""
 
     def as_dict(self) -> dict:
-        return {
+        payload = {
             "status": self.status,
             "reason": self.reason,
             "selected_channel": self.selected_channel,
@@ -85,6 +92,12 @@ class Observation:
             "latency_ms": self.latency_ms,
             "orientation": self.orientation,
         }
+        for key in ("provider_id", "vendor_model_id", "capabilities",
+                    "token_usage", "audit", "trace", "trace_id"):
+            value = getattr(self, key)
+            if value:
+                payload[key] = value
+        return payload
 
 
 def _sha256(path: Path) -> str:
@@ -332,60 +345,174 @@ class LocalAiRunner(ChannelRunner):
         )
 
 
+CLOUD_VENDOR_CONTRACTS = {
+    "deepseek": {
+        "default_endpoint": "https://api.deepseek.com",
+        "default_model": "deepseek-flash",
+        "credential_env": "DEEPSEEK_API_KEY",
+    },
+    "glm": {
+        "default_endpoint": "https://open.bigmodel.cn",
+        "default_model": "glm-ocr",
+        "credential_env": "GLM_API_KEY",
+    },
+    "qwen": {
+        # Qwen workspaces are regional; no usable global endpoint exists.
+        "default_endpoint": "",
+        "default_model": "qwen3.5-ocr",
+        "credential_env": "DASHSCOPE_API_KEY",
+    },
+}
+
+
+def _cloud_config(vendor: str) -> dict:
+    """Build non-secret profile config for the core cloud C ABI."""
+    contract = CLOUD_VENDOR_CONTRACTS[vendor]
+    credential_env = contract["credential_env"]
+    if not (os.environ.get(credential_env) or os.environ.get("KYLIN_CLOUD_TOKEN")):
+        credential_env = "KYLIN_CLOUD_TOKEN"
+    endpoint = (os.environ.get(f"KYLIN_CLOUD_ENDPOINT_{vendor.upper()}")
+                or os.environ.get("KYLIN_CLOUD_ENDPOINT")
+                or contract["default_endpoint"]).rstrip("/")
+    profile = os.environ.get(f"KYLIN_CLOUD_PROFILE_{vendor.upper()}", "")
+    model = profile if profile and not profile.startswith("http") else contract["default_model"]
+    config = {
+        "vendor": vendor,
+        "endpoint": endpoint,
+        "model": model,
+        "credentialEnvVar": credential_env,
+        "allowList": [],  # filled with the resolved fixture path in run()
+    }
+    if vendor == "glm" and os.environ.get("KYLIN_GLM_AUTH_SCHEME", "bearer").lower() in (
+            "raw", "raw_key", "rawkey"):
+        config["authScheme"] = "raw"
+    if vendor == "qwen":
+        config["minPixels"] = int(os.environ.get("QWEN_MIN_PIXELS", "3072"))
+        config["maxPixels"] = int(os.environ.get("QWEN_MAX_PIXELS", "8388608"))
+    if endpoint.startswith("http://127.0.0.1") or endpoint.startswith(
+            "http://localhost") or endpoint.startswith("http://[::1]"):
+        config["allowLoopbackHttp"] = True
+    return config
+
+
 class CloudRunner(ChannelRunner):
-    """The cloud lane, one cell per vendor. Synthetic fixtures only."""
+    """Cloud cells. All vendor work is delegated to `libkylin_cloud`.
+
+    The harness supplies only non-secret profile configuration, the synthetic
+    image path and environment credentials. Requests, responses, limits,
+    audit and trace are core-owned; no vendor logic exists in this runner.
+    """
 
     channel = "cloud"
 
     def keys(self) -> list[str]:
         return list(VENDORS)
 
-    def __init__(self, synthetic_root: Path):
+    def __init__(self, synthetic_root: Path, cloud_class=None):
         self.synthetic_root = synthetic_root
+        self._cloud_class = cloud_class
+        self.last_audit: dict | None = None
+        self.last_trace: list = []
+
+    def _cloud(self):
+        if self._cloud_class is not None:
+            return self._cloud_class
+        sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))
+        from kylin_ocr import KylinCloud  # noqa: PLC0415 - optional dependency
+        return KylinCloud
 
     def probe(self, key: str) -> tuple[bool, str]:
-        if not os.environ.get("KYLIN_CLOUD_ENDPOINT"):
-            return False, "KYLIN_CLOUD_ENDPOINT is not set"
-        if not os.environ.get("KYLIN_CLOUD_TOKEN"):
-            return False, "KYLIN_CLOUD_TOKEN is not set"
+        if key not in CLOUD_VENDOR_CONTRACTS:
+            return False, f"unknown cloud vendor {key}"
         if not os.environ.get(f"KYLIN_CLOUD_PROFILE_{key.upper()}"):
-            return False, f"no vendor profile for {key}; set KYLIN_CLOUD_PROFILE_{key.upper()}"
+            return False, (f"no vendor profile for {key}; set "
+                           f"KYLIN_CLOUD_PROFILE_{key.upper()}")
+        if not _cloud_config(key)["endpoint"]:
+            return False, (f"no endpoint for {key}; set KYLIN_CLOUD_ENDPOINT_{key.upper()} "
+                           "(Qwen requires a regional workspace endpoint)")
+        contract = CLOUD_VENDOR_CONTRACTS[key]
+        if not os.environ.get("KYLIN_CLOUD_TOKEN") and not os.environ.get(
+                contract["credential_env"]):
+            return False, (f"no credential for {key}; set {contract['credential_env']} "
+                           "or KYLIN_CLOUD_TOKEN")
+        if self._cloud_class is None:
+            sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))
+            from kylin_ocr import cloud_available  # noqa: PLC0415 - optional dep
+            if not cloud_available():
+                return False, "libkylin_cloud is unavailable or lacks the C ABI"
         return True, ""
 
     def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
+        self.last_audit = None
+        self.last_trace = []
         try:
-            fixture.image.resolve().relative_to(self.synthetic_root.resolve())
+            resolved = fixture.image.resolve()
+            resolved.relative_to(self.synthetic_root.resolve())
         except ValueError as exc:
             raise RuntimeError(
                 "SKIP-with-reason: fixture is not synthetic; the cloud lane refuses "
                 "real images (privacy allow-list)") from exc
-        if not os.environ.get(f"KYLIN_CLOUD_PROFILE_{key.upper()}"):
-            raise RuntimeError(f"no vendor profile for {key}")
-        boundary = uuid.uuid4().hex
-        image = fixture.image.read_bytes()
-        body = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; "
-            f"filename=\"{fixture.image.name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-        ).encode() + image + f"\r\n--{boundary}--\r\n".encode()
-        request = urllib.request.Request(
-            os.environ["KYLIN_CLOUD_ENDPOINT"].rstrip("/") + "/recognize",
-            data=body,
-            headers={
-                "Authorization": f"Bearer {os.environ['KYLIN_CLOUD_TOKEN']}",
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-            },
-        )
+        available, reason = self.probe(key)
+        if not available:
+            raise RuntimeError(f"SKIP-with-reason: {reason}")
+
+        config = _cloud_config(key)
+        config["allowList"] = [str(resolved)]
+        suffix = fixture.image.suffix.lower()
+        mime = {".png": "image/png", ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg", ".gif": "image/gif",
+                ".webp": "image/webp", ".pdf": "application/pdf"}.get(suffix)
+        if mime is None:
+            raise RuntimeError(f"SKIP-with-reason: unsupported fixture type {suffix}")
+
+        def audit(entry):
+            self.last_audit = dict(entry)
+
+        def trace(entry):
+            self.last_trace.append(dict(entry))
+
         started = time.monotonic()
-        with urllib.request.urlopen(request, timeout=300) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        cloud = self._cloud()(config)
+        try:
+            cloud.set_audit_sink(audit)
+            cloud.set_trace_sink(trace)
+            pdf_page_count = -1
+            if mime == "application/pdf":
+                # The SDK does not parse PDFs. PDF cells need an explicit page
+                # count to enforce the documented GLM 100-page limit.
+                pdf_page_count = int(os.environ.get("KYLIN_PDF_PAGE_COUNT", "0"))
+                if pdf_page_count <= 0:
+                    raise RuntimeError(
+                        "SKIP-with-reason: PDF cell needs KYLIN_PDF_PAGE_COUNT 1..100")
+            result = cloud.recognize(
+                fixture.image.read_bytes(), mime, str(resolved),
+                pdf_page_count=pdf_page_count)
+        finally:
+            cloud.close()
         latency = int((time.monotonic() - started) * 1000)
-        blocks = payload.get("blocks", [])
+
+        blocks = result.get("blocks", [])
+        usage = result.get("usage", {})
+        if not isinstance(blocks, list):
+            raise ValueError("core cloud result has no block list")
+        capabilities = {
+            "has_bbox": any(bool(block.get("has_bbox")) for block in blocks),
+            "has_confidence": any(bool(block.get("has_confidence")) for block in blocks),
+            "supports_pdf": key == "glm",
+        }
         return Observation(
             status=STATUS_PASS,
             selected_channel=self.channel,
             blocks=len(blocks),
             text="\n".join(str(block.get("text", "")) for block in blocks),
             latency_ms=latency,
+            provider_id=key,
+            vendor_model_id=config["model"],
+            capabilities=capabilities,
+            token_usage=usage or None,
+            audit=self.last_audit,
+            trace=self.last_trace or None,
+            trace_id=(self.last_audit or {}).get("trace_id", ""),
         )
 
 
@@ -488,7 +615,13 @@ def _row_observation(runner: ChannelRunner, key: str,
     except Exception as exc:  # noqa: BLE001 - a failed cell is a FAIL with a reason
         text = str(exc)
         skip = text.startswith("SKIP-with-reason:")
-        return Observation(status=STATUS_SKIP if skip else STATUS_FAIL, reason=text)
+        audit = getattr(runner, "last_audit", None)
+        return Observation(
+            status=STATUS_SKIP if skip else STATUS_FAIL,
+            reason=text,
+            audit=dict(audit) if audit else None,
+            trace_id=audit.get("trace_id", "") if audit else "",
+        )
     attribution = runner.check_attribution(observation)
     if attribution:
         observation.status = STATUS_FAIL

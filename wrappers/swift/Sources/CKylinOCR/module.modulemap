@@ -19,6 +19,7 @@ module CKylinOCR {
     header "include/kylin/det/kylin_det.h"
     header "include/kylin/rec/kylin_rec.h"
     header "include/kylin/ocr/kylin_ocr.h"
+    header "include/kylin/cloud/kylin_cloud.h"
     header "include/kylin/common/kylin_abi.h"
     export *
 }

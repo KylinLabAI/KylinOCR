@@ -7,6 +7,7 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kylin_ocr/src/ffi/kylin_cloud_bindings.dart';
 import 'package:kylin_ocr/src/ffi/kylin_ocr_bindings.dart';
 
 void main() {
@@ -74,6 +75,35 @@ void main() {
       expect(box.x, orderedEquals(<double>[0.5, 1.5, 2.5, 3.5]));
       expect(box.y, orderedEquals(<double>[4.5, 5.5, 6.5, 7.5]));
       expect(box.score, closeTo(0.75, 1e-6));
+    });
+  });
+
+  group('KylinCloud ABI layout', () {
+    test('matches the C structs', () {
+      expect(KylinCloudBlockLayout.bboxOffset, 0);
+      expect(KylinCloudBlockLayout.confidenceOffset, 16);
+      expect(KylinCloudBlockLayout.hasBboxOffset, 20);
+      expect(KylinCloudBlockLayout.hasConfidenceOffset, 24);
+      expect(KylinCloudBlockLayout.textLenOffset, 28);
+      expect(KylinCloudBlockLayout.textOffset, 32);
+      expect(KylinCloudBlockLayout.structBytes, 1056);
+      expect(sizeOf<Int64>() * 3, 24);
+    });
+
+    test('keeps capability flags and exact text length', () {
+      final raw = calloc<Uint8>(KylinCloudBlockLayout.structBytes);
+      addTearDown(() => calloc.free(raw));
+      (raw + KylinCloudBlockLayout.hasBboxOffset).cast<Int32>().value = 0;
+      (raw + KylinCloudBlockLayout.hasConfidenceOffset).cast<Int32>().value = 0;
+      (raw + KylinCloudBlockLayout.textLenOffset).cast<Int32>().value = 2;
+      final text = (raw + KylinCloudBlockLayout.textOffset).cast<Uint8>();
+      text[0] = 0xE4;
+      text[1] = 0xB8;
+      final block = KylinCloudBlock.fromPointer(raw);
+      expect(block.text, '中');
+      expect(block.hasBbox, isFalse);
+      expect(block.hasConfidence, isFalse);
+      expect(block.bbox, orderedEquals(<double>[0, 0, 0, 0]));
     });
   });
 }

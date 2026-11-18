@@ -187,6 +187,47 @@ set(COMMON_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/common/include)
 # Common source (unified local-file logger, skills/logger-architect contract)
 set(COMMON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/common/src/kylin_log.cpp)
 
+# --- Optional cloud module (TODO-020) ---
+# Cloud is additive: offline-only consumers build exactly the four local
+# libraries above. A CURL/TLS backend is required for `kylin_cloud_*`; when it
+# is absent the target is not built and wrappers report an unavailable core
+# library instead of falling back to a language-level HTTP client.
+set(CLOUD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../cloud)
+find_package(CURL QUIET)
+if(CURL_FOUND)
+    add_library(kylin_cloud ${KYLIN_CORE_LIB_TYPE}
+        ${CLOUD_DIR}/src/kylin_cloud.cpp
+        ${CLOUD_DIR}/src/http_client.cpp
+    )
+    target_include_directories(kylin_cloud PRIVATE
+        ${CLOUD_DIR}/include
+        ${COMMON_INCLUDE}
+        ${CURL_INCLUDE_DIRS}
+    )
+    target_compile_definitions(kylin_cloud PRIVATE KYLIN_CLOUD_WITH_CURL)
+    target_link_libraries(kylin_cloud ${CURL_LIBRARIES})
+    if(APPLE)
+        find_library(FOUNDATION_LIB Foundation)
+        if(FOUNDATION_LIB)
+            target_link_libraries(kylin_cloud ${FOUNDATION_LIB})
+        endif()
+        set_target_properties(kylin_cloud PROPERTIES
+            INSTALL_RPATH "@loader_path"
+            INSTALL_RPATH_USE_LINK_PATH FALSE
+            BUILD_WITH_INSTALL_RPATH FALSE
+            MACOSX_RPATH ON
+        )
+    endif()
+    install(TARGETS kylin_cloud
+        LIBRARY DESTINATION lib
+        ARCHIVE DESTINATION lib
+        RUNTIME DESTINATION lib
+    )
+    install(DIRECTORY ${CLOUD_DIR}/include/ DESTINATION include/kylin/cloud)
+else()
+    message(STATUS "CURL/TLS backend not found; libkylin_cloud will not be built")
+endif()
+
 # Module paths (new folder structure)
 set(CLS_DIR       ${CMAKE_CURRENT_SOURCE_DIR}/RotationDetect/PaddleDetect/cls)
 set(OCR_DIR       ${CMAKE_CURRENT_SOURCE_DIR}/OCR/PaddleOCR)

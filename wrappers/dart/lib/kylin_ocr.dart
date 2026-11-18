@@ -6,9 +6,13 @@
 /// mapping — nothing else:
 ///
 /// * no runtime engine selection or fallback chain,
-/// * no system/cloud OCR providers,
-/// * no prompt building or vendor response parsing,
+/// * no system OCR provider and no automatic cloud fallback,
+/// * no vendor logic, HTTP client, prompt building or response parsing,
 /// * no model download or asset staging.
+///
+/// Cloud OCR is an explicit C ABI call into `core/cloud`: the optional
+/// [KylinCloudBindings] only marshals profile JSON, image bytes and output
+/// structs. All vendor contracts, limits, audit and trace stay in core.
 ///
 /// A build-time-selected native model plugin registry is exported alongside
 /// the binding. It resolves asset paths for the caller-supplied `*_create`
@@ -35,6 +39,7 @@
 library kylin_ocr;
 
 export 'src/ffi/kylin_ocr_bindings.dart';
+export 'src/ffi/kylin_cloud_bindings.dart';
 export 'src/model_profile.dart';
 export 'src/model_profiles/example_plugin.dart';
 export 'src/model_profiles/v4_baseline.dart';
