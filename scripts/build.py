@@ -1890,6 +1890,8 @@ SWIFT_MODULE_HEADER_SOURCES = {
         "core/local/OCR/PaddleOCR/rec/include/kylin_rec.h",
     "include/kylin/ocr/kylin_ocr.h":
         "core/local/OCR/PaddleOCR/include/kylin_ocr.h",
+    "include/kylin/cloud/kylin_cloud.h":
+        "core/cloud/include/kylin_cloud.h",
     "include/kylin/common/kylin_abi.h":
         "core/local/common/include/kylin_abi.h",
 }

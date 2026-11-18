@@ -33,7 +33,7 @@ KylinOCR/
 ├── core/            # standalone package (zero wrapper dependency; C ABI / prebuilt lib)
 │   ├── native/      #   per-platform system OCR (ios/macos/android/ohos/windows)
 │   ├── local/       #   cross-platform C/C++ shared core (cls/det/rec/ocr)
-│   └── cloud/       #   cloud OCR (placeholder)
+│   └── cloud/       #   optional cloud OCR C ABI (DeepSeek/GLM/Qwen)
 ├── wrappers/        # thin per-language packages, delegate to core/cpp
 ├── examples/        # integration demos (core_only_cpp, dart_with_core)
 ├── test/            # centralized tests (core + wrappers layered)
@@ -56,7 +56,7 @@ wrappers are just convenience bindings over it.
 | Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | Thin FFI binding (type conversion, handle lifecycle, error mapping only) |
 | Use Python                                        | `wrappers/python` (import `kylin_ocr`) | Thin `ctypes` binding; point `KYLIN_OCR_LIB_DIR` at a core asset |
 | Are interop-only from another language            | `wrappers/<lang>/`              | Thin channel + delegation layer, headers included     |
-| Don't want on-device inference at all            | cloud API (optional)            | Your own HTTP call in the app — the SDK ships no provider |
+| Don't want on-device inference at all            | `core/cloud` C ABI (optional)   | Core-owned DeepSeek/GLM/Qwen adapters; wrappers only bind `kylin_cloud_*` |
 
 Decision flow:
 
@@ -65,8 +65,8 @@ Decision flow:
 2. **In a Flutter app?** → `wrappers/dart` — a thin FFI binding over the native
    core (see `examples/dart_with_core` for the direct-FFI path).
 3. **Everywhere else (Python/Java/Swift)?** → the matching `wrappers/<lang>/`.
-4. **Prefer remote processing?** → make your own HTTPS call in the app; the SDK
-   ships no cloud provider.
+4. **Prefer remote processing?** → opt into `libkylin_cloud` and call the
+   `kylin_cloud_*` C ABI directly or through a thin wrapper binding.
 
 ## Documentation
 

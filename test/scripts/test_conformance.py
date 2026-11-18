@@ -116,7 +116,8 @@ class MatrixTests(BaseCase):
         self.assertEqual(conf.LocalAiRunner(None, self.tmp).keys(), list(conf.TIERS))
         self.assertEqual(conf.CloudRunner(self.tmp).keys(), list(conf.VENDORS))
         self.assertEqual(len(conf.TIERS), 3)
-        self.assertEqual(len(conf.VENDORS), 2)
+        self.assertEqual(len(conf.VENDORS), 3)
+        self.assertIn("qwen", conf.VENDORS)
 
     def test_all_cells_reported_and_skips_never_pass(self):
         runners = [
@@ -126,12 +127,12 @@ class MatrixTests(BaseCase):
         ]
         code, out, _ = self.run_cli(runners)
         report = self.load_report()
-        # All six cells skipped: the report is complete (so the matrix is
+        # All seven cells skipped: the report is complete (so the matrix is
         # visible) but the run measured nothing, so it must not exit zero.
         self.assertEqual(code, 1)
-        self.assertEqual(len(report["cells"]), 1 + 3 + 2)
+        self.assertEqual(len(report["cells"]), 1 + 3 + 3)
         self.assertEqual(report["summary"]["PASS"], 0)
-        self.assertEqual(report["summary"]["SKIP"], 6)
+        self.assertEqual(report["summary"]["SKIP"], 7)
         self.assertIn("SKIP-with-reason: no assets", out)
 
     def test_probe_skip_reason_is_preserved(self):
@@ -385,21 +386,149 @@ class ProbeTests(BaseCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             online, reason = conf.CloudRunner(self.tmp).probe("deepseek")
         self.assertFalse(online)
-        self.assertIn("KYLIN_CLOUD_ENDPOINT", reason)
+        self.assertIn("KYLIN_CLOUD_PROFILE_DEEPSEEK", reason)
 
         env = {"KYLIN_CLOUD_ENDPOINT": "http://127.0.0.1:9",
                "KYLIN_CLOUD_TOKEN": "t", "KYLIN_CLOUD_PROFILE_DEEPSEEK": "p"}
         with mock.patch.dict(os.environ, env, clear=True):
-            online, reason = conf.CloudRunner(self.tmp / "synthetic").probe("deepseek")
+            online, reason = conf.CloudRunner(
+                self.tmp / "synthetic", cloud_class=object).probe("deepseek")
         self.assertTrue(online, reason)
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaises(RuntimeError) as caught:
-                conf.CloudRunner(self.tmp / "synthetic").run("deepseek", self._fixture())
+                conf.CloudRunner(self.tmp / "synthetic", cloud_class=object).run(
+                    "deepseek", self._fixture())
         self.assertIn("SKIP-with-reason", str(caught.exception))
+
+    def test_qwen_requires_a_regional_workspace_endpoint(self):
+        env = {"KYLIN_CLOUD_TOKEN": "t", "KYLIN_CLOUD_PROFILE_QWEN": "p"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            online, reason = conf.CloudRunner(self.tmp).probe("qwen")
+        self.assertFalse(online)
+        self.assertIn("KYLIN_CLOUD_ENDPOINT_QWEN", reason)
+
+        env["KYLIN_CLOUD_ENDPOINT_QWEN"] = \
+            "https://ws.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+        with mock.patch.dict(os.environ, env, clear=True):
+            online, reason = conf.CloudRunner(
+                self.tmp, cloud_class=object).probe("qwen")
+        self.assertTrue(online, reason)
 
     def _fixture(self):
         bundle = conf.device_harness.scan_fixtures(self.fixtures, cases="ALL")
         return bundle.fixtures[0]
+
+
+class CoreCloudContractTests(BaseCase):
+    """CI verifies profile config only; the core owns all vendor protocol work."""
+
+    def setUp(self):
+        super().setUp()
+        self.synthetic = self.tmp / "synthetic"
+        self.synthetic.mkdir()
+        make_png(self.synthetic / "alpha.png")
+        (self.synthetic / "alpha.txt").write_text("hello", encoding="utf-8")
+        self.fixture = conf.device_harness.scan_fixtures(
+            self.synthetic, cases="ALL").fixtures[0]
+
+    class FakeCloud:
+        instances = []
+
+        def __init__(self, profile):
+            self.profile = profile
+            self.audit_sink = None
+            self.trace_sink = None
+            CoreCloudContractTests.FakeCloud.instances.append(self)
+
+        def set_audit_sink(self, callback):
+            self.audit_sink = callback
+
+        def set_trace_sink(self, callback):
+            self.trace_sink = callback
+
+        def recognize(self, image_bytes, mime, source_path, pdf_page_count=-1):
+            self.audit_sink({
+                "provider": self.profile["vendor"],
+                "timestamp": "2026-11-18T00:00:00Z",
+                "source_path": source_path,
+                "trace_id": "abc123",
+            })
+            self.trace_sink({"step": "vendor_http", "action": "exit",
+                             "result": "success", "status_code": 200})
+            return {
+                "blocks": [{
+                    "text": "core text", "bbox": [0, 0, 0, 0],
+                    "confidence": 0.0, "has_bbox": False,
+                    "has_confidence": False,
+                }],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1,
+                          "total_tokens": 3},
+            }
+
+        def close(self):
+            pass
+
+    def _run(self, vendor, extra_env=None):
+        CoreCloudContractTests.FakeCloud.instances = []
+        env = {
+            "KYLIN_CLOUD_ENDPOINT": "http://127.0.0.1:9",
+            "KYLIN_CLOUD_TOKEN": "test-token",
+            f"KYLIN_CLOUD_PROFILE_{vendor.upper()}": "core-profile",
+        }
+        env.update(extra_env or {})
+        with mock.patch.dict(os.environ, env, clear=True):
+            observation = conf.CloudRunner(
+                self.synthetic, cloud_class=self.FakeCloud).run(vendor, self.fixture)
+        return observation, self.FakeCloud.instances[-1]
+
+    def test_deepseek_profile_is_core_owned_and_reports_no_geometry(self):
+        observation, cloud = self._run("deepseek")
+        self.assertEqual(cloud.profile["vendor"], "deepseek")
+        self.assertEqual(cloud.profile["endpoint"], "http://127.0.0.1:9")
+        self.assertEqual(cloud.profile["model"], "deepseek-flash")
+        self.assertEqual(cloud.profile["credentialEnvVar"], "KYLIN_CLOUD_TOKEN")
+        self.assertEqual([Path(p).name for p in cloud.profile["allowList"]],
+                         ["alpha.png"])
+        self.assertEqual(observation.text, "core text")
+        self.assertFalse(observation.capabilities["has_bbox"])
+        self.assertEqual(observation.token_usage["total_tokens"], 3)
+        self.assertEqual(observation.audit["provider"], "deepseek")
+        self.assertEqual(observation.trace[0]["step"], "vendor_http")
+
+    def test_glm_profile_selects_raw_auth_and_pdf_capability(self):
+        _, cloud = self._run("glm", {"KYLIN_GLM_AUTH_SCHEME": "raw"})
+        self.assertEqual(cloud.profile["model"], "glm-ocr")
+        self.assertEqual(cloud.profile["authScheme"], "raw")
+
+    def test_qwen_profile_uses_regional_endpoint_and_pixel_options(self):
+        _, cloud = self._run("qwen", {
+            "KYLIN_CLOUD_ENDPOINT_QWEN":
+                "https://ws.example.com/compatible-mode/v1",
+        })
+        self.assertEqual(cloud.profile["endpoint"],
+                         "https://ws.example.com/compatible-mode/v1")
+        self.assertEqual(cloud.profile["model"], "qwen3.5-ocr")
+        self.assertEqual(cloud.profile["minPixels"], 3072)
+        self.assertEqual(cloud.profile["maxPixels"], 8388608)
+
+    def test_loopback_http_requires_an_explicit_profile_flag(self):
+        _, cloud = self._run("deepseek")
+        self.assertTrue(cloud.profile["allowLoopbackHttp"])
+
+        env = dict(os.environ)
+        env["KYLIN_CLOUD_ENDPOINT"] = "http://api.example.com"
+        with mock.patch.dict(os.environ, env, clear=True):
+            config = conf._cloud_config("deepseek")
+        self.assertNotIn("allowLoopbackHttp", config)
+
+    def test_no_profile_contains_a_secret_value(self):
+        for vendor in conf.VENDORS:
+            with self.subTest(vendor=vendor):
+                _, cloud = self._run(vendor)
+                serialised = json.dumps(cloud.profile).lower()
+                self.assertNotIn("secret", serialised)
+                self.assertNotIn("password", serialised)
+                self.assertNotIn("\"apiKey\"", serialised)
 
 
 class ReportPathTests(BaseCase):

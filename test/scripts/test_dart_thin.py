@@ -19,6 +19,8 @@ LIB = DART / "lib"
 ALLOWED_LIB_FILES = {
     "kylin_ocr.dart",
     "src/ffi/kylin_ocr_bindings.dart",
+    # TODO-020: thin FFI over the core cloud ABI; no vendor logic in Dart.
+    "src/ffi/kylin_cloud_bindings.dart",
     # Descriptor-only plugin registry (TODO-019): no inference, no I/O.
     "src/model_profile.dart",
     "src/model_profiles/v4_baseline.dart",
@@ -61,6 +63,7 @@ class DartThinSurfaceTest(unittest.TestCase):
                    if line.strip().startswith("export ")]
         self.assertEqual(exports, [
             "export 'src/ffi/kylin_ocr_bindings.dart';",
+            "export 'src/ffi/kylin_cloud_bindings.dart';",
             "export 'src/model_profile.dart';",
             "export 'src/model_profiles/example_plugin.dart';",
             "export 'src/model_profiles/v4_baseline.dart';",

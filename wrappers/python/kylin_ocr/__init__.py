@@ -24,12 +24,12 @@ __all__ = [
     "KylinOcr", "KylinCls", "KylinDet", "KylinRec",
     "KylinOcrResult", "KylinTextBox", "rotate180",
     "last_ocr_error", "last_cls_error", "last_det_error", "last_rec_error",
-    "set_lib_dir",
+    "set_lib_dir", "KylinCloud", "last_cloud_error", "cloud_available",
 ]
 
 _LIB_DIR = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
 _libs = {"kylin_ocr": None, "kylin_cls": None,
-         "kylin_det": None, "kylin_rec": None}
+         "kylin_det": None, "kylin_rec": None, "kylin_cloud": None}
 
 
 def set_lib_dir(path):
@@ -448,3 +448,209 @@ class KylinRec:
 
 def last_rec_error():
     return _rec_lib().kylin_rec_last_error_message().decode("utf-8", "replace")
+
+
+# --- optional cloud channel (kylin_cloud.h) ---
+#
+# This is FFI glue only. Profiles, HTTP, limits, audit and trace are owned by
+# core/cloud. The Python wrapper never constructs a vendor request itself.
+
+class KylinCloudBlock(ctypes.Structure):
+    _fields_ = [
+        ("bbox", ctypes.c_float * 4),
+        ("confidence", ctypes.c_float),
+        ("has_bbox", ctypes.c_int),
+        ("has_confidence", ctypes.c_int),
+        ("text_len", ctypes.c_int),
+        ("text", ctypes.c_char * 1024),
+    ]
+
+
+class KylinCloudUsage(ctypes.Structure):
+    _fields_ = [
+        ("prompt_tokens", ctypes.c_longlong),
+        ("completion_tokens", ctypes.c_longlong),
+        ("total_tokens", ctypes.c_longlong),
+    ]
+
+
+class KylinCloudAuditEntry(ctypes.Structure):
+    _fields_ = [
+        ("provider", ctypes.c_char_p),
+        ("timestamp", ctypes.c_char_p),
+        ("source_path", ctypes.c_char_p),
+        ("trace_id", ctypes.c_char_p),
+    ]
+
+
+class KylinCloudTraceEntry(ctypes.Structure):
+    _fields_ = [
+        ("step", ctypes.c_char_p),
+        ("action", ctypes.c_char_p),
+        ("result", ctypes.c_char_p),
+        ("trace_id", ctypes.c_char_p),
+        ("url", ctypes.c_char_p),
+        ("error_type", ctypes.c_char_p),
+        ("duration_ms", ctypes.c_int),
+        ("status_code", ctypes.c_int),
+    ]
+
+
+_AUDIT_CB = ctypes.CFUNCTYPE(None, ctypes.POINTER(KylinCloudAuditEntry), ctypes.c_void_p)
+_TRACE_CB = ctypes.CFUNCTYPE(None, ctypes.POINTER(KylinCloudTraceEntry), ctypes.c_void_p)
+
+
+def _cloud_lib():
+    lib = _load("kylin_cloud")
+    if not hasattr(lib, "_wrapped"):
+        lib.kylin_cloud_create.restype = ctypes.c_void_p
+        lib.kylin_cloud_create.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        lib.kylin_cloud_set_audit_sink.restype = ctypes.c_int
+        lib.kylin_cloud_set_audit_sink.argtypes = [
+            ctypes.c_void_p, _AUDIT_CB, ctypes.c_void_p,
+        ]
+        lib.kylin_cloud_set_trace_sink.restype = ctypes.c_int
+        lib.kylin_cloud_set_trace_sink.argtypes = [
+            ctypes.c_void_p, _TRACE_CB, ctypes.c_void_p,
+        ]
+        lib.kylin_cloud_recognize.restype = ctypes.c_int
+        lib.kylin_cloud_recognize.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int,
+            ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+            ctypes.c_int, ctypes.POINTER(KylinCloudBlock), ctypes.c_int,
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(KylinCloudUsage),
+        ]
+        lib.kylin_cloud_destroy.restype = None
+        lib.kylin_cloud_destroy.argtypes = [ctypes.c_void_p]
+        lib.kylin_cloud_last_error_message.restype = ctypes.c_char_p
+        lib.kylin_cloud_last_error_message.argtypes = []
+        lib.kylin_cloud_abi_version.restype = ctypes.c_int
+        lib.kylin_cloud_abi_version.argtypes = []
+        lib.kylin_cloud_reset_last_error.restype = None
+        lib.kylin_cloud_reset_last_error.argtypes = []
+        lib._wrapped = True
+    return lib
+
+
+def cloud_available():
+    """Whether a staged `libkylin_cloud` with the expected ABI is available."""
+    try:
+        return int(_cloud_lib().kylin_cloud_abi_version()) >= 1
+    except Exception:
+        return False
+
+
+def last_cloud_error():
+    return _cloud_lib().kylin_cloud_last_error_message().decode("utf-8", "replace")
+
+
+class KylinCloud:
+    """Thin ctypes binding for one `KylinCloud*` profile handle."""
+
+    def __init__(self, profile):
+        """Create a profile from a dict of non-secret configuration values."""
+        import json
+
+        lib = _cloud_lib()
+        encoded = json.dumps(profile, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self._handle = lib.kylin_cloud_create(encoded, len(encoded))
+        if not self._handle:
+            raise RuntimeError("kylin_cloud_create failed: %s" % last_cloud_error())
+        self._audit_callback = None
+        self._trace_callback = None
+
+    def set_audit_sink(self, callback):
+        lib = _cloud_lib()
+
+        def sink(entry, _user_data):
+            value = entry.contents
+            callback({
+                "provider": value.provider.decode("utf-8", "replace"),
+                "timestamp": value.timestamp.decode("utf-8", "replace"),
+                "source_path": value.source_path.decode("utf-8", "replace"),
+                "trace_id": value.trace_id.decode("utf-8", "replace"),
+            })
+
+        self._audit_callback = _AUDIT_CB(sink)
+        rc = lib.kylin_cloud_set_audit_sink(self._handle, self._audit_callback, None)
+        if rc != 0:
+            raise RuntimeError("kylin_cloud_set_audit_sink failed: %s"
+                               % last_cloud_error())
+
+    def set_trace_sink(self, callback):
+        lib = _cloud_lib()
+
+        def sink(entry, _user_data):
+            value = entry.contents
+            callback({
+                "step": value.step.decode("utf-8", "replace") if value.step else "",
+                "action": value.action.decode("utf-8", "replace") if value.action else "",
+                "result": value.result.decode("utf-8", "replace") if value.result else "",
+                "trace_id": value.trace_id.decode("utf-8", "replace"),
+                "url": value.url.decode("utf-8", "replace") if value.url else "",
+                "error_type": (value.error_type.decode("utf-8", "replace")
+                               if value.error_type else ""),
+                "duration_ms": value.duration_ms,
+                "status_code": value.status_code,
+            })
+
+        self._trace_callback = _TRACE_CB(sink)
+        rc = lib.kylin_cloud_set_trace_sink(self._handle, self._trace_callback, None)
+        if rc != 0:
+            raise RuntimeError("kylin_cloud_set_trace_sink failed: %s"
+                               % last_cloud_error())
+
+    def recognize(self, image_bytes, mime, source_path, pdf_page_count=-1,
+                  max_blocks=256):
+        """Recognise one synthetic image through the configured core profile."""
+        lib = _cloud_lib()
+        data = (ctypes.c_uint8 * max(len(image_bytes), 1)).from_buffer_copy(
+            image_bytes or b"\0")
+        out = (KylinCloudBlock * max_blocks)()
+        count = ctypes.c_int(0)
+        usage = KylinCloudUsage(-1, -1, -1)
+        rc = lib.kylin_cloud_recognize(
+            self._handle, data, len(image_bytes), _enc(mime), len(_enc(mime)),
+            _enc(source_path), len(_enc(source_path)), pdf_page_count,
+            out, max_blocks, ctypes.byref(count), ctypes.byref(usage))
+        if rc != 0:
+            raise RuntimeError("kylin_cloud_recognize failed: %s" % last_cloud_error())
+        blocks = []
+        for i in range(count.value):
+            block = out[i]
+            text = bytes(block.text[:block.text_len])
+            blocks.append({
+                "text": text.decode("utf-8", "replace"),
+                "bbox": [block.bbox[j] for j in range(4)],
+                "confidence": block.confidence,
+                "has_bbox": bool(block.has_bbox),
+                "has_confidence": bool(block.has_confidence),
+            })
+        return {
+            "blocks": blocks,
+            "usage": {
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                "total_tokens": usage.total_tokens,
+            },
+        }
+
+    def close(self):
+        handle = getattr(self, "_handle", None)
+        if handle:
+            _cloud_lib().kylin_cloud_destroy(handle)
+            self._handle = None
+        self._audit_callback = None
+        self._trace_callback = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass

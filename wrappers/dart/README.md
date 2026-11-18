@@ -57,3 +57,12 @@ Getting the native pieces:
 A missing core library is a hard error — it is never a cue to implement OCR in
 Dart. See `examples/dart_with_core` in the SDK repo for a runnable direct-FFI
 demo, and `samples/` for the E2E sample apps.
+
+## Optional cloud C ABI
+
+`KylinCloudBindings` is a thin binding over `libkylin_cloud`. It marshals a
+non-secret profile JSON, image bytes, MIME/source path and caller-allocated
+output structs. The vendor profile, HTTPS request, response parsing, documented
+limits, synthetic allow-list, audit and trace all live in `core/cloud`; this
+package contains no cloud business logic and performs no automatic fallback.
+A cloud call requires an explicitly staged `libkylin_cloud` with a TLS backend.
