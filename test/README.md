@@ -1,0 +1,68 @@
+# KylinOCR test tooling
+
+## Manual release performance report (TODO-022)
+
+`runners/release_performance.py` writes one **human-triggered** performance
+report per release. It is intentionally not registered in CI, a merge gate or an
+automatic release script: a report is a decision aid, not a correctness proof, a
+CI gate or a runtime engine selector for apps.
+
+### Command
+
+```bash
+python3 test/runners/release_performance.py \
+  --release v0.1.0 \
+  --dataset-manifest "$TMPDIR/KylinOCR/dataset/dataset.manifest.json" \
+  --output "$TMPDIR/KylinOCR/releases/v0.1.0" \
+  --prior-report "$TMPDIR/KylinOCR/releases/v0.0.9/release-performance.json" \
+  --confirm-manual
+```
+
+There are no defaults for the dataset, output directory or prior report. All
+four arguments and `--confirm-manual` are mandatory; omitting any of them, a
+required pin or the confirmation stops the run with a named error **before any
+engine is created**. Cloud rows need the separate `--allow-cloud` opt-in, device
+rows need `--allow-devices`; neither happens without its flag.
+
+### Prerequisites and pins
+
+- Python 3. PNG/PPM/RGB fixtures need only the standard library; `Pillow` is
+  additionally required for `.jpg` / `.jpeg` fixtures in an approved export.
+- A core build exporting `libkylin_ocr_facade.*`, reachable through
+  `KYLIN_OCR_LIB_DIR`. The facade catalog is the only engine source.
+- An approved dataset export accepted by `dataset_intake.py`: schema `1.0`,
+  `review_status: approved`, reviewer and ISO-8601 `review_time`. Its version,
+  image hashes, fixture hash and approval state become report pins.
+- Required environment pins: `KYLIN_CORE_VERSION`, `KYLIN_TOOLCHAIN`.
+  Optional: `KYLIN_DEVICE` (default `host/<os>/<arch>`),
+  `KYLIN_RELEASE_MANIFEST` (JSON map of staged asset names to byte sizes),
+  `KYLIN_SCORE_DIR` (one score JSON per descriptor id, named
+  `<type>--<implementation>.json`).
+- SDK version comes from `VERSION`, git SHA from `git rev-parse HEAD`, model pin
+  from the dataset manifest, vendor pins from descriptor capabilities.
+
+### Measurement protocol
+
+Every executable descriptor runs the same fixture set: one warm-up pass, then
+five measured passes. Engine creation time is reported separately and is not
+included in per-image latency. Each row carries per-image samples plus p50, p95,
+throughput, peak resident memory, CPU time, raw CER/WER (`summary.raw` only) and
+cloud token/cost metadata when supplied. Missing values are always
+`n/a (<reason>)`; server-side resource usage is
+`n/a (server side not measured)`. Cloud rows never contain keys, tokens,
+secrets, credential values or raw image paths.
+
+### Output and trend rules
+
+`--output` receives `release-performance.json` (`schema_version` `1.0`) and
+`release-performance.md`. Comparison with `--prior-report` is keyed by
+descriptor id and fixture hash. A missing or invalid prior report produces a
+baseline with every trend `not comparable`. Thresholds: p95 worse by >10% or
+CER worse by >0.01 absolute is `regressed`; p95 better by ≥10% or CER better by
+≥0.01 absolute with no threshold regression is `improved`; otherwise `stable`;
+different pins or fixture hash is `not comparable`. The recommendation names
+the descriptor ids needing further performance work. Link the Markdown report
+from the release notes manually; no CI automation performs the link.
+
+Skipped, `n/a (...)`, `not comparable`, failed and `regressed` rows are distinct
+states: none of them implies a correctness verdict.
