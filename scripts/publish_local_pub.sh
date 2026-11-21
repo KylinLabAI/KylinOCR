@@ -7,12 +7,12 @@
 # source via path:/git:.
 #
 # Usage:
-#   ./scripts/publish_local_pub.sh                # use PUB_HOSTED_URL or localhost:8080
-#   PUB_HOSTED_URL=http://localhost:8080 ./scripts/publish_local_pub.sh
+#   ./scripts/publish_local_pub.sh                # use PUB_HOSTED_URL or localhost:9920
+#   PUB_HOSTED_URL=http://localhost:9920 ./scripts/publish_local_pub.sh
 #
 # The hosted source can be:
 #   - an in-network private pub registry (recommended for real consumption), or
-#   - a local pub_server on :8080 (dev-only).
+#   - a local pub_server on :9920 (dev-only).
 #
 # NOTE on pub_server: the reference `pub_server` package predates Dart null
 # safety, so `dart pub global activate pub_server` may fail on modern SDKs.
@@ -23,8 +23,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DART_PKG="$REPO_ROOT/wrappers/dart"
 
-# Resolve the hosted URL: env > flag default > localhost:8080.
-HOSTED_URL="${PUB_HOSTED_URL:-http://localhost:8080}"
+# Resolve the hosted URL: env > flag default > localhost:9920.
+HOSTED_URL="${PUB_HOSTED_URL:-http://localhost:9920}"
 
 echo "[pub] repo root:    $REPO_ROOT"
 echo "[pub] dart package: $DART_PKG"
