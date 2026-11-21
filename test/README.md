@@ -1,4 +1,31 @@
-# KylinOCR test tooling
+# KylinOCR test suite map
+
+All test automation lives under a top-level `test/` tree of **peer suites**.
+Each suite owns one runner entry and points at its native case home; cases are
+not duplicated into the peer directories.
+
+| Suite | Native case home | Runner entry |
+|---|---|---|
+| `test/unit/` | `test/scripts/test_*.py` (build-script gates), `test/core/run_test.py` | `python3 scripts/build.py test`; `python3 test/core/run_test.py regression` |
+| `test/integration/` | `test/runners/conformance.py`, `test/scripts/test_binding_coverage.py`, `test/scripts/test_abi_contract.py` | `python3 test/runners/conformance.py` |
+| `test/e2e/` | `test/e2e/cases.py`, `test/e2e/fixtures.py`, `test/e2e/golden.json` | `python3 scripts/build.py test --e2e-langs cpp` (delegates to `test/e2e/run_e2e.py`) |
+| `test/performance/` | `test/runners/release_performance.py`, `test/runners/benchmark_report.py`, `test/core/case_lists/benchmark.txt` | manual report command below; not a CI gate |
+| `test/fixtures/` | `test/fixtures/`, `test/core/testfiles/`, `test/e2e/golden.json`, `test/runners/golden.json` | consumed by the suites above |
+| `test/tools/` | `test/runners/dataset_intake.py`, `test/runners/selection_loop.py`, `test/runners/device_harness.py`, `test/core/compare_text.py` | imported by the suites above |
+
+The existing native homes (`test/core/`, `test/scripts/`, `test/runners/`,
+`test/e2e/`, `test/case_lists/`) remain the implementation locations. The peer
+directories (`unit/`, `integration/`, `performance/`, `fixtures/`, `tools/`) are
+discovery maps with their own short READMEs — no case was moved and no runner
+discovery path changed.
+
+## Performance decision
+
+`test/performance/` is declared as the **manual release performance** contract.
+Its evidence is the human-triggered report described below, not an automatic
+threshold gate. No suite claims coverage it cannot provide: the report is a
+decision aid, and its `regressed` / `improved` / `stable` / `not comparable`
+rows are performance observations, not correctness verdicts.
 
 ## Manual release performance report (TODO-022)
 
