@@ -346,6 +346,7 @@ target_include_directories(kylin_ocr_facade PRIVATE
 target_link_libraries(kylin_ocr_facade kylin_ocr)
 if(TARGET kylin_cloud)
     target_link_libraries(kylin_ocr_facade kylin_cloud)
+    target_include_directories(kylin_ocr_facade PRIVATE ${CLOUD_DIR}/include)
     target_compile_definitions(kylin_ocr_facade PRIVATE KYLIN_FACADE_WITH_CLOUD)
 endif()
 if(APPLE)

@@ -2933,10 +2933,23 @@ _DARWIN_ALLOWED_DEP_PREFIXES = (
     "/usr/lib/", "/System/Library/", "/System/iOSSupport/",
 )
 
+# Third-party stacks (e.g. MacPorts CURL/libidn2) link GNU libiconv, which
+# exports `_libiconv`; macOS's same-named libiconv exports only `_iconv`. Bundle
+# the GNU copy under a distinct install name so it cannot shadow the system one
+# that other bundled libs (libunistring/libintl) depend on.
+_DARWIN_RENAMED_BUNDLES = {"libiconv.2.dylib": "libgnuiconv.2.dylib"}
+
 
 def darwin_dep_needs_rewrite(dep_path):
     """True when `dep_path` is a baked-in absolute path that must become `@rpath/<name>`."""
     return not str(dep_path).strip().startswith(_DARWIN_ALLOWED_DEP_PREFIXES)
+
+
+def darwin_renamed_old_reference(dep_path):
+    """True for an @rpath reference to a lib we bundle under a different name."""
+    prefix = "@rpath/"
+    return (str(dep_path).startswith(prefix)
+            and Path(dep_path).name in _DARWIN_RENAMED_BUNDLES)
 
 
 def parse_otool_listing(output):
@@ -3039,22 +3052,32 @@ def _fix_darwin_rpaths(stage_dir, km_root, onnx_libdir):
         if own_id and own_id != "@rpath/" + lib.name:
             _darwin_tool("install_name_tool", ["-id", "@rpath/" + lib.name, str(lib)])
         for dep_path in deps:
-            if not darwin_dep_needs_rewrite(dep_path):
+            if not (darwin_dep_needs_rewrite(dep_path)
+                    or darwin_renamed_old_reference(dep_path)):
                 continue
             name = Path(dep_path).name
-            _darwin_tool("install_name_tool",
-                         ["-change", dep_path, "@rpath/" + name, str(lib)])
-            dest = lib_dir / name
+            bundle_name = _DARWIN_RENAMED_BUNDLES.get(name, name)
+            if dep_path != "@rpath/" + bundle_name:
+                _darwin_tool("install_name_tool",
+                             ["-change", dep_path, "@rpath/" + bundle_name, str(lib)])
+            dest = lib_dir / bundle_name
             if dest.exists():
                 continue
-            source = _find_dep_file(name, search_dirs)
+            # Prefer the exact file otool named: a same-named dependency sitting
+            # in a fixed search dir may be a different ABI/source. Only fall back
+            # to basename search when the absolute path is gone (e.g. a prior
+            # @rpath reference whose original build-machine path is unknown).
+            absolute = Path(dep_path)
+            source = absolute if absolute.is_file() and absolute.name == name else None
+            if source is None:
+                source = _find_dep_file(name, search_dirs)
             if source is None:
                 fail("darwin: dependency '%s' (of %s) was not found in %s — bundle it "
                      "or declare it, but never leave a build-machine path"
                      % (dep_path, lib.name, [str(d) for d in search_dirs if d]))
             copy2(source, dest)
             os.chmod(str(dest), 0o644)
-            bundled.append(name)
+            bundled.append(bundle_name)
             pending.append(dest)
         if "@loader_path" not in parse_otool_rpaths(
                 _darwin_tool("otool", ["-l", str(lib)])):
@@ -3067,6 +3090,15 @@ def _fix_darwin_rpaths(stage_dir, km_root, onnx_libdir):
         if bad:
             fail("darwin: %s still carries non-relocatable dependencies: %s"
                  % (lib.name, bad))
+        # A renamed bundle is referenced by @rpath but may be absent if its
+        # source was never copied (e.g. an already-relocatable old-name ref).
+        missing_bundles = [dep for dep in deps
+                           if dep.startswith("@rpath/")
+                           and Path(dep).name in _DARWIN_RENAMED_BUNDLES.values()
+                           and not (lib_dir / Path(dep).name).is_file()]
+        if missing_bundles:
+            fail("darwin: %s references missing renamed bundles: %s"
+                 % (lib.name, missing_bundles))
     # install_name_tool invalidates the linker's ad-hoc signature. On Apple
     # Silicon an unsigned rewritten slice can be refused by the loader, so
     # re-sign every shipped dylib after the rewrite (F-04).

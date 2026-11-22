@@ -54,8 +54,8 @@
         },
         "dict": {
           "filename": "rec/ppocr_keys_v1.txt",
-          "sha256": "b22996db93ffedffa90abf62009659af14ae22df06a2da5a1ce0e6fb1117af86",
-          "bytes": 32873
+          "sha256": "a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492",
+          "bytes": 26250
         }
       }
     },
@@ -126,8 +126,8 @@
         },
         "dict": {
           "filename": "v6/small/ppocr_keys_v6.txt",
-          "sha256": "769e7fa79bb297b5f18d8dbd149e364a45bc61f2b3f574e5ea836f0b261c23a6",
-          "bytes": 93655
+          "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+          "bytes": 74947
         }
       }
     },

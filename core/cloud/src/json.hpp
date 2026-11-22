@@ -45,6 +45,11 @@ public:
         return is_string() ? text : fallback;
     }
 
+    std::string string_or(const std::string& key, const std::string& fallback) const {
+        const JsonValue* value = get(key);
+        return (value && value->is_string()) ? value->text : fallback;
+    }
+
     double number_or(double fallback = -1.0) const {
         return is_number() ? number : fallback;
     }

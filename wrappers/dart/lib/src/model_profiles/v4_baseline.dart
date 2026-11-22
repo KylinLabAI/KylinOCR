@@ -38,8 +38,8 @@ NativeModelPlugin ppocrV4Baseline() {
         id: 'dict',
         filename: 'rec/ppocr_keys_v1.txt',
         sha256:
-            'b22996db93ffedffa90abf62009659af14ae22df06a2da5a1ce0e6fb1117af86',
-        bytes: 32873,
+            'a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492',
+        bytes: 26250,
       ),
     ],
     preprocess: ModelPreprocessConstants('verified-against-core', <String, Object?>{

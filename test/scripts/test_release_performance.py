@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 import sys
 import tempfile
 import unittest
@@ -130,6 +131,72 @@ class ReleasePerformanceTests(unittest.TestCase):
                 self._run()
         self.assertIn("KYLIN_CORE_VERSION", str(caught.exception))
         self.assertEqual(self.calls, [])
+
+    def test_auto_derives_unset_pins_and_records_sources(self):
+        fake_staged = self.root / "stage" / "lib"
+        fake_staged.mkdir(parents=True)
+        (fake_staged / f"libkylin_ocr_facade{'.dylib' if platform.system() == 'Darwin' else '.so'}").write_bytes(b"")
+        with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
+                                          "KYLIN_TOOLCHAIN": "",
+                                          "KYLIN_DEVICE": "",
+                                          "KYLIN_OCR_LIB_DIR": ""}):
+            with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
+                report = self._run(auto=True)
+        self.assertEqual(report["pins"]["core"], "0.1.0")
+        self.assertEqual(report["pins"]["device"],
+                         f"host/{platform.system().lower()}/{rp._host_arch()}")
+        sources = report["pin_sources"]
+        self.assertEqual(sources["KYLIN_CORE_VERSION"], "repo:VERSION")
+        self.assertEqual(sources["KYLIN_TOOLCHAIN"], "host:compiler")
+        self.assertEqual(sources["KYLIN_DEVICE"], "host:platform")
+        self.assertEqual(sources["KYLIN_OCR_LIB_DIR"], "auto:staged")
+
+    def test_auto_configure_does_not_mutate_process_env(self):
+        fake_staged = self.root / "stage" / "lib"
+        fake_staged.mkdir(parents=True)
+        (fake_staged / f"libkylin_ocr_facade{'.dylib' if platform.system() == 'Darwin' else '.so'}").write_bytes(b"")
+        with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
+                                          "KYLIN_TOOLCHAIN": "",
+                                          "KYLIN_DEVICE": "",
+                                          "KYLIN_OCR_LIB_DIR": ""}):
+            with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
+                overrides, sources = rp.auto_configure()
+                self.assertEqual(overrides["KYLIN_CORE_VERSION"], "0.1.0")
+                self.assertEqual(os.environ["KYLIN_CORE_VERSION"], "",
+                                 "auto_configure must not leak derived pins into os.environ")
+                self.assertEqual(sources["KYLIN_CORE_VERSION"], "repo:VERSION")
+
+    def test_local_toolchain_rejects_failed_probe(self):
+        with mock.patch.dict(os.environ, {"CC": "/usr/bin/fake-cc"}):
+            with mock.patch.object(rp.subprocess, "run",
+                                   return_value=SimpleNamespace(
+                                       returncode=1, stdout="error: bad flag",
+                                       stderr="")):
+                with self.assertRaises(rp.ReportError):
+                    rp._local_toolchain()
+
+    def test_local_toolchain_msvc_banner_with_nonzero_exit(self):
+        banner = "Microsoft (R) C/C++ Optimizing Compiler Version 19.4x for x64"
+        with mock.patch.dict(os.environ, {"CC": "cl.exe"}):
+            with mock.patch.object(rp.subprocess, "run",
+                                   return_value=SimpleNamespace(
+                                       returncode=1, stdout=banner, stderr="")) as probe:
+                self.assertIn("Microsoft (R)", rp._local_toolchain())
+        self.assertEqual(probe.call_args.args[0], ["cl.exe"],
+                         "cl must be probed without --version")
+
+    def test_auto_without_lib_does_not_build_unless_requested(self):
+        with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
+                                          "KYLIN_TOOLCHAIN": "",
+                                          "KYLIN_DEVICE": "",
+                                          "KYLIN_OCR_LIB_DIR": ""}):
+            with mock.patch.object(rp, "_staged_lib_dir",
+                                   return_value=self.root / "missing"):
+                with mock.patch.object(rp, "_installed_wrapper_lib_dir",
+                                       return_value=None):
+                    with self.assertRaises(rp.ReportError) as caught:
+                        self._run(auto=True)
+        self.assertIn("--auto-build", str(caught.exception))
 
     def test_dynamic_enumeration_uses_descriptor_ids_and_skip_reasons(self):
         report = self._run()
@@ -250,10 +317,11 @@ class ReleasePerformanceTests(unittest.TestCase):
     def test_report_schema_and_output_files(self):
         report = self._run()
         for field in ("schema_version", "release", "git_sha", "generated_at",
-                      "pins", "fixtures", "policy", "descriptors", "comparison",
-                      "recommendation"):
+                      "pins", "pin_sources", "fixtures", "policy", "descriptors",
+                      "comparison", "recommendation"):
             self.assertIn(field, report)
         self.assertEqual(report["schema_version"], "1.0")
+        self.assertEqual(report["pin_sources"], {})
         json_path = self.root / "out" / "release-performance.json"
         md_path = self.root / "out" / "release-performance.md"
         self.assertTrue(json_path.is_file())

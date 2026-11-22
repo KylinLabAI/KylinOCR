@@ -167,10 +167,10 @@ file is single-digit MB. To regenerate them, download from the
 and convert to ONNX, pinning the release archive you actually convert. See:
 - [models/cls/README.md](models/cls/README.md) — cls model (~0.6 MB; measured 571,423 B)
 - [models/det/README.md](models/det/README.md) — det model (~4.7 MB; measured 4,729,474 B)
-- [models/rec/README.md](models/rec/README.md) — rec model (~10.8 MB; measured 10,812,334 B) + dictionary (~32 KB; measured 32,873 B)
+- [models/rec/README.md](models/rec/README.md) — rec model (~10.8 MB; measured 10,812,334 B) + dictionary (~26 KB; measured 26,250 B)
 
 The det + rec + cls set measures 16,113,231 B (~15.4 MB); including the
-dictionary it is 16,146,104 B. It is distributed separately from the SDK core
+dictionary it is 16,139,481 B. It is distributed separately from the SDK core
 rather than built into the initial installation package. SHA-256 pins for all
 four files are recorded in [`models/models.manifest`](models/models.manifest)
 and verified by `python3 test/scripts/test_native_model_plugins.py`.

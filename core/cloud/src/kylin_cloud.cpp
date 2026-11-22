@@ -21,17 +21,9 @@
 #include <thread>
 #include <vector>
 
-namespace {
-
-using kylin_cloud_detail::HttpRequest;
-using kylin_cloud_detail::HttpResponse;
-using kylin_cloud_detail::JsonParser;
-using kylin_cloud_detail::JsonValue;
-using kylin_cloud_detail::http_post;
-using kylin_cloud_detail::quote;
-
-thread_local std::string g_last_error;
-
+// Complete the opaque C handle declared in kylin_cloud.h at global scope, so the
+// extern "C" entry points below see one type instead of a same-named anonymous
+// namespace struct.
 enum class Vendor { DeepSeek, Glm, Qwen };
 enum class AuthScheme { Bearer, RawKey };
 
@@ -50,6 +42,17 @@ struct KylinCloud {
     KylinCloudTraceSink trace_sink = nullptr;
     void* trace_user_data = nullptr;
 };
+
+namespace {
+
+using kylin_cloud_detail::HttpRequest;
+using kylin_cloud_detail::HttpResponse;
+using kylin_cloud_detail::JsonParser;
+using kylin_cloud_detail::JsonValue;
+using kylin_cloud_detail::http_post;
+using kylin_cloud_detail::quote;
+
+thread_local std::string g_last_error;
 
 void set_error(const std::string& message) {
     g_last_error = message;

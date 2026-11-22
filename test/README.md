@@ -45,6 +45,17 @@ python3 test/runners/release_performance.py \
   --confirm-manual
 ```
 
+Add `--auto` to derive unset pins: `KYLIN_CORE_VERSION` from the repo `VERSION`,
+`KYLIN_TOOLCHAIN` from the local compiler, `KYLIN_DEVICE` from the host platform
+and `KYLIN_OCR_LIB_DIR` from `build/<platform>/release/stage/lib` or an installed
+wrapper. Add `--auto-build` (requires `--auto`) to build the host core via
+`scripts/build.py build --platform <host> --lang cpp --strict` when no facade
+library is found; without it a missing library is a named error, never a silent
+heavy build. Explicitly set environment values always win; every resolution is
+recorded in `pin_sources` in the report so provenance stays auditable. The
+dataset, output and prior-report arguments and `--confirm-manual` remain
+mandatory.
+
 There are no defaults for the dataset, output directory or prior report. All
 four arguments and `--confirm-manual` are mandatory; omitting any of them, a
 required pin or the confirmation stops the run with a named error **before any

@@ -11,11 +11,19 @@ Usage:
   python3 test/runners/release_performance.py \
       --release VERSION --dataset-manifest MANIFEST_PATH \
       --output OUTPUT_DIR --prior-report PRIOR_JSON \
-      [--allow-cloud] [--allow-devices] --confirm-manual
+      [--allow-cloud] [--allow-devices] --confirm-manual [--auto]
+
+With --auto, unset core/toolchain/device pins are derived from the repo VERSION,
+the local compiler and the host platform; KYLIN_OCR_LIB_DIR is discovered from
+the staged core build or installed wrapper. Add --auto-build to let a missing
+facade library trigger `scripts/build.py build` for the host platform. Explicitly
+set environment values always win; the report records the resolution source for
+every pin so provenance stays auditable.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -23,6 +31,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +49,152 @@ MEASURED_PASSES = 5
 REGRESSION_P95_RATIO = 0.10
 REGRESSION_CER_DELTA = 0.01
 REQUIRED_ENV_PINS = ("KYLIN_CORE_VERSION", "KYLIN_TOOLCHAIN")
+
+
+def _host_arch() -> str:
+    machine = platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else "x64"
+
+
+def _host_platform_slug() -> str:
+    system = platform.system().lower()
+    if system == "darwin":
+        return "darwin-" + _host_arch()
+    if system == "windows":
+        return "windows-" + _host_arch()
+    if system == "linux":
+        return "linux-" + _host_arch()
+    return system + "-" + _host_arch()
+
+
+def _device_pin() -> str:
+    return f"host/{platform.system().lower()}/{_host_arch()}"
+
+
+def _local_toolchain() -> str:
+    compiler = os.environ.get("CC", "").strip()
+    if not compiler:
+        compiler = (shutil.which("cl") if platform.system().lower() == "windows"
+                    else shutil.which("clang") or shutil.which("gcc"))
+    if not compiler:
+        raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: no compiler on PATH")
+    # MSVC's `cl` has no --version flag: it prints a banner even when no input
+    # file is given and often exits non-zero, so validate the banner text
+    # instead of the return code. Everything else (including a CC override on
+    # Windows pointing at clang/gcc) is probed with --version.
+    is_msvc = Path(compiler).name.lower() in ("cl", "cl.exe")
+    probe = [compiler] if is_msvc else [compiler, "--version"]
+    try:
+        proc = subprocess.run(probe, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ReportError(f"--auto cannot probe the compiler: {exc}") from exc
+    output = proc.stdout or proc.stderr
+    if is_msvc:
+        if "Microsoft (R)" not in output or "Optimizing Compiler" not in output:
+            raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: cl banner not found")
+    elif proc.returncode != 0:
+        raise ReportError(f"--auto compiler probe exited {proc.returncode}")
+    first = output.splitlines()
+    line = first[0].strip() if first else ""
+    if not line:
+        raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: empty compiler output")
+    return re.sub(r"\s+", " ", line)[:120]
+
+
+def _staged_lib_dir() -> Path:
+    return (SDK_ROOT / "build" / _host_platform_slug() / "release" / "stage" / "lib")
+
+
+def _facade_lib_present(lib_dir: Path) -> bool:
+    if not lib_dir.is_dir():
+        return False
+    for path in lib_dir.iterdir():
+        name = path.name.lower()
+        if ("kylin_ocr_facade" in name
+                and name.endswith((".dylib", ".so", ".dll"))):
+            return True
+    return False
+
+
+def build_core_for_host(trace_id: str) -> Path:
+    """Build and stage the host core when --auto finds no facade library."""
+    script = SDK_ROOT / "scripts" / "build.py"
+    if not script.is_file():
+        raise ReportError(f"--auto cannot build the core: {script} not found")
+    cmd = [sys.executable, str(script), "build",
+           "--platform", _host_platform_slug(), "--lang", "cpp", "--strict"]
+    _log(trace_id, "auto_build_start", command=cmd, cwd=str(SDK_ROOT))
+    try:
+        proc = subprocess.run(cmd, cwd=str(SDK_ROOT), text=True, timeout=3600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ReportError(f"--auto core build failed: {exc}") from exc
+    if proc.returncode != 0:
+        raise ReportError(f"--auto core build exited {proc.returncode}")
+    lib_dir = _staged_lib_dir()
+    if not _facade_lib_present(lib_dir):
+        raise ReportError(f"--auto core build produced no facade library in {lib_dir}")
+    return lib_dir
+
+
+def _installed_wrapper_lib_dir() -> Path | None:
+    """Locate lib/ next to an importable kylin_ocr wrapper, if one exists."""
+    try:
+        import kylin_ocr
+    except Exception:
+        return None
+    package_dir = Path(kylin_ocr.__file__).resolve().parent
+    for candidate in (package_dir.parent / "lib" / (
+            f"{platform.system().lower()}-{_host_arch()}"),
+            package_dir / "lib", package_dir):
+        if _facade_lib_present(candidate):
+            return candidate
+    return None
+
+
+def auto_configure(auto_build: bool = False,
+                   trace_id: str | None = None) -> tuple[dict, dict]:
+    """Resolve unset pins from repo/host. Returns (env_overrides, sources).
+
+    Does not mutate ``os.environ``: the caller applies the overrides only for
+    the duration of the run, so a second call re-derives from the same baseline
+    and ``pin_sources`` keeps its audit meaning.
+    """
+    overrides: dict[str, str] = {}
+    sources: dict[str, str] = {}
+
+    def derive(name: str, value_factory, source: str) -> None:
+        if os.environ.get(name, "").strip():
+            sources[name] = "env"
+            return
+        overrides[name] = value_factory()
+        sources[name] = source
+
+    derive("KYLIN_CORE_VERSION", sdk_version, "repo:VERSION")
+    derive("KYLIN_TOOLCHAIN", _local_toolchain, "host:compiler")
+    derive("KYLIN_DEVICE", _device_pin, "host:platform")
+
+    lib_dir = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
+    if lib_dir:
+        sources["KYLIN_OCR_LIB_DIR"] = "env"
+        if not _facade_lib_present(Path(lib_dir)):
+            raise ReportError(f"KYLIN_OCR_LIB_DIR has no facade library: {lib_dir}")
+    else:
+        staged = _staged_lib_dir()
+        installed = None if _facade_lib_present(staged) else _installed_wrapper_lib_dir()
+        if _facade_lib_present(staged):
+            chosen, source = staged, "auto:staged"
+        elif installed is not None:
+            chosen, source = installed, "auto:installed"
+        elif auto_build:
+            chosen, source = build_core_for_host(trace_id or uuid.uuid4().hex), "auto:built"
+        else:
+            raise ReportError(
+                "--auto found no staged facade library; set KYLIN_OCR_LIB_DIR "
+                "or pass --auto-build to build the host core")
+        overrides["KYLIN_OCR_LIB_DIR"] = str(chosen)
+        sources["KYLIN_OCR_LIB_DIR"] = source
+    return overrides, sources
+
 
 _PLATFORM_BITS = {
     "ios": 1 << 0, "macos": 1 << 1, "android": 1 << 2,
@@ -275,14 +430,35 @@ def descriptor_policy(descriptor: dict, allow_cloud: bool,
              "allow_devices": bool(allow_devices), "source": "facade-policy"}, "")
 
 
-def resolve_pins(dataset: dict, descriptors: list[dict]) -> dict:
-    """Resolve every required pin before an engine is created (fail closed)."""
+@contextlib.contextmanager
+def _applied_env(overrides: dict):
+    """Apply derived env pins for one run only; restore afterwards (no global leak)."""
+    previous = {name: os.environ.get(name) for name in overrides}
+    try:
+        for name, value in overrides.items():
+            os.environ[name] = value
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def sdk_version() -> str:
     version_file = SDK_ROOT / "VERSION"
     if not version_file.is_file():
         raise ReportError("required pin sdk is missing: VERSION file not found")
     sdk = version_file.read_text(encoding="utf-8").strip()
     if not sdk:
         raise ReportError("required pin sdk is missing: VERSION is empty")
+    return sdk
+
+
+def resolve_pins(dataset: dict, descriptors: list[dict]) -> dict:
+    """Resolve every required pin before an engine is created (fail closed)."""
+    sdk = sdk_version()
     try:
         proc = subprocess.run(["git", "-C", str(SDK_ROOT), "rev-parse", "HEAD"],
                               capture_output=True, text=True, timeout=30)
@@ -315,8 +491,7 @@ def resolve_pins(dataset: dict, descriptors: list[dict]) -> dict:
         "git_sha": git_sha,
         "core": os.environ["KYLIN_CORE_VERSION"].strip(),
         "toolchain": os.environ["KYLIN_TOOLCHAIN"].strip(),
-        "device": os.environ.get("KYLIN_DEVICE", "").strip()
-                  or f"host/{os_name}/{arch}",
+        "device": os.environ.get("KYLIN_DEVICE", "").strip() or _device_pin(),
         "model": dataset["dataset_version"],
         "vendor": vendors,
         "platform": {"os": os_name, "arch": arch},
@@ -547,7 +722,7 @@ def recommendation(comparison: dict) -> dict:
 def build_report(*, release: str, git_sha: str, generated_at: str, pins: dict,
                  dataset: dict, descriptors: list[dict], allow_cloud: bool,
                  allow_devices: bool, comparison: dict, advice: dict,
-                 prior_path: Path | None) -> dict:
+                 prior_path: Path | None, pin_sources: dict | None = None) -> dict:
     report = {
         "schema_version": SCHEMA_VERSION,
         "release": release,
@@ -555,6 +730,7 @@ def build_report(*, release: str, git_sha: str, generated_at: str, pins: dict,
         "generated_at": generated_at,
         "trigger": "local-manual",
         "pins": pins,
+        "pin_sources": pin_sources or {},
         "fixtures": {
             "manifest_path": dataset["path"],
             "manifest_digest": dataset["manifest_digest"],
@@ -677,18 +853,36 @@ def write_report(report: dict, output_dir: Path) -> Path:
 
 def run(*, release: str, dataset_manifest: Path, output: Path, prior: Path,
         allow_cloud: bool, allow_devices: bool, confirm_manual: bool,
-        catalog_fn=None, engine_factory=None, image_loader=None,
-        dataset_loader=None, generated_at: str | None = None,
-        trace_id: str | None = None) -> dict:
+        auto: bool = False, auto_build: bool = False, catalog_fn=None,
+        engine_factory=None, image_loader=None, dataset_loader=None,
+        generated_at: str | None = None, trace_id: str | None = None) -> dict:
     trace_id = trace_id or uuid.uuid4().hex
-    _log(trace_id, "run_start", release=release, confirm_manual=confirm_manual)
+    _log(trace_id, "run_start", release=release, confirm_manual=confirm_manual,
+         auto=auto, auto_build=auto_build)
     if not confirm_manual:
         raise ReportError("--confirm-manual is mandatory for a release report")
+    if auto_build and not auto:
+        raise ReportError("--auto-build requires --auto")
     for name, value in (("--release", release),
                         ("--dataset-manifest", str(dataset_manifest)),
                         ("--output", str(output)), ("--prior-report", str(prior))):
         if not value:
             raise ReportError(f"missing required argument: {name}")
+    overrides, pin_sources = (
+        auto_configure(auto_build=auto_build, trace_id=trace_id) if auto else ({}, {}))
+    with _applied_env(overrides):
+        return _run_with_pins(
+            release=release, dataset_manifest=dataset_manifest, output=output,
+            prior=prior, allow_cloud=allow_cloud, allow_devices=allow_devices,
+            catalog_fn=catalog_fn, engine_factory=engine_factory,
+            image_loader=image_loader, dataset_loader=dataset_loader,
+            generated_at=generated_at, trace_id=trace_id, pin_sources=pin_sources)
+
+
+def _run_with_pins(*, release: str, dataset_manifest: Path, output: Path, prior: Path,
+                   allow_cloud: bool, allow_devices: bool, catalog_fn, engine_factory,
+                   image_loader, dataset_loader, generated_at: str | None,
+                   trace_id: str, pin_sources: dict) -> dict:
     dataset = (dataset_loader or load_dataset)(dataset_manifest)
     _log(trace_id, "dataset_loaded", images=len(dataset["fixtures"]),
          fixture_hash=dataset["fixture_hash"][:16])
@@ -783,7 +977,8 @@ def run(*, release: str, dataset_manifest: Path, output: Path, prior: Path,
         release=release, git_sha=pins["git_sha"],
         generated_at=generated_at or _utcnow(), pins=pins, dataset=dataset,
         descriptors=rows, allow_cloud=allow_cloud, allow_devices=allow_devices,
-        comparison=comparison, advice=advice, prior_path=prior)
+        comparison=comparison, advice=advice, prior_path=prior,
+        pin_sources=pin_sources)
     output_dir = write_report(report, output)
     _log(trace_id, "run_complete", report=str(output_dir / "release-performance.json"),
          regressed=len(advice["affected_descriptor_ids"]))
@@ -799,11 +994,16 @@ def main(argv: list[str] | None = None, **injections) -> int:
     parser.add_argument("--allow-cloud", action="store_true")
     parser.add_argument("--allow-devices", action="store_true")
     parser.add_argument("--confirm-manual", action="store_true")
+    parser.add_argument("--auto", action="store_true",
+                        help="derive unset pins from repo/host and installed/staged libs")
+    parser.add_argument("--auto-build", action="store_true",
+                        help="with --auto, build the host core when no facade library is found")
     args = parser.parse_args(argv)
     kwargs = {"release": args.release, "dataset_manifest": args.dataset_manifest,
               "output": args.output, "prior": args.prior_report,
               "allow_cloud": args.allow_cloud, "allow_devices": args.allow_devices,
-              "confirm_manual": args.confirm_manual}
+              "confirm_manual": args.confirm_manual, "auto": args.auto,
+              "auto_build": args.auto_build}
     kwargs.update(injections)
     try:
         report = run(**kwargs)
