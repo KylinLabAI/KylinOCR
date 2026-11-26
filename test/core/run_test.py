@@ -20,7 +20,7 @@ Case lists support directives (no hardcoded file names):
 Usage:
   python3 run_test.py regression          # pre-merge: 1 random file
   python3 run_test.py benchmark           # weekly CI: all testfiles
-  python3 run_test.py bingli_mz_1         # single file by name
+  python3 run_test.py <testfile_name>    # single file by name
   python3 run_test.py regression --threshold 0.90   # custom accuracy threshold
 
 Output:
@@ -42,7 +42,7 @@ from pathlib import Path
 # Centralized layout: <repo>/test/core/run_test.py → repo root is two levels up.
 SCRIPT_DIR = Path(__file__).resolve().parent
 SDK_ROOT = SCRIPT_DIR.parent.parent
-TESTFILES_DIR = SCRIPT_DIR / "testfiles"
+TESTFILES_DIR = SCRIPT_DIR / "testfiles" / "performance"
 CASE_LISTS_DIR = SCRIPT_DIR / "case_lists"
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"]
 
@@ -299,15 +299,17 @@ def run_single_test(runner_bin, testcase, threshold):
 
 def print_help():
     """Print usage and available testfiles."""
-    print(f"Usage: python3 {Path(__file__).name} <regression|benchmark|<testfile_name>> [--threshold 0.85]",
+    print(f"Usage: python3 {Path(__file__).name} <regression|benchmark|<testfile_name>> "
+          "[--threshold 0.85] [--list]",
           file=sys.stderr)
     print("", file=sys.stderr)
     print("Modes:", file=sys.stderr)
     print("  regression  — pre-merge: 1 random file (case_lists/regression.txt)", file=sys.stderr)
     print("  benchmark   — weekly CI: all files (case_lists/benchmark.txt)", file=sys.stderr)
-    print("  <name>      — single testfile (e.g. bingli_mz_1)", file=sys.stderr)
+    print("  <name>      — single testfile (any basename found in testfiles/performance)", file=sys.stderr)
+    print("  --list      — list every discovered testfile and label", file=sys.stderr)
     print("", file=sys.stderr)
-    print("Available testfiles:", file=sys.stderr)
+    print(f"Available testfiles in {TESTFILES_DIR}:", file=sys.stderr)
     for name in discover_all_cases():
         label = TESTFILES_DIR / f"{name}.txt"
         if label.is_file():
@@ -319,14 +321,20 @@ def print_help():
 def main():
     parser = argparse.ArgumentParser(
         description="Unified OCR test automation for kylin_ocr.",
-        usage="%(prog)s <regression|benchmark|<testfile_name>> [--threshold 0.85]",
+        usage="%(prog)s <regression|benchmark|<testfile_name>> [--threshold 0.85] [--list]",
         add_help=False,
     )
     parser.add_argument("mode", nargs="?", default=None,
                         help="regression | benchmark | <testfile_name>")
     parser.add_argument("--threshold", type=float, default=0.85,
                         help="Accuracy pass threshold (default: 0.85)")
+    parser.add_argument("--list", action="store_true",
+                        help="list every discovered testfile and exit")
     args = parser.parse_args()
+
+    if args.list:
+        print_help()
+        sys.exit(0)
 
     if args.mode is None:
         print_help()
@@ -359,6 +367,9 @@ def main():
     print(f"  Platform: {platform_name}", file=sys.stderr)
     print(f"  Threshold: {args.threshold}", file=sys.stderr)
     print("============================================", file=sys.stderr)
+    print("Cases:", file=sys.stderr)
+    for testcase in cases:
+        print(f"  {testcase}", file=sys.stderr)
     print("", file=sys.stderr)
 
     # --- Run tests ---

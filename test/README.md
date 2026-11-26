@@ -10,7 +10,7 @@ not duplicated into the peer directories.
 | `test/integration/` | `test/runners/conformance.py`, `test/scripts/test_binding_coverage.py`, `test/scripts/test_abi_contract.py` | `python3 test/runners/conformance.py` |
 | `test/e2e/` | `test/e2e/cases.py`, `test/e2e/fixtures.py`, `test/e2e/golden.json` | `python3 scripts/build.py test --e2e-langs cpp` (delegates to `test/e2e/run_e2e.py`) |
 | `test/performance/` | `test/runners/release_performance.py`, `test/runners/benchmark_report.py`, `test/core/case_lists/benchmark.txt` | manual report command below; not a CI gate |
-| `test/fixtures/` | `test/fixtures/`, `test/core/testfiles/`, `test/e2e/golden.json`, `test/runners/golden.json` | consumed by the suites above |
+| `test/fixtures/` | `test/fixtures/`, `test/core/testfiles/performance/`, `test/core/testfiles/e2e/`, `test/e2e/golden.json`, `test/runners/golden.json` | consumed by the suites above |
 | `test/tools/` | `test/runners/dataset_intake.py`, `test/runners/selection_loop.py`, `test/runners/device_harness.py`, `test/core/compare_text.py` | imported by the suites above |
 
 The existing native homes (`test/core/`, `test/scripts/`, `test/runners/`,

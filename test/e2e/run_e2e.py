@@ -936,7 +936,7 @@ def main(argv=None):
                              "when the capture stamps, or the loader path exposes, "
                              "another version (TODO-011)")
     parser.add_argument("--fixtures", default=str(fixtures.default_fixture_dir()),
-                        help="fixture directory (rebuilt from test/core/testfiles)")
+                        help="fixture directory (rebuilt from test/core/testfiles/e2e)")
     parser.add_argument("--golden", default=str(HERE / "golden.json"))
     parser.add_argument("--out", required=True, help="report path")
     parser.add_argument("--threads", type=int, default=4)

@@ -3322,7 +3322,7 @@ def e2e_fixture_dir():
 
 
 def prepare_e2e_fixtures():
-    """Derive the `.rgb` fixtures once from test/core/testfiles (Pillow/numpy)."""
+    """Derive `.rgb` fixtures once from test/core/testfiles/e2e (Pillow)."""
     target = e2e_fixture_dir()
     if (target / "manifest.json").is_file():
         return target

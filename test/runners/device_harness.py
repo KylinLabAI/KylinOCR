@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_TESTFILES = SDK_ROOT / "test" / "core" / "testfiles"
+DEFAULT_TESTFILES = SDK_ROOT / "test" / "core" / "testfiles" / "performance"
 CASE_LIST_DIR = SDK_ROOT / "test" / "core" / "case_lists"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 RESULT_FILE = "results.json"

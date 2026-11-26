@@ -5,7 +5,9 @@ a CI correctness gate. The executable evidence lives in `test/runners/`:
 
 - `test/runners/release_performance.py` — human-triggered release report.
 - `test/runners/benchmark_report.py` — benchmark aggregation.
-- `test/core/case_lists/benchmark.txt` — the weekly benchmark case list.
+- `test/core/testfiles/performance/` — stable image + same-stem `.txt` fixtures.
+- `test/core/case_lists/benchmark.txt` — `ALL` discovers every supported image in that folder.
+- `python3 test/core/run_test.py --list` — lists every discovered fixture and label.
 
 ## Runner entry and contract
 

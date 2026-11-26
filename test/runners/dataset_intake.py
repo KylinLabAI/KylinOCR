@@ -14,7 +14,7 @@ anything that would make a benchmark result untraceable:
   * mixed label sources, a raw auto candidate smuggled into the manifest, an
     approved label without reviewer provenance, or one fixture listed twice.
 
-Legacy `test/core/testfiles/*.txt` labels are never consumed: they carry no
+Legacy `test/core/testfiles/performance/*.txt` labels are never consumed: they carry no
 reviewer metadata, so they are reported as `legacy/unaudited` and excluded.
 
 Scoring is delegated to the producer's own `score_ocr.py --require-approved`

@@ -47,7 +47,7 @@ sys.path.insert(0, str(HERE))
 import dataset_intake  # noqa: E402  (sibling module, approved-dataset gate)
 import device_harness  # noqa: E402  (sibling module, shared fixture rules)
 
-DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles"
+DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles" / "performance"
 DEFAULT_GOLDEN = HERE / "golden.json"
 TIERS = ("v6Tiny", "v6Small", "v6Medium")
 VENDORS = ("deepseek", "glm", "qwen")
@@ -582,7 +582,7 @@ def approved_gt_for(dataset: dataset_intake.Dataset,
     """Map selected fixture stems to approved labels, proving the bytes match.
 
     A stem match alone is not provenance: the fixture must hash to the manifest's
-    `page_image_sha256`, otherwise an unrelated `test/core/testfiles` image could
+    `page_image_sha256`, otherwise an unrelated `test/core/testfiles/performance` image could
     be stamped with approved GT.
     """
     by_stem: dict[str, tuple[str, dataset_intake.Label]] = {}

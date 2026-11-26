@@ -20,15 +20,16 @@ test/
 │   ├── windows/test_runner.cs     ← core/native/windows/KylinOcrCore
 │   ├── android/test_runner.kt     ← core/native/android/KylinOcrCore (on-device)
 │   └── ohos/test_runner.ets       ← core/native/ohos/KylinOcrCore (on-device)
-└── testfiles/                 ← OCR test fixtures (images + labeled text only)
-    ├── bingli_mz_1.jpg        ← Input image (OCR input)
-    ├── bingli_mz_1.txt        ← Labeled text (OCR ground truth)
-    └── ... (more test files)
+└── testfiles/
+    ├── performance/           ← benchmark fixtures (images + same-stem .txt labels)
+    │   └── ... (image files discovered dynamically by ALL)
+    └── e2e/                   ← E2E source fixtures (abstract fixture IDs)
+        └── ... (images + same-stem .txt labels discovered dynamically)
 ```
 
-**Note:** `testfiles/` contains only OCR-related fixtures: images
-(`.jpg`/`.png`/`.jpeg`/`.pdf`) and labeled ground-truth text (`.txt`).
-Structured extraction ground truth (`.expected.json`) belongs in
+**Note:** `testfiles/performance/` and `testfiles/e2e/` contain only OCR-related
+fixtures: images (`.jpg`/`.png`/`.jpeg`/`.pdf`) and labeled ground-truth text
+(`.txt`). Structured extraction ground truth (`.expected.json`) belongs in
 `kylin_field_extractor/test/testfiles/` — do NOT add `.expected.json`
 files here.
 
@@ -54,8 +55,11 @@ python3 test/run_test.py regression
 # Weekly benchmark (all files)
 python3 test/run_test.py benchmark
 
+# List every discovered fixture in testfiles/performance/
+python3 test/run_test.py --list
+
 # Single file by name
-python3 test/run_test.py bingli_mz_1
+python3 test/run_test.py <testfile_name>
 
 # Custom accuracy threshold
 python3 test/run_test.py regression --threshold 0.90
@@ -63,7 +67,7 @@ python3 test/run_test.py regression --threshold 0.90
 
 Sample output:
 ```
---- Test: bingli_mz_1 ---
+--- Test: <testfile_name> ---
   latency=1916ms  blocks=25  avg_conf=0.760
   ✅ accuracy=0.9966 (threshold=0.85)
      sequential=0.1227  recall=0.9966  missing=5  extra=2
@@ -126,13 +130,14 @@ comments in each file for setup instructions.
 
 ## Adding test cases
 
-1. Add `<name>.jpg` (or `.png`/`.jpeg`/`.pdf`) to `test/core/testfiles/`
+1. Add `<name>.jpg` (or `.png`/`.jpeg`) to `test/core/testfiles/performance/`
 2. Add `<name>.txt` with the exact text shown in the image (one line per block)
-3. Add `<name>` to `case_lists/benchmark.txt`
-4. If it's a critical regression case, also add to `case_lists/regression.txt`
-5. Run `python3 test/run_test.py <name>` to verify
+3. `benchmark.txt` uses `ALL`, so no case-list edit is needed; `regression.txt` keeps
+   `RANDOM`
+4. Run `python3 test/run_test.py --list` to verify discovery
+5. Run `python3 test/run_test.py <name>` for one fixture or `benchmark` for all
 
-**Do NOT add `.expected.json` files** to `test/core/testfiles/` — structured
+**Do NOT add `.expected.json` files** to `test/core/testfiles/performance/` — structured
 extraction ground truth belongs in `kylin_field_extractor/test/testfiles/`.
 
 ## CI/CD integration
