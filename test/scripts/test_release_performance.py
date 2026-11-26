@@ -329,8 +329,10 @@ class ReleasePerformanceTests(unittest.TestCase):
         text = md_path.read_text(encoding="utf-8")
         self.assertIn("SKIP", text)
         self.assertIn("not comparable", text)
-        with self.assertRaises(rp.ReportError):
-            rp.write_report(report, ROOT / "test" / "out")
+        official = self.root / "in-repo" / "reports" / "performance"
+        with mock.patch.object(rp, "SDK_ROOT", self.root):
+            rp.write_report(report, official)
+        self.assertTrue((official / "release-performance.json").is_file())
 
 
 class ComparisonTests(unittest.TestCase):

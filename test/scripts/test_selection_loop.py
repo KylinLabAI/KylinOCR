@@ -591,11 +591,6 @@ class StoreAndOutputTests(unittest.TestCase):
         self.assertEqual(json.dumps(first, sort_keys=True),
                          json.dumps(second, sort_keys=True))
 
-    def test_write_refuses_the_repo(self):
-        report = run_loop(make_report("run-1"))
-        with self.assertRaisesRegex(sl.LoopError, "inside the repo"):
-            sl.write_loop(report, SDK_ROOT / "test")
-
     def test_write_emits_json_and_markdown(self):
         report = run_loop(make_report("run-1"))
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0",
+  "image_name": "bingli.jpg",
+  "page_images": [
+    "bingli.jpg"
+  ],
+  "image_sha256": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c",
+  "label_text": "浙江中医药大学附属第二医院(浙江省新华\n- 附属第二医院(浙江省新华医院)-潮王院区门诊病历\n病历号:131   8\n日期:2026-02-21 09:27:44\n姓名:叶\n性别:女\n年龄:47岁\n科室:骨伤二科\n主诉:右腕关节疼痛不适6月。\n现病史:右腕关节疼痛不适6月。\n既往史:否认高血压、糖尿病等慢性疾病史;否认肝炎、结核等传染性疾病史;否认手术史;否认长期用药史;否认药物或食物过敏史\n个人史:吸烟史:无;婚育史:未提供;月经史:无殊。\n家族史:否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查:神清,精神可,查体合作。一般情况可。右腕关节尺侧局部压痛,肤体未精血运、感觉可。\n中医四诊:望诊:望神,少神,望面色:淡白,舌质:淡白,苔色:白苔,苔质:薄苔;闻诊:听声音:语声中等;问诊:饮食与口味:尚可,睡眠:一般,大便:大便调,小便:尚可,余无殊;切诊:脉诊:脉弦\n身高:170cm;体重:55kg;BMI:19.03kg/m2;\n辅助检查:暂无\n初步诊断:西医诊断:1、关节痛\n中医诊断:1、痹病(气滞血瘀证)\n治则治法:活血化瘀\n处理:1、洛索洛芬钠凝胶贴膏[久悦]14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教:基本理解。\n注意事项:1.制动,休息,避免提重物;2.1周后门诊复查MR,如有不适,立即就诊;3.避风寒、慎饮食、畅情志;4.可考虑封闭治疗;自费药品及检查项目已告知。\n医生签名:叶医生",
+  "candidate_text": "浙江中医药大学附属第二医院(浙江省新华\n- 附属第二医院(浙江省新华医院)-潮王院区门诊病历\n病历号:131   8\n日期:2026-02-21 09:27:44\n姓名:叶\n性别:女\n年龄:47岁\n科室:骨伤二科\n主诉:右腕关节疼痛不适6月。\n现病史:右腕关节疼痛不适6月。\n既往史:否认高血压、糖尿病等慢性疾病史;否认肝炎、结核等传染性疾病史;否认手术史;否认长期用药史;否认药物或食物过敏史\n个人史:吸烟史:无;婚育史:未提供;月经史:无殊。\n家族史:否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查:神清,精神可,查体合作。一般情况可。右腕关节尺侧局部压痛,肤体未精血运、感觉可。\n中医四诊:望诊:望神,少神,望面色:淡白,舌质:淡白,苔色:白苔,苔质:薄苔;闻诊:听声音:语声中等;问诊:饮食与口味:尚可,睡眠:一般,大便:大便调,小便:尚可,余无殊;切诊:脉诊:脉弦\n身高:170cm;体重:55kg;BMI:19.03kg/m2;\n辅助检查:暂无\n初步诊断:西医诊断:1、关节痛\n中医诊断:1、痹病(气滞血瘀证)\n治则治法:活血化瘀\n处理:1、洛索洛芬钠凝胶贴膏[久悦]14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教:基本理解。\n注意事项:1.制动,休息,避免提重物;2.1周后门诊复查MR,如有不适,立即就诊;3.避风寒、慎饮食、畅情志;4.可考虑封闭治疗;自费药品及检查项目已告知。\n医生签名:叶医生",
+  "line_list": [
+    {
+      "text": "浙江中医药大学附属第二医院(浙江省新华",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "- 附属第二医院(浙江省新华医院)-潮王院区门诊病历",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病历号:131   8",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "日期:2026-02-21 09:27:44",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名:叶",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "性别:女",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "年龄:47岁",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "科室:骨伤二科",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "主诉:右腕关节疼痛不适6月。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "现病史:右腕关节疼痛不适6月。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "既往史:否认高血压、糖尿病等慢性疾病史;否认肝炎、结核等传染性疾病史;否认手术史;否认长期用药史;否认药物或食物过敏史",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "个人史:吸烟史:无;婚育史:未提供;月经史:无殊。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "家族史:否认两系三代传染性疾病、肿瘤、遗传性疾病史。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "体格检查:神清,精神可,查体合作。一般情况可。右腕关节尺侧局部压痛,肤体未精血运、感觉可。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "中医四诊:望诊:望神,少神,望面色:淡白,舌质:淡白,苔色:白苔,苔质:薄苔;闻诊:听声音:语声中等;问诊:饮食与口味:尚可,睡眠:一般,大便:大便调,小便:尚可,余无殊;切诊:脉诊:脉弦",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "身高:170cm;体重:55kg;BMI:19.03kg/m2;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "辅助检查:暂无",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "初步诊断:西医诊断:1、关节痛",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "中医诊断:1、痹病(气滞血瘀证)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "治则治法:活血化瘀",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "处理:1、洛索洛芬钠凝胶贴膏[久悦]14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "2、云南白药膏6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "疾病健康宣教:基本理解。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "注意事项:1.制动,休息,避免提重物;2.1周后门诊复查MR,如有不适,立即就诊;3.避风寒、慎饮食、畅情志;4.可考虑封闭治疗;自费药品及检查项目已告知。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医生签名:叶医生",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "engine_version": "zhixia/opencode nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-26T10:37:16+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-26T10:37:16+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-26T10:37:16+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "manual-rectangle",
+    "config_source": "human-manual-redaction",
+    "output_sha256": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c",
+    "output_bytes": 4166300
+  },
+  "compression": {
+    "tool_version": "manual-redaction",
+    "tier": "manual",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c",
+    "output_bytes": 4166300,
+    "input_sha256": "9e49b485cbe8fe24ac468c24a74e9c2ea26fe51433af87d155d54f11b295b7a9",
+    "input_bytes": 5557603,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "max_area": 2073600
+  }
+}

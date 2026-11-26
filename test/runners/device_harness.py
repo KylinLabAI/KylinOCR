@@ -741,14 +741,6 @@ def _run_id() -> str:
     return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
 
 
-def _is_inside(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def _default_output_dir() -> Path:
     return Path(tempfile.gettempdir()) / "KylinOCR" / "device_harness" / _run_id()
 
@@ -812,10 +804,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     output_dir = args.output_dir or _default_output_dir()
-    if _is_inside(output_dir, SDK_ROOT):
-        print(f"refusing to write runtime artifacts inside the repo: {output_dir}",
-              file=sys.stderr)
-        return 1
     output_dir.mkdir(parents=True, exist_ok=True)
 
     results: list[DeviceResult] = []

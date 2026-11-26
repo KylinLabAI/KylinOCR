@@ -5,7 +5,7 @@ The intake is the only path by which the producer's export reaches a benchmark
 run, so the tests pin the fail-fast rules: a bad manifest, a count drift, a
 non-approved label under `--require-approved`, a digest mismatch, a duplicated
 fixture, a mixed source, a smuggled raw candidate, and legacy `.txt` labels.
-Scoring is delegated to the producer: the fake scorer asserts the
+Scoring is delegated to KylinOCR's own scorer: the fake scorer asserts the
 `--require-approved` gate is passed and that only `summary.raw` is consumed.
 
     python3 test/scripts/test_dataset_intake.py
@@ -333,13 +333,14 @@ class IntakeTests(unittest.TestCase):
                                   require_approved=True)
         self.assertEqual(dataset.root, other)
 
-    def test_export_inside_repo_is_rejected(self):
+    def test_export_inside_repo_is_accepted(self):
         from unittest import mock
         self.dataset.add("case_a", "a.png")
         manifest = self.dataset.write()
         with mock.patch.object(di, "SDK_ROOT", self.tmp.resolve()):
-            with self.assertRaisesRegex(di.DatasetError, "outside the repo"):
-                di.load_dataset(manifest)
+            dataset = di.load_dataset(manifest)
+        self.assertEqual(dataset.image_count, 1)
+        self.assertEqual(dataset.approved_count, 1)
 
 
 SCORER_OK = """\
@@ -451,23 +452,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("dataset intake failed", err.getvalue())
 
-    def test_cli_score_needs_scorer(self):
-        err = io.StringIO()
-        with redirect_stderr(err):
-            code = di.main(["--manifest", str(self.manifest), "--score",
-                            "--hypothesis-dir", str(self.tmp)])
-        self.assertEqual(code, 1)
-        self.assertIn("--scorer", err.getvalue())
+    def test_cli_defaults_to_owned_scorer(self):
+        from unittest import mock
+        with mock.patch.object(di, "score",
+                               return_value={"summary": {"raw": {}}}) as mocked_score:
+            with redirect_stdout(io.StringIO()):
+                code = di.main(["--manifest", str(self.manifest), "--score",
+                                "--hypothesis-dir", str(self.tmp)])
+        self.assertEqual(code, 0)
+        self.assertEqual(mocked_score.call_args.args[2].name, "score_ocr.py")
 
-    def test_cli_refuses_repo_output(self):
-        target = SDK_ROOT / "test" / "runtime-report.json"
-        err = io.StringIO()
-        with redirect_stderr(err):
-            code = di.main(["--manifest", str(self.manifest),
-                            "--json-out", str(target)])
-        self.assertEqual(code, 1)
-        self.assertIn("inside the repo", err.getvalue())
-        self.assertFalse(target.exists())
+    def test_cli_accepts_repo_output(self):
+        from unittest import mock
+        target = self.tmp / "in-repo" / "reports" / "intake.json"
+        with mock.patch.object(di, "SDK_ROOT", self.tmp):
+            with redirect_stdout(io.StringIO()):
+                code = di.main(["--manifest", str(self.manifest),
+                                "--json-out", str(target)])
+        self.assertEqual(code, 0)
+        self.assertTrue(target.is_file())
 
     def test_cli_writes_json_out(self):
         target = self.tmp / "out" / "intake.json"

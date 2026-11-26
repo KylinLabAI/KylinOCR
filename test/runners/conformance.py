@@ -677,12 +677,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.scorer is not None and args.dataset is None:
         print("--scorer requires --dataset", file=sys.stderr)
         return 1
-    for runtime_path in (args.hypotheses_dir, args.scores_out):
-        if runtime_path is not None and device_harness_path_inside_repo(runtime_path):
-            print(f"refusing to write runtime artifacts inside the repo: {runtime_path}",
-                  file=sys.stderr)
-            return 1
-
     try:
         bundle = device_harness.scan_fixtures(args.fixtures, cases=args.cases)
     except device_harness.FixtureBundleError as exc:
@@ -822,10 +816,6 @@ def main(argv: list[str] | None = None) -> int:
                 "cannot be green")
         print(summary["verdict_reason"], file=sys.stderr)
     if args.report is not None:
-        if device_harness_path_inside_repo(args.report):
-            print(f"refusing to write runtime artifacts inside the repo: {args.report}",
-                  file=sys.stderr)
-            return 1
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                                encoding="utf-8")
@@ -855,16 +845,6 @@ def main(argv: list[str] | None = None) -> int:
     if report["summary"]["verdict"] != "MEASURED":
         return 1
     return 1 if report["summary"]["FAIL"] else 0
-
-
-def device_harness_path_inside_repo(path: Path) -> bool:
-    """Refuse repository descendants; realpath + casefold also defeats `..`,
-    symlinks and a case-variant spelling on a case-insensitive filesystem."""
-    target = os.path.realpath(str(Path(path).expanduser()))
-    root = os.path.realpath(str(SDK_ROOT))
-    target_parts = [part.casefold() for part in Path(target).parts]
-    root_parts = [part.casefold() for part in Path(root).parts]
-    return target_parts[:len(root_parts)] == root_parts
 
 
 if __name__ == "__main__":

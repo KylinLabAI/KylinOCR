@@ -21,17 +21,21 @@ test/
 │   ├── android/test_runner.kt     ← core/native/android/KylinOcrCore (on-device)
 │   └── ohos/test_runner.ets       ← core/native/ohos/KylinOcrCore (on-device)
 └── testfiles/
-    ├── performance/           ← benchmark fixtures (images + same-stem .txt labels)
-    │   └── ... (image files discovered dynamically by ALL)
-    └── e2e/                   ← E2E source fixtures (abstract fixture IDs)
+    ├── performance/           ← ocr_label approved dataset only
+    │   ├── dataset.manifest.json / {base}.label.json / {base}.txt
+    │   └── ... (images from the ocr_label export)
+    └── e2e/                   ← all other OCR test fixtures
         └── ... (images + same-stem .txt labels discovered dynamically)
 ```
 
-**Note:** `testfiles/performance/` and `testfiles/e2e/` contain only OCR-related
-fixtures: images (`.jpg`/`.png`/`.jpeg`/`.pdf`) and labeled ground-truth text
-(`.txt`). Structured extraction ground truth (`.expected.json`) belongs in
-`kylin_field_extractor/test/testfiles/` — do NOT add `.expected.json`
-files here.
+**Note:** `testfiles/performance/` holds only the LLM-labeled approved dataset
+copied from `ocr_label/testfiles/output`. There is no human review gate: the
+high-quality offline labeling tool writes `approved` labels and KylinOCR consumes
+them as committed test fixtures. Every other OCR test fixture, including the
+abstract C02–C18 golden files and the legacy image/label pairs, lives in
+`testfiles/e2e/`. The two folders are not duplicated. Structured extraction
+ground truth (`.expected.json`) belongs in
+`kylin_field_extractor/test/testfiles/` — do NOT add `.expected.json` here.
 
 ## Two modes, same script
 

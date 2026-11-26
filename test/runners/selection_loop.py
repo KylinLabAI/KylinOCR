@@ -699,12 +699,6 @@ def render_markdown(report: dict) -> str:
 def write_loop(report: dict, output_dir: Path) -> tuple[Path, Path]:
     output_dir = Path(output_dir)
     try:
-        resolved = output_dir.resolve()
-        if SDK_ROOT.resolve() in resolved.parents or resolved == SDK_ROOT.resolve():
-            raise LoopError("refusing to write the loop report inside the repo")
-    except OSError as exc:
-        raise LoopError(f"output path is unusable: {exc}") from exc
-    try:
         output_dir.mkdir(parents=True, exist_ok=True)
         markdown = render_markdown(report)
         json_path = output_dir / "selection-loop.json"

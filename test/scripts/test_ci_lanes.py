@@ -6,7 +6,7 @@ Asserts the structural promises the CI lane makes, over the actual files:
   * no vendor secret, live-cloud config, or device command in any CI workflow;
   * the decision case list is deterministic (`ALL`) and `regression` is not a
     decision input (`RANDOM`);
-  * runtime-output guards in the harness reject repository descendants;
+  * runtime outputs may use any explicit path, inside or outside the repo;
   * the report trigger defaults to `local-manual` (CI never produces accuracy).
 
     python3 test/scripts/test_ci_lanes.py
@@ -130,15 +130,6 @@ class CaseListTests(unittest.TestCase):
     def test_regression_is_not_a_decision_input(self):
         self.assertRegex(self._read("regression.txt"), r"(?m)^RANDOM$")
 
-
-class RuntimeGuardTests(unittest.TestCase):
-    def test_repo_descendant_is_rejected(self):
-        self.assertTrue(conf.device_harness_path_inside_repo(SDK_ROOT / "test" / "out"))
-        self.assertTrue(conf.device_harness_path_inside_repo(SDK_ROOT))
-
-    def test_temp_output_is_accepted(self):
-        with tempfile.TemporaryDirectory(prefix="kylin-lane-") as tmp:
-            self.assertFalse(conf.device_harness_path_inside_repo(Path(tmp)))
 
     def test_report_trigger_defaults_to_local_manual(self):
         import json

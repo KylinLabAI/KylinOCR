@@ -826,19 +826,8 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
-def path_inside_repo(path: Path) -> bool:
-    try:
-        Path(path).resolve().relative_to(SDK_ROOT.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def write_report(report: dict, output_dir: Path) -> Path:
     output = Path(output_dir)
-    if path_inside_repo(output):
-        raise ReportError(
-            f"refusing to write runtime artifacts inside the repo: {output}")
     try:
         output.mkdir(parents=True, exist_ok=True)
         markdown = render_markdown(report)

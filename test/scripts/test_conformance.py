@@ -532,16 +532,6 @@ class CoreCloudContractTests(BaseCase):
 
 
 class ReportPathTests(BaseCase):
-    def test_report_inside_repo_is_refused(self):
-        runner = FakeRunner()
-        conf._runners = lambda args: [runner]
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = conf.main(["--cases", "ALL", "--fixtures", str(self.fixtures),
-                              "--report", str(SDK_ROOT / "dist" / "conformance.json")])
-        self.assertEqual(code, 1)
-        self.assertIn("inside the repo", err.getvalue())
-
     def test_report_has_summary_and_hashes(self):
         code, _, _ = self.run_cli([FakeRunner(probe_ok=False)])
         report = self.load_report()
@@ -714,15 +704,6 @@ class BenchmarkGateTests(BaseCase):
         report_path = next(out.rglob("benchmark-report.json"))
         payload = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(payload["dataset"]["dataset_version"], "ds-1")
-
-    def test_runtime_output_inside_repo_is_refused(self):
-        manifest = self._manifest()
-        code, _, err = self.run_cli(
-            [FakeRunner()], cases="benchmark",
-            extra=["--dataset", str(manifest),
-                   "--hypotheses-dir", str(SDK_ROOT / "test" / "hypotheses")])
-        self.assertEqual(code, 1)
-        self.assertIn("inside the repo", err)
 
     def test_scores_out_requires_a_scorer(self):
         manifest = self._manifest()

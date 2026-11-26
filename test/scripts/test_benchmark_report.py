@@ -458,16 +458,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("selection policy not found", err.getvalue())
 
-    def test_cli_refuses_repo_output(self):
-        err = io.StringIO()
-        with redirect_stderr(err):
-            code = br.main([
-                "--conformance", str(self.conf_path),
-                "--generated-at", FIXED_AT, "--run-id", "run-cli",
-                "--output-dir", str(SDK_ROOT / "test"),
-            ])
-        self.assertEqual(code, 1)
-        self.assertIn("inside the repo", err.getvalue())
+    def test_cli_accepts_repo_output(self):
+        from unittest import mock
+        output_dir = self.tmp / "in-repo" / "reports"
+        with mock.patch.object(br, "SDK_ROOT", self.tmp):
+            with redirect_stdout(io.StringIO()):
+                code = br.main([
+                    "--conformance", str(self.conf_path),
+                    "--generated-at", FIXED_AT, "--run-id", "run-cli",
+                    "--output-dir", str(output_dir),
+                ])
+        self.assertEqual(code, 0)
+        reports = list(output_dir.rglob("benchmark-report.json"))
+        self.assertEqual(len(reports), 1)
 
     def test_cli_dataset_version_mismatch_fails(self):
         score = self.tmp / "score.json"

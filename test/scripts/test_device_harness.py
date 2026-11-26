@@ -247,14 +247,6 @@ class CliTests(HarnessTestCase):
         self.assertIn("SKIP-with-reason", out)
         self.assertNotIn("PASS", out)
 
-    def test_refuses_output_dir_inside_the_repo(self):
-        code, _, err = self.run_cli(
-            ["--transport", "android", "--cases", "ALL",
-             "--fixtures", str(self.fixtures_dir),
-             "--output-dir", str(SDK_ROOT / "dist" / "device-harness")])
-        self.assertEqual(code, 1)
-        self.assertIn("inside the repo", err)
-
     def test_writes_report_outside_the_repo(self):
         output_dir = self.tmp / "out"
         code, out, _ = self.run_cli(

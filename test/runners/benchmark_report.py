@@ -713,21 +713,10 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
-def path_inside_repo(path: Path) -> bool:
-    try:
-        Path(path).resolve().relative_to(SDK_ROOT.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def write_report(report: dict, output_dir: Path | None = None) -> Path:
     output_dir = Path(output_dir) if output_dir is not None else (
         Path(tempfile.gettempdir()) / "KylinOCR" / "benchmark")
     output_dir = output_dir / report["run_id"]
-    if path_inside_repo(output_dir):
-        raise ReportError(
-            f"refusing to write runtime artifacts inside the repo: {output_dir}")
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         # Render first: a render failure must not leave a half-written report.

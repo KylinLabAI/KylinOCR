@@ -14,15 +14,17 @@ anything that would make a benchmark result untraceable:
   * mixed label sources, a raw auto candidate smuggled into the manifest, an
     approved label without reviewer provenance, or one fixture listed twice.
 
-Legacy `test/core/testfiles/performance/*.txt` labels are never consumed: they carry no
+Legacy `test/core/testfiles/e2e/*.txt` labels are never consumed: they carry no
 reviewer metadata, so they are reported as `legacy/unaudited` and excluded.
 
-Scoring is delegated to the producer's own `score_ocr.py --require-approved`
+Scoring is delegated to KylinOCR's own `score_ocr.py --require-approved`
 (never a second CER implementation); only its `summary.raw` profile is returned,
-because the `normalized` profile is an internal diagnostic (AC-16).
+because the `normalized` profile is an internal diagnostic (AC-16). A reviewer
+field may identify an approved machine label; the format proves provenance but
+does not claim a human review stage.
 
 Usage:
-  python3 test/runners/dataset_intake.py --manifest "$TMPDIR/KylinOCR/dataset/dataset.manifest.json"
+  python3 test/runners/dataset_intake.py --manifest test/core/testfiles/performance/dataset.manifest.json
   python3 test/runners/dataset_intake.py --manifest ... --scorer path/to/score_ocr.py \
       --hypothesis-dir "$TMPDIR/KylinOCR/hypotheses/system" --suffix .kylinocr.txt
 """
@@ -305,11 +307,6 @@ def load_dataset(manifest_path: Path, images_dir: Path | None = None,
 
     if not root.is_dir():
         raise DatasetError(f"dataset image folder not found: {root}")
-    if (path_inside_repo(manifest_path) or path_inside_repo(export_root)
-            or path_inside_repo(root)):
-        raise DatasetError(
-            "the approved export must live outside the repo "
-            f"(runtime artifacts only): {root}")
 
     digests_by_bytes: dict[str, str] = {}
     for name, base in sorted(seen_images.items()):
@@ -400,7 +397,7 @@ def _verify_sidecar(label: Label, root: Path) -> None:
 
 def score(dataset: Dataset, hypothesis_dir: Path, scorer: Path,
           suffix: str = ".kylinocr.txt") -> dict:
-    """Score hypotheses with the producer's `score_ocr.py`; return `summary.raw`."""
+    """Score hypotheses with KylinOCR's `score_ocr.py`; return `summary.raw`."""
     scorer = Path(scorer)
     if not scorer.is_file():
         raise DatasetError(f"score_ocr.py not found: {scorer}")
@@ -448,16 +445,6 @@ def score(dataset: Dataset, hypothesis_dir: Path, scorer: Path,
     }
 
 
-def path_inside_repo(path: Path) -> bool:
-    """Repository-descendant check hardened against `..`, symlinks and
-    case-variant spellings on a case-insensitive filesystem."""
-    target = os.path.realpath(str(Path(path).expanduser()))
-    root = os.path.realpath(str(SDK_ROOT))
-    target_parts = [part.casefold() for part in Path(target).parts]
-    root_parts = [part.casefold() for part in Path(root).parts]
-    return target_parts[:len(root_parts)] == root_parts
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -467,7 +454,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="drop non-approved labels instead of failing")
     parser.add_argument("--score", action="store_true",
                         help="delegate scoring to score_ocr.py")
-    parser.add_argument("--scorer", type=Path, default=None)
+    parser.add_argument("--scorer", type=Path,
+                        default=HERE / "score_ocr.py")
     parser.add_argument("--hypothesis-dir", type=Path, default=None)
     parser.add_argument("--suffix", default=".kylinocr.txt")
     parser.add_argument("--json-out", type=Path, default=None)
@@ -488,10 +476,6 @@ def main(argv: list[str] | None = None) -> int:
 
     text = json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if args.json_out is not None:
-        if path_inside_repo(args.json_out):
-            print(f"refusing to write runtime artifacts inside the repo: {args.json_out}",
-                  file=sys.stderr)
-            return 1
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(text, encoding="utf-8")
         print(json.dumps({

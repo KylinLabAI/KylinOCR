@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "dataset_version": "manual-768ef2b07cecdb28",
+  "engine_version": "zhixia/opencode nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "source": "zhixia:opencode:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "generated_at": "2026-11-26T14:21:51.415820+00:00",
+  "image_count": 1,
+  "approved_count": 1,
+  "labels": [
+    {
+      "label_file": "bingli.label.json",
+      "image_name": "bingli.jpg",
+      "page_images": [
+        "bingli.jpg"
+      ],
+      "image_sha256": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c",
+      "page_image_sha256": {
+        "bingli.jpg": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c"
+      },
+      "label_text": "浙江中医药大学附属第二医院(浙江省新华\n- 附属第二医院(浙江省新华医院)-潮王院区门诊病历\n病历号:131   8\n日期:2026-02-21 09:27:44\n姓名:叶\n性别:女\n年龄:47岁\n科室:骨伤二科\n主诉:右腕关节疼痛不适6月。\n现病史:右腕关节疼痛不适6月。\n既往史:否认高血压、糖尿病等慢性疾病史;否认肝炎、结核等传染性疾病史;否认手术史;否认长期用药史;否认药物或食物过敏史\n个人史:吸烟史:无;婚育史:未提供;月经史:无殊。\n家族史:否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查:神清,精神可,查体合作。一般情况可。右腕关节尺侧局部压痛,肤体未精血运、感觉可。\n中医四诊:望诊:望神,少神,望面色:淡白,舌质:淡白,苔色:白苔,苔质:薄苔;闻诊:听声音:语声中等;问诊:饮食与口味:尚可,睡眠:一般,大便:大便调,小便:尚可,余无殊;切诊:脉诊:脉弦\n身高:170cm;体重:55kg;BMI:19.03kg/m2;\n辅助检查:暂无\n初步诊断:西医诊断:1、关节痛\n中医诊断:1、痹病(气滞血瘀证)\n治则治法:活血化瘀\n处理:1、洛索洛芬钠凝胶贴膏[久悦]14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教:基本理解。\n注意事项:1.制动,休息,避免提重物;2.1周后门诊复查MR,如有不适,立即就诊;3.避风寒、慎饮食、畅情志;4.可考虑封闭治疗;自费药品及检查项目已告知。\n医生签名:叶医生",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-26T10:37:16+08:00",
+      "source": "zhixia:opencode:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    }
+  ]
+}
