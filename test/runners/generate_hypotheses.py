@@ -18,10 +18,10 @@ non-cloud descriptor, ready for:
 Environment: KYLIN_OCR_LIB_DIR (staged core lib), KYLIN_OCR_MODEL_DIR (model
 root for the facade's localAi descriptors) follow the release-report contract;
 explicit env values always win, and an unset KYLIN_OCR_LIB_DIR falls back to
-the host-native staged core build like release_performance.py. On Windows,
-KYLIN_OCR_ORT_LIBDIR (or the ONNXRUNTIME_LIBDIR build-time alias) must name the
-directory holding the pinned onnxruntime.dll when a system ORT would otherwise
-win the loader race.
+the host-native staged core build like release_performance.py. On Windows the
+runner preloads the pinned ORT 1.28.0 DLL from the canonical dev-tools install;
+KYLIN_OCR_ORT_LIBDIR (or the ONNXRUNTIME_LIBDIR build-time alias) overrides that
+directory when a system ORT would otherwise win the loader race.
 """
 import argparse
 import importlib.util
