@@ -13,6 +13,7 @@ report writing are exercised directly.
 import importlib.util
 import io
 import json
+import platform
 import os
 import struct
 import sys
@@ -53,7 +54,7 @@ def run_quietly(func, argv):
 
 
 class FakeRunner(conf.ChannelRunner):
-    def __init__(self, channel="system", keys=("default",), observation=None,
+    def __init__(self, channel="system", keys=("apple-vision",), observation=None,
                  probe_ok=True, probe_reason="", run_error=None):
         self.channel = channel
         self._keys = list(keys)
@@ -112,7 +113,9 @@ class BaseCase(unittest.TestCase):
 
 class MatrixTests(BaseCase):
     def test_every_channel_and_tier_is_enumerated(self):
-        self.assertEqual(conf.SystemRunner().keys(), ["default"])
+        self.assertEqual(conf.SystemRunner().keys(),
+                         {"Darwin": ["apple-vision"],
+                          "Windows": ["windows-auto"]}.get(platform.system(), []))
         self.assertEqual(conf.LocalAiRunner(None, self.tmp).keys(), list(conf.TIERS))
         self.assertEqual(conf.CloudRunner(self.tmp).keys(), list(conf.VENDORS))
         self.assertEqual(len(conf.TIERS), 3)
@@ -372,13 +375,13 @@ class ProbeTests(BaseCase):
     def test_localai_skips_without_lib_or_manifest(self):
         models = self.tmp / "models"
         models.mkdir()
-        online, reason = conf.LocalAiRunner(None, models).probe("v6Tiny")
+        online, reason = conf.LocalAiRunner(None, models).probe("ppocr-v6-tiny")
         self.assertFalse(online)
         self.assertIn("--lib-dir", reason)
         lib = self.tmp / "lib"
         lib.mkdir()
         (lib / "kylin_ocr.dll").write_bytes(b"")
-        online, reason = conf.LocalAiRunner(lib, models).probe("v6Tiny")
+        online, reason = conf.LocalAiRunner(lib, models).probe("ppocr-v6-tiny")
         self.assertFalse(online)
         self.assertIn("SKIP-with-reason", reason)
 
@@ -681,7 +684,7 @@ class BenchmarkGateTests(BaseCase):
         written = list(hypotheses.rglob("*.kylinocr.txt"))
         self.assertTrue(written)
         self.assertEqual(written[0].read_text(encoding="utf-8"), "hello")
-        payload = json.loads((scores / "system_default.json").read_text(encoding="utf-8"))
+        payload = json.loads((scores / "system_apple-vision.json").read_text(encoding="utf-8"))
         self.assertEqual(payload["summary"]["raw"], {"accuracy": 0.95})
 
     def test_scores_feed_the_benchmark_report(self):
@@ -698,7 +701,7 @@ class BenchmarkGateTests(BaseCase):
         out = self.tmp / "report"
         code, err = run_quietly(benchmark_report.main, [
             "--conformance", str(self.report),
-            "--score", f"system:default={scores / 'system_default.json'}",
+            "--score", f"system:apple-vision={scores / 'system_apple-vision.json'}",
             "--output-dir", str(out)])
         self.assertEqual(code, 0, err)
         report_path = next(out.rglob("benchmark-report.json"))

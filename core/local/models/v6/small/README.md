@@ -51,10 +51,20 @@ constants caller-configurable per plugin remains a follow-up.
 - Native C++ sample, official v6 small weights through the SDK pipeline:
   `det` accuracy 0.9144 (47 blocks), `page` 0.9603 (48 blocks),
   `mri` 0.9904 (27 blocks) against the committed fixture labels.
-- Conformance harness, `regression` case list, `localAi/v6Small`: PASS against
-  the provisioned `test/runners/golden.json` entry; report summary
-  `PASS=1, FAIL=0, SKIP=5, verdict=MEASURED`, exit 0. `v6Tiny` and `v6Medium`
+- Conformance harness, `regression` case list, `localAi/ppocr-v6-small`: PASS against
+  the provisioned `test/runners/golden.json` entry. The regression case list stays
+  `RANDOM` (seed 0 picks `medicine_0003.01` over the committed performance set);
+  export that image as a PNG first — the conformance decoder is stdlib PNG/PPM only —
+  and point `--fixtures` at it:
+  `python3 -c "from PIL import Image; Image.open('test/core/testfiles/performance/medicine_0003.01.jpg').convert('RGB').save('$TMPDIR/medicine_0003.01.png')"`
+  then `conformance.py --cases regression --write-golden --fixtures "$TMPDIR"
+  --models core/local/models --lib-dir <staged lib> --allow-non-approved`.
+  Report summary `PASS=1, FAIL=0, SKIP=6, verdict=MEASURED`, exit 0. The golden pins
+  determinism only — its recorded text is the engine's raw output on the fixture, not a
+  quality signal. `v6Tiny` and `v6Medium`
   remain `SKIP-with-reason: tier assets are not provisioned or SHA-256 pinned`.
+  If the dataset fixture set changes, the seed-0 pick moves and the golden goes
+  `UNMEASURED` until it is re-captured (`conformance.py --write-golden --cases regression`).
 
 Host note (Windows): a system-wide `C:\Windows\System32\onnxruntime.dll` (1.17.1)
 can be picked before PATH by a Python-hosted conformance process. When running

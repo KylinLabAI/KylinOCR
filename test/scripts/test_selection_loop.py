@@ -42,8 +42,8 @@ IMAGE = "b" * 64
 def make_report(run_id="run-1", *, generated_at=FIXED_AT,
                 trigger="local-manual", cer=0.10, p95=100.0, cost=None,
                 dataset_version="ds-1", case_set_sha256=CASE_SET,
-                sdk="0.1.0", engine="4.0.0", missing=None, channel="system",
-                tier="default", capabilities=None):
+                sdk="0.1.0", engine="4.0.0", missing=None, channel="localAi",
+                tier="ppocr-v6-small", capabilities=None):
     quality = {"profile": "raw"}
     if cer is not None:
         quality["cer"] = cer
@@ -131,12 +131,19 @@ def codes(report: dict) -> set[str]:
 
 
 class PolicyTests(unittest.TestCase):
-    def test_shipped_policy_is_the_provisional_record(self):
+    def test_shipped_policy_is_the_approved_record(self):
         policy = shipped_policy()
-        self.assertEqual(policy["policy_version"], "2026-11-07.1")
-        self.assertEqual(policy["status"], "provisional")
-        self.assertEqual(policy["effective_date"], "2026-11-07")
-        for profile in policy["profiles"]:
+        self.assertEqual(policy["policy_version"], "2026-11-27.1")
+        self.assertEqual(policy["status"], "approved")
+        self.assertEqual(policy["effective_date"], "2026-11-27")
+        by_name = {profile["profile"]: profile for profile in policy["profiles"]}
+        for name in ("offline-medical", "complex-table-formula"):
+            profile = by_name[name]
+            self.assertEqual(profile["status"], "approved")
+            self.assertEqual(profile["selected"]["channel_id"], "localAi")
+            self.assertEqual(profile["selected"]["tier"], "ppocr-v6-small")
+        for name in ("low-end-device", "cost-sensitive-batch"):
+            profile = by_name[name]
             self.assertEqual(profile["status"], "provisional")
             self.assertEqual(profile["selected"]["channel_id"], "system")
 
@@ -155,8 +162,9 @@ class PolicyTests(unittest.TestCase):
 
     def test_provisional_profile_cannot_enable_localai(self):
         policy = copy.deepcopy(shipped_policy())
+        policy["status"] = "provisional"
         policy["profiles"][0]["selected"] = {"channel_id": "localAi",
-                                             "tier": "v6Small"}
+                                             "tier": "ppocr-v6-small"}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.json"
             path.write_text(json.dumps(policy), encoding="utf-8")
@@ -168,7 +176,7 @@ class PolicyTests(unittest.TestCase):
         policy["status"] = "approved"
         policy["profiles"][0]["status"] = "approved"
         policy["profiles"][0]["selected"] = {"channel_id": "localAi",
-                                             "tier": "v6Small"}
+                                             "tier": "ppocr-v6-small"}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.json"
             path.write_text(json.dumps(policy), encoding="utf-8")
@@ -215,7 +223,7 @@ class PolicyTests(unittest.TestCase):
         policy["status"] = "provisional"
         policy["profiles"][0]["status"] = "approved"
         policy["profiles"][0]["selected"] = {"channel_id": "localAi",
-                                             "tier": "v6Small"}
+                                             "tier": "ppocr-v6-small"}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.json"
             path.write_text(json.dumps(policy), encoding="utf-8")
@@ -449,13 +457,35 @@ class RegressionTests(unittest.TestCase):
         policy["status"] = "approved"
         policy["profiles"][0]["status"] = "approved"
         policy["profiles"][0]["selected"] = {"channel_id": "localAi",
-                                             "tier": "v6Small"}
-        baseline = make_report("run-1")
-        latest = make_report("run-2")
+                                             "tier": "ppocr-v6-small"}
+        # The report lanes carry a lane the approved policy does not select,
+        # so the selected profile's lane is absent and must surface as not-run.
+        baseline = make_report("run-1", channel="system", tier="default")
+        latest = make_report("run-2", channel="system", tier="default")
         report = run_loop(latest, baseline, policy=policy)
         first = report["profiles"][0]
         self.assertEqual(first["status"], "not-run")
         self.assertIn("not run", first["reason"])
+
+    def test_system_profile_resolves_the_host_descriptor_lane(self):
+        # A system selection has no tier of its own: the loop must resolve it
+        # to the report's single host|system|* lane (the host descriptor id),
+        # so a measured system lane is compared instead of reading not-run.
+        policy = copy.deepcopy(shipped_policy())
+        profile = next(p for p in policy["profiles"]
+                       if p["profile"] == "cost-sensitive-batch")
+        profile["status"] = "approved"
+        profile["selected"] = {"channel_id": "system", "provider_id": "system",
+                               "tier": None, "model_profile": None}
+        latest = make_report("run-2", channel="system", tier="apple-vision",
+                             cer=0.10, cost=1.0)
+        baseline = make_report("run-1", channel="system", tier="apple-vision",
+                               cer=0.10, cost=1.0)
+        report = run_loop(latest, baseline, policy=policy)
+        record = next(r for r in report["profiles"]
+                      if r["profile"] == "cost-sensitive-batch")
+        self.assertEqual(record["status"], "compared")
+        self.assertNotIn("not run", record["reason"] or "")
 
 
 class CadenceTests(unittest.TestCase):

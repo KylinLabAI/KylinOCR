@@ -277,23 +277,49 @@ def _differences(latest: dict, baseline: dict) -> list[str]:
     return [key for key in left if _canonical(left[key]) != _canonical(right[key])]
 
 
+def _host_system_tier(report: dict) -> str | None:
+    """The host system lane's descriptor implementation id in this report.
+
+    System conformance keys carry the host's actual descriptor implementation
+    (`host|system|apple-vision` on a Darwin host, …); exactly one exists per
+    report. Returns None when the report has none (or an ambiguous mix), so
+    the profile surfaces as not-run instead of silently matching a guess.
+    """
+    tiers = {key.split("|")[2] for key in report.get("aggregates", {})
+             if key.startswith("host|system|")}
+    return tiers.pop() if len(tiers) == 1 else None
+
+
 def _selected_aggregate(report: dict, selected: dict) -> dict | None:
     channel = selected["channel_id"]
-    tier = selected.get("tier") or "default"
+    tier = selected.get("tier")
+    if channel == "system":
+        tier = _host_system_tier(report)
+        if tier is None:
+            return None
+    else:
+        tier = tier or "default"
     return report["aggregates"].get(f"host|{channel}|{tier}")
 
 
 def _capabilities(report: dict, selected: dict) -> dict:
     channel = selected["channel_id"]
-    tier = selected.get("tier") or "default"
     fingerprint: dict[str, str] = {}
     for row in report["results"]:
-        if (row.get("lane") == "host" and row.get("channel") == channel
-                and row.get("tier_or_vendor") == tier):
-            # An empty flag map is itself a capability statement: dropping it
-            # must not hide a capability that disappeared from the report.
-            fingerprint[str(row.get("case"))] = _canonical(
-                row.get("capabilities") or {})
+        if row.get("lane") != "host" or row.get("channel") != channel:
+            continue
+        if channel == "system":
+            tier = _host_system_tier(report)
+            if tier is None or row.get("tier_or_vendor") != tier:
+                continue
+        else:
+            tier = selected.get("tier") or "default"
+            if row.get("tier_or_vendor") != tier:
+                continue
+        # An empty flag map is itself a capability statement: dropping it
+        # must not hide a capability that disappeared from the report.
+        fingerprint[str(row.get("case"))] = _canonical(
+            row.get("capabilities") or {})
     return fingerprint
 
 

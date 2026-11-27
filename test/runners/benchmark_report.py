@@ -44,14 +44,23 @@ HERE = Path(__file__).resolve().parent
 SDK_ROOT = HERE.parents[1]
 
 SCHEMA_VERSION = "1.0"
+# Kept in lockstep with the facade catalog descriptor ids (see
+# core/facade/src/facade.cpp initialize_registry): the conformance runner
+# emits exactly these localAi tier keys plus the host's system key, and
+# test_conformance.py asserts that keys() contract. ppocr-v4 and the
+# non-host system rows are matrix rows (SKIP until run elsewhere).
 REQUIRED_ROWS = (
-    ("system", "default"),
-    ("localAi", "v6Tiny"),
-    ("localAi", "v6Small"),
-    ("localAi", "v6Medium"),
-    ("localAi", "v4Legacy"),
+    ("system", "apple-vision"),
+    ("system", "android-auto"),
+    ("system", "windows-auto"),
+    ("system", "ohos-core-vision"),
+    ("localAi", "ppocr-v4"),
+    ("localAi", "ppocr-v6-tiny"),
+    ("localAi", "ppocr-v6-small"),
+    ("localAi", "ppocr-v6-medium"),
     ("cloud", "deepseek"),
     ("cloud", "glm"),
+    ("cloud", "qwen"),
 )
 MEDICAL_MARKERS = ("bingli", "jiancha", "tijian", "yaopi", "medical")
 STATUSES = ("PASS", "FAIL", "SKIP")
@@ -200,6 +209,7 @@ def _conformance_rows(report: dict | None) -> list[dict]:
             raise ReportError("conformance cells must be objects")
         channel = cell.get("channel")
         tier = cell.get("tier_or_vendor")
+        descriptor_id = cell.get("descriptor_id")
         if not isinstance(channel, str) or not channel:
             raise ReportError("conformance cell is missing channel")
         status = str(cell.get("status", "")) or "FAIL"
@@ -218,6 +228,8 @@ def _conformance_rows(report: dict | None) -> list[dict]:
             "channel": channel,
             "channel_id": channel,
             "tier_or_vendor": str(tier) if tier is not None else "",
+            "descriptor_id": (str(descriptor_id) if isinstance(descriptor_id, str)
+                              and descriptor_id else None),
             "case": cell.get("fixture"),
             "image_sha256": cell.get("image_sha256"),
             "status": status,

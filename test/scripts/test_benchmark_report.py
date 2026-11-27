@@ -129,17 +129,17 @@ class BuildTests(unittest.TestCase):
                 row for row in report["comparison"]["rows"]}
         for channel, tier in br.REQUIRED_ROWS:
             self.assertIn((channel, tier), rows)
-        missing = rows[("localAi", "v6Small")]
+        missing = rows[("localAi", "ppocr-v6-small")]
         self.assertEqual(missing["status"], "SKIP")
         self.assertEqual(missing["latency"]["p50_ms"],
                          "n/a (not run in this report)")
         self.assertEqual(missing["quality"], "n/a (not run in this report)")
         self.assertEqual(missing["cases"], 0)
 
-    def test_legacy_v4_row_is_explicit(self):
+    def test_v4_row_is_explicit(self):
         report = self.build(conf=conformance([cell()]))
         row = {r["tier_or_vendor"]: r for r in report["comparison"]["rows"]}[
-            "v4Legacy"]
+            "ppocr-v4"]
         self.assertEqual(row["status"], "SKIP")
         self.assertEqual(row["source"], "matrix")
 
@@ -406,7 +406,8 @@ class MarkdownTests(unittest.TestCase):
 
     def test_comparison_table_lists_all_tiers(self):
         text = br.render_markdown(self.report)
-        for tier in ("v6Tiny", "v6Small", "v6Medium", "v4Legacy", "deepseek", "glm"):
+        for tier in ("apple-vision", "ppocr-v4", "ppocr-v6-small", "deepseek",
+                     "glm", "qwen"):
             self.assertIn(tier, text)
 
 

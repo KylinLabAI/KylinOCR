@@ -93,8 +93,8 @@ class ManifestContractTests(unittest.TestCase):
         self.assertEqual(len(dict_text.splitlines()), 18708)
         golden = json.loads((SDK_ROOT / "test" / "runners" / "golden.json")
                             .read_text(encoding="utf-8"))
-        self.assertTrue(golden["localAi"]["v6Small"],
-                        "v6Small needs a provisioned conformance golden")
+        self.assertTrue(golden["localAi"]["ppocr-v6-small"],
+                        "ppocr-v6-small needs a provisioned conformance golden")
 
     def test_selection_is_build_time_only(self) -> None:
         selection = self.payload["selection"]

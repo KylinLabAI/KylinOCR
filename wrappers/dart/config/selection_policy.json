@@ -1,13 +1,13 @@
 {
   "schema_version": "1.0",
-  "policy_version": "2026-11-07.1",
-  "effective_date": "2026-11-07",
+  "policy_version": "2026-11-27.1",
+  "effective_date": "2026-11-27",
   "owner": "KylinOCR maintainers",
-  "status": "provisional",
+  "status": "approved",
   "evidence": {
-    "benchmark_run_id": null,
-    "dataset_version": null,
-    "reason": "no approved dataset and no PP-OCRv6 ONNX assets; every benchmark cell is SKIP-with-reason"
+    "git_sha": "249e0ce2033f94c3723972f50f8872b96d7f5529",
+    "dataset_version": "zhixia-7396f9a6d5ae",
+    "reason": "first baseline release performance report archived at kylin_app/apps/KylinOCR/reports/performance/2026-11-27-v0.1.0-darwin-x64 (host/darwin/x64; release-performance schema, not yet a benchmark-store report); localAi/ppocr-v4 and localAi/ppocr-v6-small measured over 21 images / 11 approved labels"
   },
   "cadence": {
     "trigger": "local-manual",
@@ -25,27 +25,27 @@
       "profile": "offline-medical",
       "hard_gates": ["privacy", "offline", "platform", "capability"],
       "selected": {
-        "channel_id": "system",
-        "provider_id": "system",
-        "tier": null,
-        "model_profile": null
+        "channel_id": "localAi",
+        "provider_id": "localAi",
+        "tier": "ppocr-v6-small",
+        "model_profile": "pp-ocr-v6"
       },
       "candidate": null,
-      "status": "provisional",
-      "rationale": "cloud is forbidden; the three v6 tiers are unmeasured, so none is enabled and the shipped system channel remains the default"
+      "status": "approved",
+      "rationale": "measured on the darwin-x64 baseline: ppocr-v6-small CER 0.836 beats ppocr-v4 0.848 (both offline), so the accuracy primary wins over v4's better p95 (6020ms vs 3495ms). Absolute CER 0.836 on photo fixtures is the J-5 self-training trigger data"
     },
     {
       "profile": "complex-table-formula",
       "hard_gates": ["privacy", "capability", "orientation"],
       "selected": {
-        "channel_id": "system",
-        "provider_id": "system",
-        "tier": null,
-        "model_profile": null
+        "channel_id": "localAi",
+        "provider_id": "localAi",
+        "tier": "ppocr-v6-small",
+        "model_profile": "pp-ocr-v6"
       },
-      "candidate": "localAi/v6_small",
-      "status": "provisional",
-      "rationale": "table/formula fidelity is unmeasured, so the candidate stays disabled until an approved dataset and a v6 asset exist"
+      "candidate": null,
+      "status": "approved",
+      "rationale": "same measured baseline as offline-medical; table/formula fidelity remains the weakest case in the C06/benchmark evidence, so this profile is first in line for J-5"
     },
     {
       "profile": "low-end-device",
@@ -56,9 +56,9 @@
         "tier": null,
         "model_profile": null
       },
-      "candidate": "localAi/v6_tiny",
+      "candidate": "localAi/ppocr-v6-tiny",
       "status": "provisional",
-      "rationale": "app-size delta and peak memory are unmeasured, so the smallest tier cannot be chosen on an assumption"
+      "rationale": "ppocr-v6-tiny weights are still declared-weights-missing, so the smallest tier remains unmeasured and cannot be chosen on an assumption"
     },
     {
       "profile": "cost-sensitive-batch",
@@ -71,11 +71,11 @@
       },
       "candidate": "cloud/deepseek",
       "status": "provisional",
-      "rationale": "cost per 1,000 images and measured token usage are unmeasured; cloud stays disabled, which keeps the privacy-first default"
+      "rationale": "cloud facade providers are not registered in this build and no credentials exist on this host, so cost per 1,000 images stays unmeasured; cloud remains disabled, which keeps the privacy-first default"
     }
   ],
   "rollback": {
-    "previous_policy_version": null,
+    "previous_policy_version": "2026-11-07.1",
     "default_config": "preferred: system, fallback: []",
     "trigger": "any accuracy/latency/cost regression alert, any capability change, or a missed cadence"
   }

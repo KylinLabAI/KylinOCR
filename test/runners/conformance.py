@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import shlex
 import struct
 import subprocess
@@ -49,7 +50,15 @@ import device_harness  # noqa: E402  (sibling module, shared fixture rules)
 
 DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles" / "performance"
 DEFAULT_GOLDEN = HERE / "golden.json"
-TIERS = ("v6Tiny", "v6Small", "v6Medium")
+# Keys are the facade catalog implementation ids (benchmark_report REQUIRED_ROWS
+# and the selection policy use the same ids); the models.manifest profile name
+# for each key lives in _MANIFEST_PROFILE.
+TIERS = ("ppocr-v6-tiny", "ppocr-v6-small", "ppocr-v6-medium")
+_MANIFEST_PROFILE = {
+    "ppocr-v6-tiny": "v6Tiny",
+    "ppocr-v6-small": "v6Small",
+    "ppocr-v6-medium": "v6Medium",
+}
 VENDORS = ("deepseek", "glm", "qwen")
 
 STATUS_PASS = "PASS"
@@ -203,12 +212,13 @@ def decode_image(path: Path) -> tuple[bytes, int, int]:
 
 
 class ChannelRunner:
-    """One channel of the matrix. `keys()` are tiers (localAi) or vendors (cloud)."""
+    """One channel of the matrix. `keys()` are descriptor implementation ids
+    (localAi tiers, system host descriptors) or vendors (cloud)."""
 
     channel = "abstract"
 
     def keys(self) -> list[str]:
-        return ["default"]
+        return []
 
     def probe(self, key: str) -> tuple[bool, str]:
         return False, "channel runner not implemented"
@@ -229,6 +239,12 @@ class SystemRunner(ChannelRunner):
     """Host OS OCR through an explicitly configured bridge command."""
 
     channel = "system"
+
+    def keys(self) -> list[str]:
+        # The host's system descriptor implementation id (facade catalog);
+        # Linux has no system descriptor.
+        return {"Darwin": ["apple-vision"],
+                "Windows": ["windows-auto"]}.get(platform.system(), [])
 
     def probe(self, key: str) -> tuple[bool, str]:
         command = os.environ.get("KYLIN_SYSTEM_OCR_CMD", "").strip()
@@ -303,7 +319,7 @@ class LocalAiRunner(ChannelRunner):
         profiles, manifest_reason = self._profiles()
         if manifest_reason:
             return False, f"{manifest_reason}; tier {key} is SKIP-with-reason (no pinned assets)"
-        profile = profiles.get(key)
+        profile = profiles.get(_MANIFEST_PROFILE.get(key, key))
         if not isinstance(profile, dict):
             return False, f"tier {key} is not registered in models.manifest"
         if profile.get("status") not in (None, "ready"):
@@ -329,7 +345,7 @@ class LocalAiRunner(ChannelRunner):
             profiles, reason = self._profiles()
             if reason:
                 raise RuntimeError(f"SKIP-with-reason: {reason}")
-            profile = profiles[key]
+            profile = profiles[_MANIFEST_PROFILE.get(key, key)]
             engine = KylinOcr(self.models / profile["det"], self.models / profile["rec"],
                              self.models / profile["dict"])
             self._engines[key] = engine
@@ -753,6 +769,7 @@ def main(argv: list[str] | None = None) -> int:
                 records.append({
                     "channel": runner.channel,
                     "tier_or_vendor": key,
+                    "descriptor_id": f"{runner.channel}/{key}",
                     "fixture": fixture.name,
                     "image_sha256": fixture.sha256,
                     "fallback_chain": [],
