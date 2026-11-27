@@ -18,7 +18,10 @@ non-cloud descriptor, ready for:
 Environment: KYLIN_OCR_LIB_DIR (staged core lib), KYLIN_OCR_MODEL_DIR (model
 root for the facade's localAi descriptors) follow the release-report contract;
 explicit env values always win, and an unset KYLIN_OCR_LIB_DIR falls back to
-the host-native staged core build like release_performance.py.
+the host-native staged core build like release_performance.py. On Windows,
+KYLIN_OCR_ORT_LIBDIR (or the ONNXRUNTIME_LIBDIR build-time alias) must name the
+directory holding the pinned onnxruntime.dll when a system ORT would otherwise
+win the loader race.
 """
 import argparse
 import importlib.util
@@ -51,6 +54,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     rp = _load_runner()
+    try:
+        rp.preload_ort_runtime()
+    except rp.ReportError as exc:
+        raise SystemExit(f"pinned ORT preload failed: {exc}") from exc
     os.environ.setdefault("KYLIN_OCR_LIB_DIR", str(rp._staged_lib_dir()))
     if str(SDK_ROOT / "wrappers" / "python") not in sys.path:
         sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))

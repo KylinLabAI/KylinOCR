@@ -36,6 +36,11 @@ def _load():
 rp = _load()
 
 
+def probe_result(stdout="", stderr="", returncode=0):
+    """A compiler-probe stub: no real toolchain may be needed by the suite."""
+    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
 def descriptor(descriptor_id, *, available=True, type_=None, vendor=""):
     type_ = type_ or descriptor_id.split("/", 1)[0]
     return {
@@ -136,12 +141,21 @@ class ReleasePerformanceTests(unittest.TestCase):
         fake_staged = self.root / "stage" / "lib"
         fake_staged.mkdir(parents=True)
         (fake_staged / f"libkylin_ocr_facade{'.dylib' if platform.system() == 'Darwin' else '.so'}").write_bytes(b"")
+        real_run = rp.subprocess.run
+
+        def probe_stub(argv, *args, **kwargs):
+            if argv == ["stub-cc", "--version"]:
+                return probe_result(stdout="stub compiler 1.0")
+            return real_run(argv, *args, **kwargs)
+
         with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
                                           "KYLIN_TOOLCHAIN": "",
                                           "KYLIN_DEVICE": "",
-                                          "KYLIN_OCR_LIB_DIR": ""}):
+                                          "KYLIN_OCR_LIB_DIR": "",
+                                          "CC": "stub-cc"}):
             with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
-                report = self._run(auto=True)
+                with mock.patch.object(rp.subprocess, "run", side_effect=probe_stub):
+                    report = self._run(auto=True)
         self.assertEqual(report["pins"]["core"], "0.1.0")
         self.assertEqual(report["pins"]["device"],
                          f"host/{platform.system().lower()}/{rp._host_arch()}")
@@ -160,7 +174,9 @@ class ReleasePerformanceTests(unittest.TestCase):
                                           "KYLIN_DEVICE": "",
                                           "KYLIN_OCR_LIB_DIR": ""}):
             with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
-                overrides, sources = rp.auto_configure()
+                with mock.patch.object(rp, "_local_toolchain",
+                                       return_value="stub compiler 1.0"):
+                    overrides, sources = rp.auto_configure()
                 self.assertEqual(overrides["KYLIN_CORE_VERSION"], "0.1.0")
                 self.assertEqual(os.environ["KYLIN_CORE_VERSION"], "",
                                  "auto_configure must not leak derived pins into os.environ")
@@ -179,11 +195,40 @@ class ReleasePerformanceTests(unittest.TestCase):
         banner = "Microsoft (R) C/C++ Optimizing Compiler Version 19.4x for x64"
         with mock.patch.dict(os.environ, {"CC": "cl.exe"}):
             with mock.patch.object(rp.subprocess, "run",
-                                   return_value=SimpleNamespace(
-                                       returncode=1, stdout=banner, stderr="")) as probe:
+                                   return_value=probe_result(
+                                       returncode=1, stdout="usage: cl.exe",
+                                       stderr=banner)) as probe:
                 self.assertIn("Microsoft (R)", rp._local_toolchain())
         self.assertEqual(probe.call_args.args[0], ["cl.exe"],
                          "cl must be probed without --version")
+
+    def test_windows_toolchain_falls_back_from_cl_to_clang(self):
+        with mock.patch.dict(os.environ, {"CC": ""}):
+            with mock.patch.object(rp.platform, "system", return_value="Windows"):
+                with mock.patch.object(rp.shutil, "which",
+                                       side_effect=lambda name: (
+                                           "/tools/clang.cmd" if name == "clang" else None)):
+                    with mock.patch.object(rp.subprocess, "run",
+                                           return_value=probe_result(
+                                               stdout="clang version 16.0.0")) as probe:
+                        value = rp._local_toolchain()
+        self.assertEqual(value, "clang version 16.0.0")
+        self.assertEqual(probe.call_args.args[0],
+                         ["/tools/clang.cmd", "--version"])
+
+    def test_windows_toolchain_falls_back_to_gcc(self):
+        with mock.patch.dict(os.environ, {"CC": ""}):
+            with mock.patch.object(rp.platform, "system", return_value="Windows"):
+                with mock.patch.object(rp.shutil, "which",
+                                       side_effect=lambda name: (
+                                           "/tools/gcc.exe" if name == "gcc" else None)):
+                    with mock.patch.object(rp.subprocess, "run",
+                                           return_value=probe_result(
+                                               stdout="gcc (GCC) 16.2.0")) as probe:
+                        value = rp._local_toolchain()
+        self.assertEqual(value, "gcc (GCC) 16.2.0")
+        self.assertEqual(probe.call_args.args[0],
+                         ["/tools/gcc.exe", "--version"])
 
     def test_auto_without_lib_does_not_build_unless_requested(self):
         with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
@@ -194,8 +239,10 @@ class ReleasePerformanceTests(unittest.TestCase):
                                    return_value=self.root / "missing"):
                 with mock.patch.object(rp, "_installed_wrapper_lib_dir",
                                        return_value=None):
-                    with self.assertRaises(rp.ReportError) as caught:
-                        self._run(auto=True)
+                    with mock.patch.object(rp, "_local_toolchain",
+                                           return_value="stub compiler 1.0"):
+                        with self.assertRaises(rp.ReportError) as caught:
+                            self._run(auto=True)
         self.assertIn("--auto-build", str(caught.exception))
 
     def test_dynamic_enumeration_uses_descriptor_ids_and_skip_reasons(self):
@@ -334,6 +381,62 @@ class ReleasePerformanceTests(unittest.TestCase):
             rp.write_report(report, official)
         self.assertTrue((official / "release-performance.json").is_file())
 
+    def test_windows_peak_rss_sampler_result_is_measured(self):
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.object(rp, "_windows_peak_rss_bytes",
+                                   return_value=9 * 1024 * 1024):
+                report = self._run()
+        rows = [row for row in report["descriptors"] if row["status"] == "PASS"]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(row["resource"]["peak_rss_bytes"], 9 * 1024 * 1024)
+
+    def test_windows_peak_rss_failure_carries_a_reason_never_zero(self):
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.object(rp, "_windows_peak_rss_bytes",
+                                   side_effect=rp.ReportError(
+                                       "Windows peak-RSS sampler unavailable: access denied")):
+                report = self._run()
+        rows = [row for row in report["descriptors"] if row["status"] == "PASS"]
+        self.assertTrue(rows)
+        for row in rows:
+            value = row["resource"]["peak_rss_bytes"]
+            self.assertTrue(value.startswith("n/a ("))
+            self.assertIn("access denied", value)
+
+
+class OrtPreloadTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="kylin-ort-test-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def test_posix_keeps_existing_behaviour(self):
+        with mock.patch.object(rp.platform, "system", return_value="Darwin"):
+            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: str(self.root / "missing")}):
+                rp.preload_ort_runtime()
+
+    def test_set_but_missing_dll_fails_closed(self):
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: str(self.root / "missing")}):
+                with self.assertRaises(rp.ReportError) as caught:
+                    rp.preload_ort_runtime()
+        self.assertIn(rp.ORT_LIBDIR_ENV, str(caught.exception))
+
+    @unittest.skipUnless(sys.platform.startswith("win"),
+                         "ctypes.WinDLL and add_dll_directory are Windows-only")
+    def test_pinned_dll_is_loaded_by_absolute_path(self):
+        dll = self.root / "onnxruntime.dll"
+        dll.write_bytes(b"stub")
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: "",
+                                              rp.ORT_LIBDIR_ALIAS: str(self.root)}):
+                with mock.patch.object(rp.os, "add_dll_directory") as add_dir:
+                    with mock.patch("ctypes.WinDLL") as win_dll:
+                        rp.preload_ort_runtime("t" * 32)
+        add_dir.assert_called_once_with(str(self.root.resolve()))
+        win_dll.assert_called_once_with(str(dll.resolve()))
+
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self):
@@ -404,6 +507,41 @@ class ComparisonTests(unittest.TestCase):
         advice = rp.recommendation(comparison)
         self.assertTrue(advice["needed"])
         self.assertEqual(advice["affected_descriptor_ids"], ["system/a"])
+
+    def test_first_and_second_host_prior_argv_shapes_are_locked(self):
+        first_host_path = self.root / "missing-first-host.json"
+        self.assertFalse(first_host_path.exists(),
+                         "first host must pass a nonexistent prior path")
+        baseline = rp.compare(self.current, first_host_path, self.pins, "h" * 64)
+        self.assertTrue(baseline["baseline"])
+        self.assertTrue(all(row["trend"] == "not comparable"
+                            for row in baseline["rows"]))
+
+        archived = self.root / "first-host-release-performance.json"
+        archived.write_text(json.dumps(self._prior()), encoding="utf-8")
+        second_host_pins = dict(
+            self.pins, platform={"os": "windows", "arch": "x64"},
+            device="host/windows/x64", toolchain="MSVC 19.4x")
+        second = rp.compare(self.current, archived, second_host_pins, "h" * 64)
+        self.assertFalse(second["baseline"])
+        self.assertEqual(second["prior_path"], str(archived))
+        for row in second["rows"]:
+            self.assertEqual(row["trend"], "not comparable")
+            for key in ("platform", "device", "toolchain"):
+                self.assertIn(key, row["reason"])
+
+    def test_main_parses_both_prior_report_argv_shapes(self):
+        archived = self.root / "archived-first-host.json"
+        archived.write_text("{}", encoding="utf-8")
+        for path in (self.root / "missing-first-host.json", archived):
+            with mock.patch.object(rp, "run", return_value={}) as run_mock:
+                code = rp.main([
+                    "--release", "v0.1.0",
+                    "--dataset-manifest", str(self.root / "dataset.json"),
+                    "--output", str(self.root / "out"),
+                    "--prior-report", str(path), "--confirm-manual"])
+            self.assertEqual(code, 0)
+            self.assertEqual(run_mock.call_args.kwargs["prior"], path)
 
 
 if __name__ == "__main__":

@@ -49,6 +49,8 @@ MEASURED_PASSES = 5
 REGRESSION_P95_RATIO = 0.10
 REGRESSION_CER_DELTA = 0.01
 REQUIRED_ENV_PINS = ("KYLIN_CORE_VERSION", "KYLIN_TOOLCHAIN")
+ORT_LIBDIR_ENV = "KYLIN_OCR_ORT_LIBDIR"
+ORT_LIBDIR_ALIAS = "ONNXRUNTIME_LIBDIR"
 
 
 def _host_arch() -> str:
@@ -74,8 +76,10 @@ def _device_pin() -> str:
 def _local_toolchain() -> str:
     compiler = os.environ.get("CC", "").strip()
     if not compiler:
-        compiler = (shutil.which("cl") if platform.system().lower() == "windows"
-                    else shutil.which("clang") or shutil.which("gcc"))
+        candidates = (("cl", "clang", "gcc") if platform.system().lower() == "windows"
+                      else ("clang", "gcc"))
+        compiler = next((found for name in candidates
+                         if (found := shutil.which(name))), "")
     if not compiler:
         raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: no compiler on PATH")
     # MSVC's `cl` has no --version flag: it prints a banner even when no input
@@ -88,14 +92,22 @@ def _local_toolchain() -> str:
         proc = subprocess.run(probe, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ReportError(f"--auto cannot probe the compiler: {exc}") from exc
-    output = proc.stdout or proc.stderr
+    if is_msvc:
+        # A plain PowerShell may supply cl.exe through CC; its banner then
+        # arrives on stderr while stdout only holds the usage line.
+        output = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+    else:
+        output = proc.stdout or proc.stderr
     if is_msvc:
         if "Microsoft (R)" not in output or "Optimizing Compiler" not in output:
             raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: cl banner not found")
     elif proc.returncode != 0:
         raise ReportError(f"--auto compiler probe exited {proc.returncode}")
     first = output.splitlines()
-    line = first[0].strip() if first else ""
+    if is_msvc:
+        line = next((item.strip() for item in first if "Microsoft (R)" in item), "")
+    else:
+        line = first[0].strip() if first else ""
     if not line:
         raise ReportError("--auto cannot derive KYLIN_TOOLCHAIN: empty compiler output")
     return re.sub(r"\s+", " ", line)[:120]
@@ -271,6 +283,35 @@ def _log(trace_id: str, event: str, **fields) -> None:
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def preload_ort_runtime(trace_id: str | None = None) -> None:
+    """Load the pinned ORT DLL before the facade imports it (Windows only).
+
+    ``KYLIN_OCR_ORT_LIBDIR`` is the runner contract; the build-time
+    ``ONNXRUNTIME_LIBDIR`` alias is accepted. An unset variable keeps the
+    existing POSIX behaviour; a set but missing DLL fails closed instead of
+    letting a system-installed library win the loader race.
+    """
+    if platform.system().lower() != "windows":
+        return
+    source = (ORT_LIBDIR_ENV if os.environ.get(ORT_LIBDIR_ENV, "").strip()
+              else ORT_LIBDIR_ALIAS)
+    libdir = os.environ.get(source, "").strip()
+    if not libdir:
+        return
+    dll = Path(libdir) / "onnxruntime.dll"
+    if not dll.is_file():
+        raise ReportError(f"{source} has no onnxruntime.dll: {libdir}")
+    import ctypes
+    directory = str(Path(libdir).resolve())
+    try:
+        os.add_dll_directory(directory)
+        ctypes.WinDLL(str(dll.resolve()))
+    except (OSError, AttributeError) as exc:
+        raise ReportError(f"cannot preload pinned onnxruntime.dll: {exc}") from exc
+    _log(trace_id or uuid.uuid4().hex, "ort_preloaded", env=source,
+         directory=directory)
 
 
 def _percentile(values: list[float], pct: int):
@@ -557,7 +598,48 @@ def default_image_loader(path: Path):
         return rgb_image.tobytes(), rgb_image.width, rgb_image.height
 
 
+def _windows_peak_rss_bytes() -> int:
+    """Process-lifetime peak working set, not POSIX ru_maxrss."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    try:
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_info = psapi.GetProcessMemoryInfo
+        get_info.argtypes = [wintypes.HANDLE,
+                             ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+        get_info.restype = wintypes.BOOL
+        current_process = kernel32.GetCurrentProcess
+        current_process.restype = wintypes.HANDLE
+        counters = PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+        if not get_info(current_process(), ctypes.byref(counters), counters.cb):
+            raise OSError(ctypes.get_last_error() or "GetProcessMemoryInfo failed")
+    except (OSError, AttributeError, ValueError) as exc:
+        raise ReportError(f"Windows peak-RSS sampler unavailable: {exc}") from exc
+    if counters.PeakWorkingSetSize <= 0:
+        raise ReportError("Windows peak-RSS sampler returned no measurement")
+    return int(counters.PeakWorkingSetSize)
+
+
 def _peak_rss_bytes() -> int | None:
+    if platform.system().lower() == "windows":
+        return _windows_peak_rss_bytes()
     try:
         import resource
     except ImportError:
@@ -581,7 +663,12 @@ def measure(engine, fixtures: list[dict], image_loader, trace_id: str) -> dict:
     samples = []
     tokens = 0
     cpu_start = time.process_time()
-    rss_start = _peak_rss_bytes()
+    rss_reason = ""
+    try:
+        rss_start = _peak_rss_bytes()
+    except ReportError as exc:
+        rss_start = None
+        rss_reason = str(exc)
     wall_start = time.perf_counter()
     for number in range(1, MEASURED_PASSES + 1):
         pass_samples = []
@@ -596,9 +683,14 @@ def measure(engine, fixtures: list[dict], image_loader, trace_id: str) -> dict:
         passes.append({"pass": number, "samples_ms": pass_samples})
     wall_seconds = time.perf_counter() - wall_start
     cpu_seconds = time.process_time() - cpu_start
-    rss_end = _peak_rss_bytes()
+    try:
+        rss_end = _peak_rss_bytes()
+    except ReportError as exc:
+        rss_end = None
+        rss_reason = str(exc)
     if rss_start is None or rss_end is None:
-        peak_rss = na("peak resident memory sampler unavailable on this platform")
+        peak_rss = na(rss_reason or
+                      "peak resident memory sampler unavailable on this platform")
     else:
         peak_rss = max(rss_start, rss_end)
     _log(trace_id, "measurement_complete", images=len(images),
@@ -857,6 +949,7 @@ def run(*, release: str, dataset_manifest: Path, output: Path, prior: Path,
                         ("--output", str(output)), ("--prior-report", str(prior))):
         if not value:
             raise ReportError(f"missing required argument: {name}")
+    preload_ort_runtime(trace_id)
     overrides, pin_sources = (
         auto_configure(auto_build=auto_build, trace_id=trace_id) if auto else ({}, {}))
     with _applied_env(overrides):

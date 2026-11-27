@@ -136,6 +136,37 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(missing["quality"], "n/a (not run in this report)")
         self.assertEqual(missing["cases"], 0)
 
+    def test_host_system_and_ohos_device_lanes_reach_selection_loop(self):
+        host_cell = cell(channel="system", tier="windows-auto", fixture="alpha")
+        host_cell["descriptor_id"] = "system/windows-auto"
+        dev = device([], transport="ohos", status="SKIP")
+        dev["results"][0]["descriptor_id"] = "system/ohos-core-vision"
+        dev["results"][0]["reason"] = "SKIP-with-reason: no --ohos-hap driver configured"
+        report = self.build(conf=conformance([host_cell]), dev=dev)
+        lanes = {lane["lane"] for lane in report["lanes"]}
+        self.assertEqual(lanes, {"host", "on-device"})
+        host_ids = [row["descriptor_id"] for row in report["results"]
+                    if row["lane"] == "host"]
+        device_ids = [row["descriptor_id"] for row in report["results"]
+                      if row["lane"] == "on-device"]
+        self.assertIn("system/windows-auto", host_ids)
+        self.assertIn("system/ohos-core-vision", device_ids)
+        self.assertTrue(any("no --ohos-hap driver configured" in (row.get("reason") or "")
+                            for row in report["results"]
+                            if row["lane"] == "on-device"))
+
+        import tempfile
+        spec = importlib.util.spec_from_file_location(
+            "selection_loop", SDK_ROOT / "test" / "runners" / "selection_loop.py")
+        selection = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        sys.modules[spec.name] = selection
+        spec.loader.exec_module(selection)
+        with tempfile.TemporaryDirectory(prefix="kylin-benchmark-loop-") as folder:
+            path = Path(folder) / "benchmark-report.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(selection.load_report(path)["run_id"], report["run_id"])
+
     def test_v4_row_is_explicit(self):
         report = self.build(conf=conformance([cell()]))
         row = {r["tier_or_vendor"]: r for r in report["comparison"]["rows"]}[

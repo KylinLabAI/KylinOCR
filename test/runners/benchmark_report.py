@@ -279,9 +279,11 @@ def _device_rows(report: dict | None) -> list[dict]:
         cases = result.get("cases") or []
         if not isinstance(cases, list):
             raise ReportError(f"{transport}: cases must be a list")
-        if transport_status == "FAIL" and not cases:
-            cases = [{"case": f"<{transport}>",
-                      "status": "FAIL", "reason": transport_reason}]
+        if transport_status in ("FAIL", "SKIP") and not cases:
+            # A transport that never started has no cases; keep one explicit
+            # row so its reason and descriptor id survive into the report.
+            cases = [{"case": f"<{transport}>", "status": transport_status,
+                      "reason": transport_reason or "transport unavailable"}]
         for case in cases:
             if not isinstance(case, dict):
                 raise ReportError("device cases must be objects")
@@ -308,6 +310,9 @@ def _device_rows(report: dict | None) -> list[dict]:
                 "case_id": f"device:{transport}/-/{case.get('case')}",
                 "channel": f"device:{transport}",
                 "channel_id": f"device:{transport}",
+                "descriptor_id": (str(result.get("descriptor_id"))
+                                  if isinstance(result.get("descriptor_id"), str)
+                                  and result.get("descriptor_id") else None),
                 "tier_or_vendor": "",
                 "case": case.get("case"),
                 "image_sha256": None,

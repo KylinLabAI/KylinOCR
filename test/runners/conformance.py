@@ -30,6 +30,7 @@ import json
 import os
 import platform
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -235,6 +236,15 @@ class ChannelRunner:
         return ""
 
 
+def _system_command_tokens(command: str) -> list[str]:
+    """Split a bridge command without eating Windows backslashes in paths."""
+    tokens = shlex.split(command, posix=(os.name != "nt"))
+    if os.name == "nt":
+        tokens = [token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"'
+                  else token for token in tokens]
+    return tokens
+
+
 class SystemRunner(ChannelRunner):
     """Host OS OCR through an explicitly configured bridge command."""
 
@@ -252,14 +262,18 @@ class SystemRunner(ChannelRunner):
             return False, ("no host system-OCR bridge configured; set "
                            "KYLIN_SYSTEM_OCR_CMD to a program taking <image> and "
                            "printing {\"blocks\":[{\"text\":...}]}")
-        if not Path(shlex.split(command)[0]).exists():
+        tokens = _system_command_tokens(command)
+        if not tokens:
+            return False, "KYLIN_SYSTEM_OCR_CMD has no executable token"
+        if not Path(tokens[0]).exists() and not shutil.which(tokens[0]):
             return False, f"KYLIN_SYSTEM_OCR_CMD not found: {command}"
         return True, ""
 
     def run(self, key: str, fixture: device_harness.Fixture) -> Observation:
         started = time.monotonic()
         proc = subprocess.run(
-            shlex.split(os.environ["KYLIN_SYSTEM_OCR_CMD"]) + [str(fixture.image)],
+            _system_command_tokens(os.environ["KYLIN_SYSTEM_OCR_CMD"])
+            + [str(fixture.image)],
             capture_output=True, text=True, timeout=300,
         )
         latency = int((time.monotonic() - started) * 1000)
