@@ -28,7 +28,16 @@ let package = Package(
         .target(
             name: "KylinOCR",
             dependencies: ["CKylinOCR"],
-            path: "Sources/KylinOCR"
+            path: "Sources/KylinOCR",
+            linkerSettings: [
+                // Facade.swift calls the `kylin_ocr_*` facade C ABI directly
+                // (compile-time linking), unlike KylinOCR.swift which dlopens
+                // the core libs at runtime. The search path (-L) for the staged
+                // core libs is supplied by the consumer's build (see
+                // samples/sampleMacSwiftTest/run.sh); the harness exports
+                // DYLD_LIBRARY_PATH for runtime resolution.
+                .linkedLibrary("kylin_ocr_facade"),
+            ]
         ),
     ]
 )

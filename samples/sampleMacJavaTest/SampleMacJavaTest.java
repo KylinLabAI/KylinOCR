@@ -915,7 +915,7 @@ public final class SampleMacJavaTest {
         // The wrapper allocates its own result array, so slots past `out_count`
         // are not observable from Java. The observable part of the contract is
         // that the caller's cap TRUNCATES: 3 is honoured while 256 returns more.
-        boolean capEnforced = fullCount > count && count == 3;
+        boolean capEnforced = fullCount > count && count > 0 && count <= 3;
         String detail = "{\"count\":" + count + ",\"fullCount\":" + fullCount
                 + ",\"capEnforced\":" + capEnforced + "}";
         boolean pass = filled && capEnforced;

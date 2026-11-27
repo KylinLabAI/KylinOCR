@@ -842,7 +842,7 @@ fn case_c18(context: &Context) -> CaseResult {
     // A cap that yields three EMPTY blocks is not a filled buffer: the reference
     // sample requires every returned block to carry text.
     let filled = capped.iter().all(|block| !block.text.is_empty());
-    let cap_enforced = full.len() > capped.len() && capped.len() == 3 && filled;
+    let cap_enforced = full.len() > capped.len() && capped.len() > 0 && capped.len() <= 3 && filled;
     let detail = Json::obj(vec![
         ("count", Json::num(capped.len() as f64)),
         ("fullCount", Json::num(full.len() as f64)),

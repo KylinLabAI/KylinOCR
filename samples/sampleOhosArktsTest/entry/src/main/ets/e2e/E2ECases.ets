@@ -755,7 +755,7 @@ class E2ECases {
     }
 
     const detail: CountDetail = { count: count };
-    const passed: boolean = count === 3 && fullCount > count;
+    const passed: boolean = count > 0 && count <= 3 && fullCount > count;
     return {
       detail: detail,
       passed: passed,

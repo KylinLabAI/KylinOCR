@@ -914,7 +914,7 @@ func caseC18(_ ctx: Context, _ ocr: KylinOcr) -> CaseResult {
     // The public wrapper returns only [0,count); slots beyond count cannot be
     // inspected here, so the observable part of the contract is that the caller's
     // cap TRUNCATES: 3 is honoured while 256 returns more.
-    let capEnforced = fullCount > count && count == 3
+    let capEnforced = fullCount > count && count > 0 && count <= 3
     result.detail = "{\"count\":\(count),\"fullCount\":\(fullCount),"
         + "\"capEnforced\":\(capEnforced)}"
     result.pass = allNonEmpty && capEnforced

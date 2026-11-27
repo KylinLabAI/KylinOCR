@@ -7,6 +7,12 @@ public enum OcrFacadeError: Error {
     case failure(code: Int32, message: String)
 }
 
+/// The facade header declares return codes as the C enum `KylinOcrError`,
+/// while every facade function returns them as `Int32`. Swift imports the
+/// constants with the enum type, so compare through their raw values.
+private let facadeOk = Int32(KYLIN_OCR_OK.rawValue)
+private let facadeBufferTooSmall = Int32(KYLIN_OCR_ERR_BUFFER_TOO_SMALL.rawValue)
+
 public struct FacadePolicy {
     public let flags: UInt32
     public let maxImageBytes: Int32
@@ -35,7 +41,7 @@ public final class Facade {
     public var version: Int32 { kylin_ocr_facade_version() }
 
     private func check(_ code: Int32) throws {
-        guard code == KYLIN_OCR_OK else {
+        guard code == facadeOk else {
             let message = String(cString: kylin_ocr_engine_last_error_message())
             throw OcrFacadeError.failure(code: code, message: message)
         }
@@ -97,7 +103,7 @@ public final class FacadeEngine {
         var count: Int32 = 0
         let probe = kylin_ocr_engine_recognize(handle, rgb, width, height, nil,
                                                nil, 0, &count, nil)
-        guard probe == KYLIN_OCR_OK || probe == KYLIN_OCR_ERR_BUFFER_TOO_SMALL else {
+        guard probe == facadeOk || probe == facadeBufferTooSmall else {
             let message = String(cString: kylin_ocr_engine_last_error_message())
             throw OcrFacadeError.failure(code: probe, message: message)
         }
@@ -111,7 +117,7 @@ public final class FacadeEngine {
         let recognize: (UnsafePointer<CChar>?) -> Int32 = { cHint in
             rawOptions.language_hint = cHint
             return blocks.withUnsafeMutableBufferPointer { buffer in
-                kylin_ocr_engine_recognize(handle, rgb, width, height, &rawOptions,
+                kylin_ocr_engine_recognize(self.handle, rgb, width, height, &rawOptions,
                                            buffer.baseAddress, count, &count, &summary)
             }
         }
@@ -121,7 +127,7 @@ public final class FacadeEngine {
         } else {
             rc = recognize(nil)
         }
-        guard rc == KYLIN_OCR_OK else {
+        guard rc == facadeOk else {
             let message = String(cString: kylin_ocr_engine_last_error_message())
             throw OcrFacadeError.failure(code: rc, message: message)
         }

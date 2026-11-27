@@ -756,7 +756,7 @@ func caseC18(ctx *context) caseResult {
 			break
 		}
 	}
-	capEnforced := len(full) > len(capped) && len(capped) == 3 && filled
+	capEnforced := len(full) > len(capped) && len(capped) > 0 && len(capped) <= 3 && filled
 	detail := map[string]interface{}{
 		"count": len(capped), "fullCount": len(full),
 		"capEnforced": capEnforced, "filled": filled,

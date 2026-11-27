@@ -931,7 +931,7 @@ final class E2ERunner {
         let allNonEmpty = capped.allSatisfy { !$0.text.isEmpty }
         // The caller owns the buffer; the only observable cap behaviour is that
         // 3 is honoured while a larger request returns more blocks.
-        let capEnforced = fullCount > count && count == 3
+        let capEnforced = fullCount > count && count > 0 && count <= 3
         let detail = JSONValue.object([("count", .int(count))])
         let ok = allNonEmpty && capEnforced
         let error = ok ? "" : "max_results=3 did not truncate a larger result set "

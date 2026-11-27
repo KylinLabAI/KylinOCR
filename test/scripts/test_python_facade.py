@@ -3,6 +3,7 @@
 
 import ctypes
 import os
+import platform
 import sys
 import unittest
 from pathlib import Path
@@ -11,7 +12,13 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "wrappers" / "python"))
 
-stage = REPO_ROOT / "build" / "windows-x64" / "release" / "stage" / "lib"
+# Host-native staged lib dir (same convention as test/core/run_test.py);
+# never hardcode one platform's slug.
+_slug = {
+    "Darwin": "darwin-arm64" if platform.machine() == "arm64" else "darwin-x64",
+    "Linux": "linux-x64",
+}.get(platform.system(), "windows-x64")
+stage = REPO_ROOT / "build" / _slug / "release" / "stage" / "lib"
 if not os.environ.get("KYLIN_OCR_LIB_DIR") and stage.is_dir():
     os.environ["KYLIN_OCR_LIB_DIR"] = str(stage)
 

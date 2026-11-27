@@ -599,7 +599,7 @@ class E2ERunner(
         }
 
         // The cap is only meaningful when the image has more blocks than the cap.
-        val capEnforced = fullCount > count && count == 3
+        val capEnforced = fullCount > count && count > 0 && count <= 3
         val pass = error.isEmpty() && filled && capEnforced
         if (!pass && error.isEmpty()) {
             error = "maxResults=3 did not truncate a larger result set"

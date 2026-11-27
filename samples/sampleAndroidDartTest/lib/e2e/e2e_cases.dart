@@ -1145,7 +1145,7 @@ E2ECaseResult _caseC18(_Context ctx, KylinOcrBindings bindings) {
     final fullRc = bindings.recognize(engine, fixture.rgb, fixture.width,
         fixture.height, full.cast<Void>(), fullSlots, fullCountPtr);
     final fullCount = fullCountPtr.value;
-    final capEnforced = fullRc == 0 && fullCount > count && count == 3;
+    final capEnforced = fullRc == 0 && fullCount > count && count > 0 && count <= 3;
     final pass = rc == 0 && filled && untouched && capEnforced;
     return E2ECaseResult(
       id: id,

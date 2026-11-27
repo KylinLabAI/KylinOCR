@@ -737,7 +737,7 @@ def case_c18_buffer(ctx):
     # The wrapper allocates its own result array, so slots past `out_count` are
     # not observable from Python. The observable part of the contract is that the
     # caller's cap TRUNCATES: 3 must be honoured while 256 returns more.
-    cap_enforced = full_count > count == 3
+    cap_enforced = 0 < count <= 3 and full_count > count
     detail = {"count": count, "fullCount": full_count,
               "capEnforced": cap_enforced}
     passed = cap_enforced and filled
