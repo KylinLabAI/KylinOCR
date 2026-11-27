@@ -437,6 +437,45 @@ class OrtPreloadTests(unittest.TestCase):
         add_dir.assert_called_once_with(str(self.root.resolve()))
         win_dll.assert_called_once_with(str(dll.resolve()))
 
+    def test_missing_pinned_default_fails_closed(self):
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: "",
+                                              rp.ORT_LIBDIR_ALIAS: ""}):
+                with mock.patch.object(rp, "ORT_LIBDIR_DEFAULT",
+                                       self.root / "missing"):
+                    with self.assertRaises(rp.ReportError) as caught:
+                        rp.preload_ort_runtime()
+        self.assertIn(rp.ORT_VERSION, str(caught.exception))
+        self.assertIn(rp.ORT_LIBDIR_ENV, str(caught.exception))
+
+    @unittest.skipUnless(sys.platform.startswith("win"),
+                         "ctypes.WinDLL and add_dll_directory are Windows-only")
+    def test_windows_default_pin_and_explicit_override(self):
+        self.assertEqual(rp.ORT_VERSION, "1.28.0")
+        default = self.root / "default"
+        explicit = self.root / "explicit"
+        default.mkdir()
+        explicit.mkdir()
+        (default / "onnxruntime.dll").write_bytes(b"stub")
+        (explicit / "onnxruntime.dll").write_bytes(b"stub")
+        with mock.patch.object(rp.platform, "system", return_value="Windows"):
+            with mock.patch.object(rp, "ORT_LIBDIR_DEFAULT", default):
+                with mock.patch.object(rp.os, "add_dll_directory"):
+                    with mock.patch("ctypes.WinDLL") as win_dll:
+                        with mock.patch.dict(os.environ,
+                                             {rp.ORT_LIBDIR_ENV: "",
+                                              rp.ORT_LIBDIR_ALIAS: ""}):
+                            rp.preload_ort_runtime()
+                        win_dll.assert_called_once_with(
+                            str((default / "onnxruntime.dll").resolve()))
+                        win_dll.reset_mock()
+                        with mock.patch.dict(os.environ,
+                                             {rp.ORT_LIBDIR_ENV: str(explicit),
+                                              rp.ORT_LIBDIR_ALIAS: ""}):
+                            rp.preload_ort_runtime()
+                        win_dll.assert_called_once_with(
+                            str((explicit / "onnxruntime.dll").resolve()))
+
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self):

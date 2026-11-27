@@ -53,6 +53,21 @@ ORT_LIBDIR_ENV = "KYLIN_OCR_ORT_LIBDIR"
 ORT_LIBDIR_ALIAS = "ONNXRUNTIME_LIBDIR"
 
 
+def _single_sourced_runtime_version() -> str:
+    """Read the version that scripts/build.py single-sources for the whole SDK."""
+    spec = importlib.util.spec_from_file_location(
+        "kylinocr_build_runtime", SDK_ROOT / "scripts" / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module.RUNTIME_VERSION
+
+
+ORT_VERSION = _single_sourced_runtime_version()
+ORT_LIBDIR_DEFAULT = (Path.home() / "dev-tools"
+                      / f"onnxruntime-win-x64-{ORT_VERSION}" / "lib")
+
+
 def _host_arch() -> str:
     machine = platform.machine().lower()
     return "arm64" if machine in ("arm64", "aarch64") else "x64"
@@ -289,20 +304,26 @@ def preload_ort_runtime(trace_id: str | None = None) -> None:
     """Load the pinned ORT DLL before the facade imports it (Windows only).
 
     ``KYLIN_OCR_ORT_LIBDIR`` is the runner contract; the build-time
-    ``ONNXRUNTIME_LIBDIR`` alias is accepted. An unset variable keeps the
-    existing POSIX behaviour; a set but missing DLL fails closed instead of
-    letting a system-installed library win the loader race.
+    ``ONNXRUNTIME_LIBDIR`` alias is accepted. With neither set, Windows uses the
+    canonical pinned ``ORT_VERSION`` install from the dev-tools inventory. POSIX
+    keeps its existing behaviour. A set but missing DLL — or a missing pinned
+    default — fails closed instead of letting a system library win the race.
     """
     if platform.system().lower() != "windows":
         return
-    source = (ORT_LIBDIR_ENV if os.environ.get(ORT_LIBDIR_ENV, "").strip()
-              else ORT_LIBDIR_ALIAS)
-    libdir = os.environ.get(source, "").strip()
-    if not libdir:
-        return
+    explicit = os.environ.get(ORT_LIBDIR_ENV, "").strip()
+    alias = os.environ.get(ORT_LIBDIR_ALIAS, "").strip()
+    if explicit:
+        source, libdir = ORT_LIBDIR_ENV, explicit
+    elif alias:
+        source, libdir = ORT_LIBDIR_ALIAS, alias
+    else:
+        source, libdir = f"host:default-ort-{ORT_VERSION}", str(ORT_LIBDIR_DEFAULT)
     dll = Path(libdir) / "onnxruntime.dll"
     if not dll.is_file():
-        raise ReportError(f"{source} has no onnxruntime.dll: {libdir}")
+        hint = (f" (set {ORT_LIBDIR_ENV})" if source.startswith("host:default")
+                else "")
+        raise ReportError(f"{source} has no onnxruntime.dll: {libdir}{hint}")
     import ctypes
     directory = str(Path(libdir).resolve())
     try:

@@ -78,6 +78,7 @@ can be picked before PATH by a Python-hosted conformance process. When running
 native core sees the ABI version it was built against. The compiled C++
 sample is unaffected because its own folder carries the 1.28.0 DLL.
 `release_performance.py` and `generate_hypotheses.py` now do this preload
-themselves: set `KYLIN_OCR_ORT_LIBDIR` (or the build-time alias
-`ONNXRUNTIME_LIBDIR`) to the directory holding the pinned 1.28.0 DLL. A set but
-missing DLL stops those runners with a named error before engine creation.
+themselves from the canonical pinned 1.28.0 install under
+`~/dev-tools/onnxruntime-win-x64-1.28.0/lib`. `KYLIN_OCR_ORT_LIBDIR` (or the
+build-time alias `ONNXRUNTIME_LIBDIR`) overrides that directory. A missing DLL
+stops those runners with a named error before engine creation.
