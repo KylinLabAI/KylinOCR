@@ -26,6 +26,11 @@ the upstream layout.
 | `rec.inference.yml` | 150,579 | `ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1` |
 | `ppocr_keys_v6.txt` | 74,947 | `b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d` |
 
+The LF byte layout of the v4 and v6 dictionaries and the two v6 inference YAML
+files is part of these pins. `core/local/models/.gitattributes` marks those four
+assets `-text` so a Windows checkout with `core.autocrlf=true` preserves the
+hashed bytes instead of rewriting LF to CRLF; digest assertions stay fail-closed.
+
 ## Constants derived from the official configs
 
 - det: ImageNet mean/std, BGR, `thresh=0.2`, `box_thresh=0.45`,
@@ -72,3 +77,7 @@ can be picked before PATH by a Python-hosted conformance process. When running
 1.28.0 DLL first (e.g. `ctypes.WinDLL(<ORT 1.28 lib>\onnxruntime.dll)`) so the
 native core sees the ABI version it was built against. The compiled C++
 sample is unaffected because its own folder carries the 1.28.0 DLL.
+`release_performance.py` and `generate_hypotheses.py` now do this preload
+themselves: set `KYLIN_OCR_ORT_LIBDIR` (or the build-time alias
+`ONNXRUNTIME_LIBDIR`) to the directory holding the pinned 1.28.0 DLL. A set but
+missing DLL stops those runners with a named error before engine creation.

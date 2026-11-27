@@ -250,6 +250,7 @@ class Transport:
     """One platform's driver-app lifecycle. Subclasses implement the verbs."""
 
     name = "abstract"
+    descriptor_id: str | None = None
 
     def __init__(self, commands: CommandRunner):
         self.commands = commands
@@ -321,6 +322,7 @@ class DeviceResult:
     cases: list[dict] = field(default_factory=list)
     residue: list[str] = field(default_factory=list)
     fixture_skips: list[dict] = field(default_factory=list)
+    descriptor_id: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -330,6 +332,7 @@ class DeviceResult:
             "cases": self.cases,
             "residue": self.residue,
             "fixture_skips": self.fixture_skips,
+            "descriptor_id": self.descriptor_id,
         }
 
 
@@ -347,12 +350,14 @@ def run_transport(
             status=STATUS_SKIP,
             reason=f"SKIP-with-reason: {reason}",
             fixture_skips=bundle.skipped,
+            descriptor_id=transport.descriptor_id,
         )
 
     result = DeviceResult(
         transport=transport.name,
         status=STATUS_PASS,
         fixture_skips=bundle.skipped,
+        descriptor_id=transport.descriptor_id,
     )
     staging = work_dir / f"stage-{transport.name}"
     raw_cases: list[dict] = []
@@ -671,6 +676,7 @@ OHOS_DEVICE_ROOT = "/data/local/tmp/kylin_ocr_harness"
 
 class HdcTransport(Transport):
     name = "ohos"
+    descriptor_id = "system/ohos-core-vision"
 
     def __init__(self, commands: CommandRunner, hap: Path | None, bundle_name: str):
         super().__init__(commands)
@@ -816,7 +822,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = run_transport(transport, bundle, work_dir, timeout_s=args.timeout)
             except Exception as exc:  # noqa: BLE001 - probe failures must not abort the run
                 result = DeviceResult(transport=transport.name, status=STATUS_FAIL,
-                                      reason=f"harness error: {exc}")
+                                      reason=f"harness error: {exc}",
+                                      descriptor_id=transport.descriptor_id)
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
                 if work_dir.exists() and result is not None:

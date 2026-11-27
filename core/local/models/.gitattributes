@@ -1,0 +1,5 @@
+# Byte-pinned assets: checkout must not rewrite LF to CRLF on Windows.
+rec/ppocr_keys_v1.txt -text
+v6/small/ppocr_keys_v6.txt -text
+v6/small/det.inference.yml -text
+v6/small/rec.inference.yml -text

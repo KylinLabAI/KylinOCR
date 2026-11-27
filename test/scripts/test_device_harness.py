@@ -184,6 +184,22 @@ class LifecycleTests(HarnessTestCase):
         self.assertTrue(result.reason.startswith("SKIP-with-reason"))
         self.assertNotIn("cleanup", transport.calls)
 
+    def test_ohos_skip_names_descriptor_and_missing_device(self):
+        hap = self.tmp / "driver.hap"
+        hap.write_bytes(b"stub hap")
+
+        class NoDeviceCommands:
+            def probe(self, argv):
+                return True, ""
+
+        transport = dh.HdcTransport(NoDeviceCommands(), hap=hap,
+                                    bundle_name="tech.kylinlab.kylin.ocr.test")
+        result = self.run_one(transport)
+        payload = result.as_dict()
+        self.assertEqual(payload["descriptor_id"], "system/ohos-core-vision")
+        self.assertEqual(result.status, dh.STATUS_SKIP)
+        self.assertIn("no ohos device connected", result.reason)
+
     def test_pass_without_blocks_fails(self):
         transport = FakeTransport(results=[{"case": "alpha", "status": "PASS", "blocks": 0},
                                            {"case": "beta", "status": "PASS", "blocks": 2}])

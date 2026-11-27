@@ -122,6 +122,29 @@ class MatrixTests(BaseCase):
         self.assertEqual(len(conf.VENDORS), 3)
         self.assertIn("qwen", conf.VENDORS)
 
+    def test_system_bridge_yields_measured_windows_cell(self):
+        bridge = self.tmp / "bridge.py"
+        bridge.write_text(
+            'import json\n'
+            'print(json.dumps({"blocks": [{"text": "measured bridge text"}]}))\n',
+            encoding="utf-8")
+        command = f'"{sys.executable}" "{bridge}"'
+        fixture = conf.device_harness.Fixture(
+            name="alpha", image=self.fixtures / "alpha.jpg", label=None,
+            sha256="", size_bytes=1)
+        runner = conf.SystemRunner()
+        with mock.patch.object(conf.platform, "system", return_value="Windows"):
+            with mock.patch.dict(os.environ, {"KYLIN_SYSTEM_OCR_CMD": command}):
+                keys = runner.keys()
+                ready, reason = runner.probe("windows-auto")
+                observation = runner.run("windows-auto", fixture)
+        self.assertEqual(keys, ["windows-auto"])
+        self.assertTrue(ready, reason)
+        self.assertEqual(observation.status, conf.STATUS_PASS)
+        self.assertIn("measured bridge text", observation.text)
+        self.assertGreater(observation.latency_ms, 0)
+        self.assertFalse(observation.fallback_used)
+
     def test_all_cells_reported_and_skips_never_pass(self):
         runners = [
             FakeRunner("system", probe_ok=False, probe_reason="no host bridge"),
