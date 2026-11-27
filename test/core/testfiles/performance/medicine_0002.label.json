@@ -1,0 +1,221 @@
+{
+  "schema_version": "1.0",
+  "image_name": "medicine_0002.01.jpg",
+  "page_images": [
+    "medicine_0002.01.jpg",
+    "medicine_0002.02.jpg",
+    "medicine_0002.03.jpg"
+  ],
+  "image_sha256": "9ec1d3f3a6f70136fa1a05defb9753fc10157f47f0a38e9ddd917dfe5d51540d",
+  "label_text": "【不良反应】尚不明确。\n【禁忌】尚不明确。\n【注意事项】尚不明确。\n【贮藏】密封。\n【包装】铝塑包装，12粒/板×2板/盒。\n【上市许可持有人】\n名称：云南康恩贝希陇药业有限公司\n地址：云南省曲靖市经济技术开发区瑞和西路\n前列康龙\n龙金通淋胶囊\n【生产企业】\n企业名称：云南康恩贝希陇药业有限公司\n生产地址：云南省曲靖市经济技术开发区瑞和西路\n邮政编码：655000\n电话号码：400-0177850\n0874-8998506\n传真号码：0874-8963666\n网址：www.ynxt.com\n6 924245 123697\n云南康恩贝希陇药业有限公司\n【产品批号】251107\n【生产日期】2025年11月09日\n【有效期】至2027年10月\n色®嚼乐\n药品追溯码\n药品标识码：8354840\n序列号：0095290056090\n请用支付宝扫码或码上放心网站查询",
+  "candidate_text": "【不良反应】尚不明确。\n【禁忌】尚不明确。\n【注意事项】尚不明确。\n【贮藏】密封。\n【包装】铝塑包装，12粒/板×2板/盒。\n【上市许可持有人】\n名称：云南康恩贝希陇药业有限公司\n地址：云南省曲靖市经济技术开发区瑞和西路\n前列康龙\n龙金通淋胶囊\n【生产企业】\n企业名称：云南康恩贝希陇药业有限公司\n生产地址：云南省曲靖市经济技术开发区瑞和西路\n邮政编码：655000\n电话号码：400-0177850\n0874-8998506\n传真号码：0874-8963666\n网址：www.ynxt.com\n6 924245 123697\n云南康恩贝希陇药业有限公司\n【产品批号】251107\n【生产日期】2025年11月09日\n【有效期】至2027年10月\n色®嚼乐\n药品追溯码\n药品标识码：8354840\n序列号：0095290056090\n请用支付宝扫码或码上放心网站查询",
+  "line_list": [
+    {
+      "text": "【不良反应】尚不明确。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【禁忌】尚不明确。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【注意事项】尚不明确。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【贮藏】密封。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【包装】铝塑包装，12粒/板×2板/盒。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【上市许可持有人】",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "名称：云南康恩贝希陇药业有限公司",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "地址：云南省曲靖市经济技术开发区瑞和西路",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "前列康龙",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "龙金通淋胶囊",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【生产企业】",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "企业名称：云南康恩贝希陇药业有限公司",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "生产地址：云南省曲靖市经济技术开发区瑞和西路",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "邮政编码：655000",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "电话号码：400-0177850",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "0874-8998506",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "传真号码：0874-8963666",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "网址：www.ynxt.com",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "6 924245 123697",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "云南康恩贝希陇药业有限公司",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【产品批号】251107",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【生产日期】2025年11月09日",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "【有效期】至2027年10月",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "色®嚼乐",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "药品追溯码",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "药品标识码：8354840",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "序列号：0095290056090",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "请用支付宝扫码或码上放心网站查询",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:30:38+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:30:38+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:30:38+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 0,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "c47ae56a1a809cc25c8ce32665a8bbeca55b6d94fb88be7ef888d3ecc98e524f",
+    "output_bytes": 667206,
+    "input_sha256": "7270ef8d7873712e90336c5b0d1cbfed7f6d6640a10681abd195c42784cbd7dc",
+    "input_bytes": 1622440,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

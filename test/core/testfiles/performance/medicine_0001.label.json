@@ -1,0 +1,228 @@
+{
+  "schema_version": "1.0",
+  "image_name": "medicine_0001.01.jpg",
+  "page_images": [
+    "medicine_0001.01.jpg",
+    "medicine_0001.02.jpg",
+    "medicine_0001.03.jpg",
+    "medicine_0001.04.jpg",
+    "medicine_0001.05.jpg"
+  ],
+  "image_sha256": "5390ad9e207261cdb93309bb8824325e1057f1ae5d61c89422dc186a501a6ed1",
+  "label_text": "VIATRIS\n可多华®\n甲磺酸多沙唑嗪缓释片\n4mg\n[适应症]：良性前列腺增生对症治疗；高血压。\n10片/盒\n可以 参考\n甲磺酸多沙唑嗪片\n[成份]：每片含甲磺酸多沙唑嗪相当于4毫克多沙唑嗪。\n[性状]：本品为白色薄膜衣片，除去包衣后显暗红色和淡粉红色双层片芯。\n[用法用量]：[不良反应]、[禁忌]、[注意事项]等详见说明书。\n[贮藏]：30℃以下防潮贮存。\n本品为处方药，需凭医生处方使用，防止儿童误取。\nVIATRIS\nDoxazosin Mesylate\nExtended Release Tablets\n4mg\nSymptomatic treatment of benign prostatic hyperplasia & Hypertension\n10Tabs/Carton\n6 958703 1500157\nI'll read the image file to transcribe its text.\n批准文号：国药准字 HJ20170175\n上市许可持有人：Viatris Pharma GmbH\n生产企业：Viatris Pharmaceuticals LLC\n分包装企业：晖致制药(大连)有限公司\n产品咨询热线：400 910 8830\n产品批号：B22240883\n生产日期：20250828\n有效期至：202807",
+  "candidate_text": "VIATRIS\n可多华®\n甲磺酸多沙唑嗪缓释片\n4mg\n[适应症]：良性前列腺增生对症治疗；高血压。\n10片/盒\n可以 参考\n甲磺酸多沙唑嗪片\n[成份]：每片含甲磺酸多沙唑嗪相当于4毫克多沙唑嗪。\n[性状]：本品为白色薄膜衣片，除去包衣后显暗红色和淡粉红色双层片芯。\n[用法用量]：[不良反应]、[禁忌]、[注意事项]等详见说明书。\n[贮藏]：30℃以下防潮贮存。\n本品为处方药，需凭医生处方使用，防止儿童误取。\nVIATRIS\nDoxazosin Mesylate\nExtended Release Tablets\n4mg\nSymptomatic treatment of benign prostatic hyperplasia & Hypertension\n10Tabs/Carton\n6 958703 1500157\nI'll read the image file to transcribe its text.\n批准文号：国药准字 HJ20170175\n上市许可持有人：Viatris Pharma GmbH\n生产企业：Viatris Pharmaceuticals LLC\n分包装企业：晖致制药(大连)有限公司\n产品咨询热线：400 910 8830\n产品批号：B22240883\n生产日期：20250828\n有效期至：202807",
+  "line_list": [
+    {
+      "text": "VIATRIS",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "可多华®",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "甲磺酸多沙唑嗪缓释片",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "4mg",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "[适应症]：良性前列腺增生对症治疗；高血压。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "10片/盒",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "可以 参考",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "甲磺酸多沙唑嗪片",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "[成份]：每片含甲磺酸多沙唑嗪相当于4毫克多沙唑嗪。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "[性状]：本品为白色薄膜衣片，除去包衣后显暗红色和淡粉红色双层片芯。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "[用法用量]：[不良反应]、[禁忌]、[注意事项]等详见说明书。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "[贮藏]：30℃以下防潮贮存。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "本品为处方药，需凭医生处方使用，防止儿童误取。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "VIATRIS",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "Doxazosin Mesylate",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "Extended Release Tablets",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "4mg",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "Symptomatic treatment of benign prostatic hyperplasia & Hypertension",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "10Tabs/Carton",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "6 958703 1500157",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "I'll read the image file to transcribe its text.",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "批准文号：国药准字 HJ20170175",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "上市许可持有人：Viatris Pharma GmbH",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "生产企业：Viatris Pharmaceuticals LLC",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "分包装企业：晖致制药(大连)有限公司",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "产品咨询热线：400 910 8830",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "产品批号：B22240883",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "生产日期：20250828",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "有效期至：202807",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:26:39+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:26:39+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:26:39+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 0,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "03f48a2ba428d80fd1052bf64b0b118f104bffed9aa9098d83a3651388c0c718",
+    "output_bytes": 380578,
+    "input_sha256": "319c6da959bb4c851f7672db52aa5bcd2ce836bd32d8595223d7fa34b3c67d30",
+    "input_bytes": 689674,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

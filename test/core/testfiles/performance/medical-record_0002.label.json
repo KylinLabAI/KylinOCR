@@ -1,0 +1,239 @@
+{
+  "schema_version": "1.0",
+  "image_name": "medical-record_0002.01.jpg",
+  "page_images": [
+    "medical-record_0002.01.jpg"
+  ],
+  "image_sha256": "ff3ca44d7b0033f0a5899cd28e1b23a174ddd0ee6102fe2cb5b698fa0ec9ac58",
+  "label_text": "镇雄县人民医院\n门诊病历\n姓名: 王    性别: 女    年龄: 12岁2月    门诊号: 0\n门诊诊科: 耳鼻咽喉门诊    就诊类型: 初诊    患者流转: 非流转\n就诊日期: 2026-04-08 10:43    联系电话:\n身份证号码: 5\n住址: 云南省昭通市镇雄县\n主诉: 耳外伤1天\n现病史: 患者及家属代诉2026年4月7日18时左右被他人打伤面部，即时面部疼痛、耳痛、伴右耳听力下降、耳鸣、鼻腔流血、头昏，无昏迷、呕吐，曾于急诊科就诊，为进一步诊治耳部，今日来我科就诊。\n既往史: 平素健康状况：良好，曾患疾病：无，无传染病史，无外伤史，无手术史，无输血史，\n预防接种史: 按计划进行\n其他病史: 否认其它慢性疾病史\n过敏史: 无\n婚育史: 婚姻，配偶\n体格检查:\n体温℃ 脉搏次/分 呼吸次/分 心率次/分 血压/mmHg，身高cm 体重kg BMI m²\n耳道畅通，鼓膜完整\n辅助检查结果:\n门诊诊断: (S09.904)耳损伤\n诊疗意见:\n1. 建议进一步检查                    1. 颅脑CT平扫\n2. 听力检测(双耳)\n3. 耳鸣检查(双侧)\n4. 电子耳鼻咽喉镜检查(左右耳部)\n5. 目的与必要性 辅助明确诊断，鉴别诊断\n3. 患者意愿确认 知情同意：已向患者解释检查的必要性、风险及注意事项项，患者表示理解并同意。\n4. 2026-04-08 13:12 颅脑CT平扫：双侧大小脑半球对称，灰白质界限清楚，脑实质内未见明显异常密度影，脑沟、脑裂池未见明显增宽、加深，脑室系统未见明显异常，脑中线结构居中。\n颅骨连续性未见明显中断。颅脑实质及枕骨CT平扫未见明显异常征象，建议结合临床病史及相关检查，必要时进一步检查。\n2026-04-08 11:02 电子耳鼻咽喉镜检查(左右耳部)：双侧外耳道通畅，鼓膜完整，未见异常。纯音听阈：双耳气导未见明显异常。右耳500HZ，左耳正常。\n5. 药物治疗 1. 云南白药胶囊，每次量：1粒，口服，每天3次，总量：1盒；避免二次损伤，不适随诊。\n医师签名: 张\n第1页/共1页",
+  "candidate_text": "镇雄县人民医院\n门诊病历\n姓名: 王    性别: 女    年龄: 12岁2月    门诊号: 0\n门诊诊科: 耳鼻咽喉门诊    就诊类型: 初诊    患者流转: 非流转\n就诊日期: 2026-04-08 10:43    联系电话:\n身份证号码: 5\n住址: 云南省昭通市镇雄县\n主诉: 耳外伤1天\n现病史: 患者及家属代诉2026年4月7日18时左右被他人打伤面部，即时面部疼痛、耳痛、伴右耳听力下降、耳鸣、鼻腔流血、头昏，无昏迷、呕吐，曾于急诊科就诊，为进一步诊治耳部，今日来我科就诊。\n既往史: 平素健康状况：良好，曾患疾病：无，无传染病史，无外伤史，无手术史，无输血史，\n预防接种史: 按计划进行\n其他病史: 否认其它慢性疾病史\n过敏史: 无\n婚育史: 婚姻，配偶\n体格检查:\n体温℃ 脉搏次/分 呼吸次/分 心率次/分 血压/mmHg，身高cm 体重kg BMI m²\n耳道畅通，鼓膜完整\n辅助检查结果:\n门诊诊断: (S09.904)耳损伤\n诊疗意见:\n1. 建议进一步检查                    1. 颅脑CT平扫\n2. 听力检测(双耳)\n3. 耳鸣检查(双侧)\n4. 电子耳鼻咽喉镜检查(左右耳部)\n5. 目的与必要性 辅助明确诊断，鉴别诊断\n3. 患者意愿确认 知情同意：已向患者解释检查的必要性、风险及注意事项项，患者表示理解并同意。\n4. 2026-04-08 13:12 颅脑CT平扫：双侧大小脑半球对称，灰白质界限清楚，脑实质内未见明显异常密度影，脑沟、脑裂池未见明显增宽、加深，脑室系统未见明显异常，脑中线结构居中。\n颅骨连续性未见明显中断。颅脑实质及枕骨CT平扫未见明显异常征象，建议结合临床病史及相关检查，必要时进一步检查。\n2026-04-08 11:02 电子耳鼻咽喉镜检查(左右耳部)：双侧外耳道通畅，鼓膜完整，未见异常。纯音听阈：双耳气导未见明显异常。右耳500HZ，左耳正常。\n5. 药物治疗 1. 云南白药胶囊，每次量：1粒，口服，每天3次，总量：1盒；避免二次损伤，不适随诊。\n医师签名: 张\n第1页/共1页",
+  "line_list": [
+    {
+      "text": "镇雄县人民医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊病历",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名: 王    性别: 女    年龄: 12岁2月    门诊号: 0",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊诊科: 耳鼻咽喉门诊    就诊类型: 初诊    患者流转: 非流转",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "就诊日期: 2026-04-08 10:43    联系电话:",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "身份证号码: 5",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "住址: 云南省昭通市镇雄县",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "主诉: 耳外伤1天",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "现病史: 患者及家属代诉2026年4月7日18时左右被他人打伤面部，即时面部疼痛、耳痛、伴右耳听力下降、耳鸣、鼻腔流血、头昏，无昏迷、呕吐，曾于急诊科就诊，为进一步诊治耳部，今日来我科就诊。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "既往史: 平素健康状况：良好，曾患疾病：无，无传染病史，无外伤史，无手术史，无输血史，",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "预防接种史: 按计划进行",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "其他病史: 否认其它慢性疾病史",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "过敏史: 无",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "婚育史: 婚姻，配偶",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "体格检查:",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "体温℃ 脉搏次/分 呼吸次/分 心率次/分 血压/mmHg，身高cm 体重kg BMI m²",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "耳道畅通，鼓膜完整",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "辅助检查结果:",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊诊断: (S09.904)耳损伤",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "诊疗意见:",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "1. 建议进一步检查                    1. 颅脑CT平扫",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "2. 听力检测(双耳)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "3. 耳鸣检查(双侧)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "4. 电子耳鼻咽喉镜检查(左右耳部)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "5. 目的与必要性 辅助明确诊断，鉴别诊断",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "3. 患者意愿确认 知情同意：已向患者解释检查的必要性、风险及注意事项项，患者表示理解并同意。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "4. 2026-04-08 13:12 颅脑CT平扫：双侧大小脑半球对称，灰白质界限清楚，脑实质内未见明显异常密度影，脑沟、脑裂池未见明显增宽、加深，脑室系统未见明显异常，脑中线结构居中。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "颅骨连续性未见明显中断。颅脑实质及枕骨CT平扫未见明显异常征象，建议结合临床病史及相关检查，必要时进一步检查。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "2026-04-08 11:02 电子耳鼻咽喉镜检查(左右耳部)：双侧外耳道通畅，鼓膜完整，未见异常。纯音听阈：双耳气导未见明显异常。右耳500HZ，左耳正常。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "5. 药物治疗 1. 云南白药胶囊，每次量：1粒，口服，每天3次，总量：1盒；避免二次损伤，不适随诊。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医师签名: 张",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "第1页/共1页",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T09:56:19+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T09:56:19+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T09:56:19+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 1,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "6c022c9aa97f36c04481c66606a833980b6bc221d48ad748b0720a775dacf6aa",
+    "output_bytes": 272648,
+    "input_sha256": "6c022c9aa97f36c04481c66606a833980b6bc221d48ad748b0720a775dacf6aa",
+    "input_bytes": 272648,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

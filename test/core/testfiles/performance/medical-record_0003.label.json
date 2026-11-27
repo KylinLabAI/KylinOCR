@@ -1,0 +1,179 @@
+{
+  "schema_version": "1.0",
+  "image_name": "medical-record_0003.01.jpg",
+  "page_images": [
+    "medical-record_0003.01.jpg"
+  ],
+  "image_sha256": "e231c30fc3cf5f9b40643d2a7e6921b9c18b33176957c41164f53e96c8050ba7",
+  "label_text": "浙江大学医学院附属口腔医院\n浙江省口腔医院\n公众号: 互联网医院 扫码开诊\n就诊卡号: A3288865X\n主索引号: 80800177\n姓名: 周XX 年龄: 18岁 性别: 女 科别: 湖滨院区牙体牙髓病 就诊卡号: A3288865X\n主诉: 左上后牙疼痛4天\n现病史: 患者自述4天前左上后牙疼痛, 夜间难以入睡, 于外院以药物治疗后疼痛略缓解, 1年曾于外院行“26充填治疗”。\n既往史: 流行病学史: 无发热、皮疹、关节痛；\n评估: 疼痛评估: 4:中度疼痛; 心理评估: 正常; 入院方式: 步行;\n体格检查: 26近中邻合面大面积充填物, 探诊 (-), 冷诊无反应, 叩痛 (++), 无明显松动, 颊侧牙槽粘膜处未见窦道, 未探及牙周袋。27腭合面龋, 探痛 (+)\n辅助检查: CBCT示: 26近中邻合面充填物影像近髓腔, 牙周膜间隙增宽, 根尖未见阴影, 27根尖未见阴影\n诊断: 根尖牙周炎 (26), 龋齿 (27)\n治疗计划: 1. 26根管治疗+充填治疗+冠修复; 27患去髓情况行根管治疗或充填治疗; 2. 择期治疗; 3. 26拔除, 经与患者交流沟通并详细介绍每种治疗方案之治疗过程、效果、费用、预后等相关事宜, 患者选择治疗方案1, 告知患者在根管治疗过程中可出现意外脱落、侧穿、底穿、根管不通及根管治疗失败等情况, 已向患者说明并经患者同意后进行根管治疗。患者已经详细阅读书面《根管治疗知情同意书》并且签字知情同意治疗。\n处置: 患者基本理解告知情况。26开髓, 冠髓已坏死, 根髓仍有活力, 封抗pulp慢性失活剂棉球, molar封。\n医嘱: 常规医嘱, 勿患侧咀嚼, 注意口腔卫生; 告知患者失活剂易渗漏, 如出现充填体脱落或牙龈肿胀等不适需及时就诊; 预约10-14天复诊。\n27去髓, 选择性酸蚀, 光固化氧化锌+光固化玻璃离子垫底, 流体+纳米树脂仿创伤仿生修复术, 调合, 抛光常规。\n医嘱: 1. 固定咬合物。\n第 (1) 页\n就诊流水号: 10239837",
+  "candidate_text": "浙江大学医学院附属口腔医院\n浙江省口腔医院\n公众号: 互联网医院 扫码开诊\n就诊卡号: A3288865X\n主索引号: 80800177\n姓名: 周XX 年龄: 18岁 性别: 女 科别: 湖滨院区牙体牙髓病 就诊卡号: A3288865X\n主诉: 左上后牙疼痛4天\n现病史: 患者自述4天前左上后牙疼痛, 夜间难以入睡, 于外院以药物治疗后疼痛略缓解, 1年曾于外院行“26充填治疗”。\n既往史: 流行病学史: 无发热、皮疹、关节痛；\n评估: 疼痛评估: 4:中度疼痛; 心理评估: 正常; 入院方式: 步行;\n体格检查: 26近中邻合面大面积充填物, 探诊 (-), 冷诊无反应, 叩痛 (++), 无明显松动, 颊侧牙槽粘膜处未见窦道, 未探及牙周袋。27腭合面龋, 探痛 (+)\n辅助检查: CBCT示: 26近中邻合面充填物影像近髓腔, 牙周膜间隙增宽, 根尖未见阴影, 27根尖未见阴影\n诊断: 根尖牙周炎 (26), 龋齿 (27)\n治疗计划: 1. 26根管治疗+充填治疗+冠修复; 27患去髓情况行根管治疗或充填治疗; 2. 择期治疗; 3. 26拔除, 经与患者交流沟通并详细介绍每种治疗方案之治疗过程、效果、费用、预后等相关事宜, 患者选择治疗方案1, 告知患者在根管治疗过程中可出现意外脱落、侧穿、底穿、根管不通及根管治疗失败等情况, 已向患者说明并经患者同意后进行根管治疗。患者已经详细阅读书面《根管治疗知情同意书》并且签字知情同意治疗。\n处置: 患者基本理解告知情况。26开髓, 冠髓已坏死, 根髓仍有活力, 封抗pulp慢性失活剂棉球, molar封。\n医嘱: 常规医嘱, 勿患侧咀嚼, 注意口腔卫生; 告知患者失活剂易渗漏, 如出现充填体脱落或牙龈肿胀等不适需及时就诊; 预约10-14天复诊。\n27去髓, 选择性酸蚀, 光固化氧化锌+光固化玻璃离子垫底, 流体+纳米树脂仿创伤仿生修复术, 调合, 抛光常规。\n医嘱: 1. 固定咬合物。\n第 (1) 页\n就诊流水号: 10239837",
+  "line_list": [
+    {
+      "text": "浙江大学医学院附属口腔医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "浙江省口腔医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "公众号: 互联网医院 扫码开诊",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "就诊卡号: A3288865X",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "主索引号: 80800177",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名: 周XX 年龄: 18岁 性别: 女 科别: 湖滨院区牙体牙髓病 就诊卡号: A3288865X",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "主诉: 左上后牙疼痛4天",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "现病史: 患者自述4天前左上后牙疼痛, 夜间难以入睡, 于外院以药物治疗后疼痛略缓解, 1年曾于外院行“26充填治疗”。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "既往史: 流行病学史: 无发热、皮疹、关节痛；",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "评估: 疼痛评估: 4:中度疼痛; 心理评估: 正常; 入院方式: 步行;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "体格检查: 26近中邻合面大面积充填物, 探诊 (-), 冷诊无反应, 叩痛 (++), 无明显松动, 颊侧牙槽粘膜处未见窦道, 未探及牙周袋。27腭合面龋, 探痛 (+)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "辅助检查: CBCT示: 26近中邻合面充填物影像近髓腔, 牙周膜间隙增宽, 根尖未见阴影, 27根尖未见阴影",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "诊断: 根尖牙周炎 (26), 龋齿 (27)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "治疗计划: 1. 26根管治疗+充填治疗+冠修复; 27患去髓情况行根管治疗或充填治疗; 2. 择期治疗; 3. 26拔除, 经与患者交流沟通并详细介绍每种治疗方案之治疗过程、效果、费用、预后等相关事宜, 患者选择治疗方案1, 告知患者在根管治疗过程中可出现意外脱落、侧穿、底穿、根管不通及根管治疗失败等情况, 已向患者说明并经患者同意后进行根管治疗。患者已经详细阅读书面《根管治疗知情同意书》并且签字知情同意治疗。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "处置: 患者基本理解告知情况。26开髓, 冠髓已坏死, 根髓仍有活力, 封抗pulp慢性失活剂棉球, molar封。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医嘱: 常规医嘱, 勿患侧咀嚼, 注意口腔卫生; 告知患者失活剂易渗漏, 如出现充填体脱落或牙龈肿胀等不适需及时就诊; 预约10-14天复诊。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "27去髓, 选择性酸蚀, 光固化氧化锌+光固化玻璃离子垫底, 流体+纳米树脂仿创伤仿生修复术, 调合, 抛光常规。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医嘱: 1. 固定咬合物。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "第 (1) 页",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "就诊流水号: 10239837",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "90°CW",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:26:22+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:26:22+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:26:22+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 1,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "1f03f7f76256cb8335ea0c229d90507e95987be702afbb7034bcb56435708209",
+    "output_bytes": 852060,
+    "input_sha256": "8b534d4893087364bc276236f1fbce9960589abb086f5484dcaf31112fc94e40",
+    "input_bytes": 2293050,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

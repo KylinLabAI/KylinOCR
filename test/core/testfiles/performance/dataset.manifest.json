@@ -1,27 +1,251 @@
 {
   "schema_version": "1.0",
-  "dataset_version": "manual-768ef2b07cecdb28",
-  "engine_version": "zhixia/opencode nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
-  "source": "zhixia:opencode:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
-  "generated_at": "2026-11-26T14:21:51.415820+00:00",
-  "image_count": 1,
-  "approved_count": 1,
+  "dataset_version": "zhixia-7396f9a6d5ae",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "label_count": 11
+  },
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "backend_version": "6.10.2",
+    "region_count": 14
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "4354426e4feca68e9e5e9c82a8d872ddfbc56d710b93b739386101c0eacdddeb",
+    "output_bytes": 586240,
+    "input_sha256": "bab3cb3f22d383720c3a1945259255d0cc91cb5e8d7a6230de0e42863fa3d044",
+    "input_bytes": 1823199,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  },
+  "generated_at": "2026-11-27T09:57:50+08:00",
+  "image_count": 21,
+  "approved_count": 11,
   "labels": [
     {
-      "label_file": "bingli.label.json",
-      "image_name": "bingli.jpg",
+      "label_file": "hospital-invoice_0001.label.json",
+      "image_name": "hospital-invoice_0001.01.jpg",
       "page_images": [
-        "bingli.jpg"
+        "hospital-invoice_0001.01.jpg"
       ],
-      "image_sha256": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c",
+      "image_sha256": "3d3888c98b3d5c4c64a7b64343407efbc813f9ec63fbe884644974ac0086d455",
       "page_image_sha256": {
-        "bingli.jpg": "8e02afc8c06101a2fe7a9a1d751f0f2c59ad2b67cf0ec559e7dfcf57010d576c"
+        "hospital-invoice_0001.01.jpg": "ecadc3ed88623ba0440ce94b6ff03123b0761fa4ae528524f74740305fac3274"
       },
-      "label_text": "浙江中医药大学附属第二医院(浙江省新华\n- 附属第二医院(浙江省新华医院)-潮王院区门诊病历\n病历号:131   8\n日期:2026-02-21 09:27:44\n姓名:叶\n性别:女\n年龄:47岁\n科室:骨伤二科\n主诉:右腕关节疼痛不适6月。\n现病史:右腕关节疼痛不适6月。\n既往史:否认高血压、糖尿病等慢性疾病史;否认肝炎、结核等传染性疾病史;否认手术史;否认长期用药史;否认药物或食物过敏史\n个人史:吸烟史:无;婚育史:未提供;月经史:无殊。\n家族史:否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查:神清,精神可,查体合作。一般情况可。右腕关节尺侧局部压痛,肤体未精血运、感觉可。\n中医四诊:望诊:望神,少神,望面色:淡白,舌质:淡白,苔色:白苔,苔质:薄苔;闻诊:听声音:语声中等;问诊:饮食与口味:尚可,睡眠:一般,大便:大便调,小便:尚可,余无殊;切诊:脉诊:脉弦\n身高:170cm;体重:55kg;BMI:19.03kg/m2;\n辅助检查:暂无\n初步诊断:西医诊断:1、关节痛\n中医诊断:1、痹病(气滞血瘀证)\n治则治法:活血化瘀\n处理:1、洛索洛芬钠凝胶贴膏[久悦]14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教:基本理解。\n注意事项:1.制动,休息,避免提重物;2.1周后门诊复查MR,如有不适,立即就诊;3.避风寒、慎饮食、畅情志;4.可考虑封闭治疗;自费药品及检查项目已告知。\n医生签名:叶医生",
+      "label_text": "甘肃省医疗收费票据（电子）\n票据代码：62060125\n票据编号：0014289853\n交款人：周文娟\n收款人：周文娟\n检验码：330105********0026\n开票日期：2025-07-17\n项目名称 数量 单位 金额（元） 备注\n西药费\n阿莫西林胶囊4+7 1 次 28.20\n口服补液盐III（泡腾） 1.0 6.00\n家眠石散4+7 1.0 4.12\n地衣芽孢杆菌活菌胶囊 1.0 29.56\n合计 67.88\n金额合计（大写）：陆拾柒元捌角捌分\n业务流水号：M2020507170635552063 门诊号：2507171016\n收费医疗机构类型：综合医院 医保类型：自费\n医保统筹基金支付：0.00 个人自付：67.88 其他支付：0.00 个人自费：67.88\n备注：发票号码：34030229\n收款单位（章）：兰州市安宁区...医院\n复核人：DH633 收款人：DH633\n就诊日期：20250717 性别：女\n医保编号：\n个人账户支付：0.00 个人现金支付：67.88 长期累计：0",
       "review_status": "approved",
       "reviewer": "cloud-label",
-      "review_time": "2026-11-26T10:37:16+08:00",
-      "source": "zhixia:opencode:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+      "review_time": "2026-11-27T08:20:06+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medical-record_0001.label.json",
+      "image_name": "medical-record_0001.01.jpg",
+      "page_images": [
+        "medical-record_0001.01.jpg"
+      ],
+      "image_sha256": "94677a76967ef843aa0141443e2b1b16ec03efa45fec204bd42c5c182441ff2b",
+      "page_image_sha256": {
+        "medical-record_0001.01.jpg": "15ceca5c8ad029e56eadc43f2694fd9b3c57d203988fe131d093c5fa60c6e932"
+      },
+      "label_text": "浙江中医药大学附属第二医院（浙江省新华医院）-潮王院区门诊病历\n病历号:131 ***\n日期:2026-02-21 09:27:44\n姓名:叶 X 性别:女 年龄:47岁 科室:骨伤二科\n主诉: 右腕关节疼痛不适6月。\n现病史: 右腕关节疼痛不适6月。\n既往史: 否认高血压、糖尿病等慢性疾病史; 否认肝炎、结核等传染性疾病史; 否认手术史; 否认长期用药史; 否认药物或食物过敏史\n个人史: 吸烟史: 无; 婚育史: 未提供; 月经史: 无殊。\n家族史: 否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查: 神清, 精神可, 查体合作。一般情况可。右腕关节尺侧局部压痛, 肢体末梢血运、感觉可。\n中医四诊: 望诊: 望神: 少神, 望面色: 淡白, 舌质: 淡白, 苔色: 白苔, 苔质: 薄苔; 闻诊: 听声音: 语声中等; 问诊: 饮食与口味: 尚可, 睡眠: 一般, 大便: 大便调, 小便: 尚可, 余无殊; 切诊: 脉诊: 脉弦\n身高: 170cm; 体重: 55kg; BMI: 19.03kg/m2;\n辅助检查: 暂无\n初步诊断: 西医诊断: 1、关节痛\n中医诊断: 1、痹病(气滞血瘀证)\n治则治法: 活血化瘀\n处理: 1、洛索洛芬钠凝胶贴膏[久悦] 14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏 6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教: 基本理解。\n注意事项: 1. 制动, 休息, 避免提重物; 2. 1周后门诊复查MRI, 如有不适, 立即就诊; 3. 避风寒、慎饮食、畅情志; 4. 可考虑封闭治疗; 自费药品及检查项目已告知。\n医生签名:",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:24:25+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medical-record_0002.label.json",
+      "image_name": "medical-record_0002.01.jpg",
+      "page_images": [
+        "medical-record_0002.01.jpg"
+      ],
+      "image_sha256": "ff3ca44d7b0033f0a5899cd28e1b23a174ddd0ee6102fe2cb5b698fa0ec9ac58",
+      "page_image_sha256": {
+        "medical-record_0002.01.jpg": "acd90603fb8dc88f3c087209198fb4fa43957543d07337d9af4e24b2c370bcf0"
+      },
+      "label_text": "镇雄县人民医院\n门诊病历\n姓名: 王    性别: 女    年龄: 12岁2月    门诊号: 0\n门诊诊科: 耳鼻咽喉门诊    就诊类型: 初诊    患者流转: 非流转\n就诊日期: 2026-04-08 10:43    联系电话:\n身份证号码: 5\n住址: 云南省昭通市镇雄县\n主诉: 耳外伤1天\n现病史: 患者及家属代诉2026年4月7日18时左右被他人打伤面部，即时面部疼痛、耳痛、伴右耳听力下降、耳鸣、鼻腔流血、头昏，无昏迷、呕吐，曾于急诊科就诊，为进一步诊治耳部，今日来我科就诊。\n既往史: 平素健康状况：良好，曾患疾病：无，无传染病史，无外伤史，无手术史，无输血史，\n预防接种史: 按计划进行\n其他病史: 否认其它慢性疾病史\n过敏史: 无\n婚育史: 婚姻，配偶\n体格检查:\n体温℃ 脉搏次/分 呼吸次/分 心率次/分 血压/mmHg，身高cm 体重kg BMI m²\n耳道畅通，鼓膜完整\n辅助检查结果:\n门诊诊断: (S09.904)耳损伤\n诊疗意见:\n1. 建议进一步检查                    1. 颅脑CT平扫\n2. 听力检测(双耳)\n3. 耳鸣检查(双侧)\n4. 电子耳鼻咽喉镜检查(左右耳部)\n5. 目的与必要性 辅助明确诊断，鉴别诊断\n3. 患者意愿确认 知情同意：已向患者解释检查的必要性、风险及注意事项项，患者表示理解并同意。\n4. 2026-04-08 13:12 颅脑CT平扫：双侧大小脑半球对称，灰白质界限清楚，脑实质内未见明显异常密度影，脑沟、脑裂池未见明显增宽、加深，脑室系统未见明显异常，脑中线结构居中。\n颅骨连续性未见明显中断。颅脑实质及枕骨CT平扫未见明显异常征象，建议结合临床病史及相关检查，必要时进一步检查。\n2026-04-08 11:02 电子耳鼻咽喉镜检查(左右耳部)：双侧外耳道通畅，鼓膜完整，未见异常。纯音听阈：双耳气导未见明显异常。右耳500HZ，左耳正常。\n5. 药物治疗 1. 云南白药胶囊，每次量：1粒，口服，每天3次，总量：1盒；避免二次损伤，不适随诊。\n医师签名: 张\n第1页/共1页",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T09:56:19+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medical-record_0003.label.json",
+      "image_name": "medical-record_0003.01.jpg",
+      "page_images": [
+        "medical-record_0003.01.jpg"
+      ],
+      "image_sha256": "e231c30fc3cf5f9b40643d2a7e6921b9c18b33176957c41164f53e96c8050ba7",
+      "page_image_sha256": {
+        "medical-record_0003.01.jpg": "4e9fec9f807c5e4c3938b871bb37990843a58221896447bbe8e6ae285a6aabcd"
+      },
+      "label_text": "浙江大学医学院附属口腔医院\n浙江省口腔医院\n公众号: 互联网医院 扫码开诊\n就诊卡号: A3288865X\n主索引号: 80800177\n姓名: 周XX 年龄: 18岁 性别: 女 科别: 湖滨院区牙体牙髓病 就诊卡号: A3288865X\n主诉: 左上后牙疼痛4天\n现病史: 患者自述4天前左上后牙疼痛, 夜间难以入睡, 于外院以药物治疗后疼痛略缓解, 1年曾于外院行“26充填治疗”。\n既往史: 流行病学史: 无发热、皮疹、关节痛；\n评估: 疼痛评估: 4:中度疼痛; 心理评估: 正常; 入院方式: 步行;\n体格检查: 26近中邻合面大面积充填物, 探诊 (-), 冷诊无反应, 叩痛 (++), 无明显松动, 颊侧牙槽粘膜处未见窦道, 未探及牙周袋。27腭合面龋, 探痛 (+)\n辅助检查: CBCT示: 26近中邻合面充填物影像近髓腔, 牙周膜间隙增宽, 根尖未见阴影, 27根尖未见阴影\n诊断: 根尖牙周炎 (26), 龋齿 (27)\n治疗计划: 1. 26根管治疗+充填治疗+冠修复; 27患去髓情况行根管治疗或充填治疗; 2. 择期治疗; 3. 26拔除, 经与患者交流沟通并详细介绍每种治疗方案之治疗过程、效果、费用、预后等相关事宜, 患者选择治疗方案1, 告知患者在根管治疗过程中可出现意外脱落、侧穿、底穿、根管不通及根管治疗失败等情况, 已向患者说明并经患者同意后进行根管治疗。患者已经详细阅读书面《根管治疗知情同意书》并且签字知情同意治疗。\n处置: 患者基本理解告知情况。26开髓, 冠髓已坏死, 根髓仍有活力, 封抗pulp慢性失活剂棉球, molar封。\n医嘱: 常规医嘱, 勿患侧咀嚼, 注意口腔卫生; 告知患者失活剂易渗漏, 如出现充填体脱落或牙龈肿胀等不适需及时就诊; 预约10-14天复诊。\n27去髓, 选择性酸蚀, 光固化氧化锌+光固化玻璃离子垫底, 流体+纳米树脂仿创伤仿生修复术, 调合, 抛光常规。\n医嘱: 1. 固定咬合物。\n第 (1) 页\n就诊流水号: 10239837",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:26:22+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medicine_0001.label.json",
+      "image_name": "medicine_0001.01.jpg",
+      "page_images": [
+        "medicine_0001.01.jpg",
+        "medicine_0001.02.jpg",
+        "medicine_0001.03.jpg",
+        "medicine_0001.04.jpg",
+        "medicine_0001.05.jpg"
+      ],
+      "image_sha256": "5390ad9e207261cdb93309bb8824325e1057f1ae5d61c89422dc186a501a6ed1",
+      "page_image_sha256": {
+        "medicine_0001.01.jpg": "57fd7beffa34333bb5ed54286f5c0634cae6fb3be1106dd494d23b963739ac87",
+        "medicine_0001.02.jpg": "09561d6a734b0454bd0b0ad44c57c4d335aba42fbee528d31713242aab1f8ee9",
+        "medicine_0001.03.jpg": "5c8f0c2cd0b7a62e31e1d5bfcb4f902d0ef938ffb31fa2b5ff3d12308501e07c",
+        "medicine_0001.04.jpg": "5a553f7db484214a2849c10d0f6fbdbfa9b3ac161f58f612c36e116702fd9e8b",
+        "medicine_0001.05.jpg": "0cf6c2c1aeccf48ab6f667a9cd29bda9ffe84a0e94cd5e78d86fa64e2ce94bee"
+      },
+      "label_text": "VIATRIS\n可多华®\n甲磺酸多沙唑嗪缓释片\n4mg\n[适应症]：良性前列腺增生对症治疗；高血压。\n10片/盒\n可以 参考\n甲磺酸多沙唑嗪片\n[成份]：每片含甲磺酸多沙唑嗪相当于4毫克多沙唑嗪。\n[性状]：本品为白色薄膜衣片，除去包衣后显暗红色和淡粉红色双层片芯。\n[用法用量]：[不良反应]、[禁忌]、[注意事项]等详见说明书。\n[贮藏]：30℃以下防潮贮存。\n本品为处方药，需凭医生处方使用，防止儿童误取。\nVIATRIS\nDoxazosin Mesylate\nExtended Release Tablets\n4mg\nSymptomatic treatment of benign prostatic hyperplasia & Hypertension\n10Tabs/Carton\n6 958703 1500157\nI'll read the image file to transcribe its text.\n批准文号：国药准字 HJ20170175\n上市许可持有人：Viatris Pharma GmbH\n生产企业：Viatris Pharmaceuticals LLC\n分包装企业：晖致制药(大连)有限公司\n产品咨询热线：400 910 8830\n产品批号：B22240883\n生产日期：20250828\n有效期至：202807",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:26:39+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medicine_0002.label.json",
+      "image_name": "medicine_0002.01.jpg",
+      "page_images": [
+        "medicine_0002.01.jpg",
+        "medicine_0002.02.jpg",
+        "medicine_0002.03.jpg"
+      ],
+      "image_sha256": "9ec1d3f3a6f70136fa1a05defb9753fc10157f47f0a38e9ddd917dfe5d51540d",
+      "page_image_sha256": {
+        "medicine_0002.01.jpg": "c8c08eba746c75714fb6c7f481cb6624ca8ae89cc2723dac88600a5e24467867",
+        "medicine_0002.02.jpg": "8edfacd6cbfe516d77acd7a4fb7970b636facdee5c3d417a03ddc6b449a3918f",
+        "medicine_0002.03.jpg": "0b1c770376ae1ab1903ce966f8ef43e8d6bd69062033ac6ab70834ebef02a7b9"
+      },
+      "label_text": "【不良反应】尚不明确。\n【禁忌】尚不明确。\n【注意事项】尚不明确。\n【贮藏】密封。\n【包装】铝塑包装，12粒/板×2板/盒。\n【上市许可持有人】\n名称：云南康恩贝希陇药业有限公司\n地址：云南省曲靖市经济技术开发区瑞和西路\n前列康龙\n龙金通淋胶囊\n【生产企业】\n企业名称：云南康恩贝希陇药业有限公司\n生产地址：云南省曲靖市经济技术开发区瑞和西路\n邮政编码：655000\n电话号码：400-0177850\n0874-8998506\n传真号码：0874-8963666\n网址：www.ynxt.com\n6 924245 123697\n云南康恩贝希陇药业有限公司\n【产品批号】251107\n【生产日期】2025年11月09日\n【有效期】至2027年10月\n色®嚼乐\n药品追溯码\n药品标识码：8354840\n序列号：0095290056090\n请用支付宝扫码或码上放心网站查询",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:30:38+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "medicine_0003.label.json",
+      "image_name": "medicine_0003.01.jpg",
+      "page_images": [
+        "medicine_0003.01.jpg",
+        "medicine_0003.02.jpg",
+        "medicine_0003.03.jpg",
+        "medicine_0003.04.jpg",
+        "medicine_0003.05.jpg"
+      ],
+      "image_sha256": "aac37b342660eb8754bfc509d4a62aade7e5fb21c214ab050568e93a2ba79932",
+      "page_image_sha256": {
+        "medicine_0003.01.jpg": "5c81b1c1686c0ada2656f8958ef192adc259e6112eafe4174e39a65d4b1f58e9",
+        "medicine_0003.02.jpg": "ac2890e0cf302bd94948f06cfec8ef140ec4f6bad6c3350b170b700ee4aac054",
+        "medicine_0003.03.jpg": "df2970adac568da10e6b0c25e55290254c86728e1d950c1b08150d7a76a79ec2",
+        "medicine_0003.04.jpg": "f0259ff7de1034453c43e57fc68e165b6af02e62ea063e9733cc0f370dba9371",
+        "medicine_0003.05.jpg": "8abe3b6cb43ef63d43576f46f3d3bdea5bf9fdd2c3984ca9b88d80fc390616d5"
+      },
+      "label_text": "I'll start by reading the image to see what it contains.\n致君®\n头孢呋辛酯片\nCefuroxime Axetil Tablets\n达力新®\n2017年第173号\n用药前请阅读说明书\n药名：达力新片「头孢呋辛酯片」\n姓名：周 XX\n日期：2023.09.11\n数量：(250mg*12片) 1盒\n用法：每次1片，一天二次，\n备注：餐后口服\n内服\n02 02 02 03\n药服\n0.25g×12片\n药品批准文号：国药准字...\n85267125\nSINOPHARM ZHUHENZHEN PHARMACEUTICAL CO.LTD\n制药有限公司\n【成份】本品主要成份为头孢呋辛酯。头孢呋辛（Cefuroxime）以头孢呋辛酯（Cefuroxime Axetil）的形式存在。\n【性状】本品为薄膜衣片，除去包衣后显类白色。\n【适应症】本品适用于治疗由敏感细菌引起的下列感染性疾病。1. 急性扁桃体炎、咽炎和急性细菌性鼻窦炎；\n2. 急性细菌性中耳炎；3. 慢性支气管炎的急性发作；4. 非复杂性皮肤及软组织感染；5. 非复杂性尿路感染；\n6. 用于早期莱姆病的治疗（成人和3月龄以上儿童）；7. 淋病、无并发症的急性淋球菌性尿道炎和子宫颈炎。\n详见说明书。\n【用法用量】治疗多数感染的常规疗程为7天（范围为5-10天）。详见说明书。\nI'll read the attached image to transcribe its text.\n致君®\n头孢呋辛酯片\nCefuroxime Axetil Tablets\n达力新®\n2017年第173号\n国药准字H20170808\n本品适用于治疗由敏感细菌引起的下列感染性疾病。\n* 急性扁桃体炎、咽炎和急性细菌性鼻窦炎；\n* 急性细菌性中耳炎；\n* 慢性支气管炎的急性发作；\n* 非复杂性皮肤及软组织感染；\n* 非复杂性尿路感染；\n* 用于早期莱姆病的治疗（成人和3月龄以上儿童）；\n* 淋病、无并发症的急性淋球菌性尿道炎和子宫颈炎。\n详见说明书。\n0.25g×12片\n国药集团致君（深圳）制药有限公司\nSINOPHARM ZHIJUN(SHENZHEN)PHARMACEUTICAL CO.,LTD.\n产品批号：\n42350621225\n生产日期：\n2020.08.06\n有效期至：\n2022.08.06\n达力新\n6 907031 120\n码上放心·国药致君·药品追溯码 支付宝扫一扫\n药品标识码\n序列号\n8374605 0599745304362\n【批准文号】国药准字 H200000400\n【上市许可持有人、受托生产企业】\n国药集团致君（深圳）制药有限公司\n【生产地址】深圳市龙华新区观澜高新园区观清一路16号",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T09:38:10+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "pathology-report_0001.label.json",
+      "image_name": "pathology-report_0001.01.jpg",
+      "page_images": [
+        "pathology-report_0001.01.jpg"
+      ],
+      "image_sha256": "8de131fffabd9a0ab1c79648925d806d055b882f46837862efa7a209cc2d874d",
+      "page_image_sha256": {
+        "pathology-report_0001.01.jpg": "ab9a52256f557bcf82187cb9f2785391473cdfa4310fc67b68f6608f952507aa"
+      },
+      "label_text": "浙江中医药大学附属第二医院\n浙江省新华医院\nMR诊断报告单\n影像浏览扫一扫\n影像号：MR64092 病历号：127 *** 检查号：1396773 申请单号：0f6d36a903d840\n姓名：周 X 性别：男 年龄：48岁 科室：骨伤一科\n住院号： 病床号：\n检查部位：颈椎MRI平扫\n影像所见：\n颈椎序列顺列，生理曲度变直，各椎体形态、信号正常，椎体边缘骨质增生。椎间隙未见明显狭窄。颈3/4、4/5、5/6椎间盘向后突出，硬膜囊受压，椎管未见明显狭窄。黄韧带未见明显增厚，椎管内未见明显占位征象。附件及颈髓信号未见明显异常。\n影像诊断及建议：\n颈3/4、4/5、5/6椎间盘突出。\n颈椎骨质增生。\n报告医师：程纪皓 审核医师：张志田 审核时间：2024-10-21 13:59:17\n******此报告仅供本院医生参考，不作证明用******",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:37:39+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "pathology-report_0002.label.json",
+      "image_name": "pathology-report_0002.01.jpg",
+      "page_images": [
+        "pathology-report_0002.01.jpg"
+      ],
+      "image_sha256": "2a458e89a13273c7c916e87218ebf43f208bf9c664a93c92c55c2e7b6a51d6c9",
+      "page_image_sha256": {
+        "pathology-report_0002.01.jpg": "7b49f3d7e81134efec74a914cce07aa2ed3a8fdea499deec4248d1bfd9157c05"
+      },
+      "label_text": "浙江中医药大学附属第二医院\n浙江省新华医院\n病理诊断报告单\n病理号：2026-04833\n姓名：周X\n性别：男\n年龄：50岁\n送检单位：本院\n门诊号：A1734323X\n科室：消化内科\n送检医师：孙传涛\n住院号：\n病区：\n床号：\n病历号：127 ***\n接收日期：2026-05-08\n临床诊断：反流性食管炎，慢性胃炎，胃瘘\n巨检描述：\n胃窦：1颗，直径0.2cm。\n光镜所见：\nHE染色 10X4\n病理诊断：\n（胃窦）慢性轻度非萎缩性炎，HP-。\n备注：\n诊断医师：钱文秀\n审核医师：钱文秀\n报告日期：2026-05-13\n若送检医师对本诊断有疑问，请立即与病理科有关医师联系。",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:37:55+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "pathology-report_0003.label.json",
+      "image_name": "pathology-report_0003.01.jpg",
+      "page_images": [
+        "pathology-report_0003.01.jpg"
+      ],
+      "image_sha256": "000040cc3b9180734f3e8a10d9791ab6752afe643f74c4c7247df4af1b201c3f",
+      "page_image_sha256": {
+        "pathology-report_0003.01.jpg": "e477099e1aa5a9dc20416d6ade5d86fba7aa0f8c600723b93e16960af06b301f"
+      },
+      "label_text": "I'll read the image to transcribe its contents.\n敦煌市总医院（敦煌市人民医院）检验报告单 2025-07-17\n门诊\n检验目的：血清淀粉样蛋白测定（SAA）+血常规（五分类）+C-反应蛋白\n门诊号：250717****\n姓名：周XX\n条码号：500010506610 No：20250717DHM0015\n性别：女 年龄：17岁 标本类型：血液\n标本状态：正常 科室：急救中心门诊 临床诊断：急性胃肠炎\n送检医生：张新 备注：\n1 白细胞计数 13.0↑ 3.5~9.5 10^9/L\n2 红细胞计数 5.0 3.8~5.1 10^12/L\n3 血红蛋白 142 115~150 g/L\n4 红细胞压积 40.5 35.0~45.0 %\n5 平均红细胞体积 81.9↓ 82.0~100.0 fL\n6 平均红细胞血红蛋白含量 28.7 27.0~34.0 pg\n7 平均红细胞血红蛋白浓度 350 316~354 g/L\n8 红细胞分布宽度-CV 14.1 11.0~16.0 %\n9 红细胞分布宽度-SD 41.5 35.0~56.0 fL\n10 血小板计数 293 125~350 10^9/L\n11 平均血小板体积 9.7 6.5~12.0 fL\n12 血小板体积分布宽度 10.4 9.0~17.0 fL\n13 血小板压积 0.283↑ 0.108~0.282 %\n14 中性粒细胞百分比 77.5↑ 50.0~70.0 %\n15 淋巴细胞百分比 15.3↓ 20.0~40.0 %\n16 单核细胞百分比 6.1 3.0~12.0 %\n17 嗜酸粒细胞百分比 1.0 0.5~5.0 %\n18 嗜碱粒细胞百分比 0.1 0.0~1.0 %\n19 中性粒细胞数目 10.10↑ 2.00~7.00 10^9/L\n20 淋巴细胞数目 1.99 0.80~4.00 10^9/L\n21 单核细胞数目 0.79 0.12~1.20 10^9/L\n22 嗜酸性粒细胞数目 0.13 0.02~0.50 10^9/L\n23 嗜碱性粒细胞数目 0.01 0.00~0.10 10^9/L\n24 大型血小板比率\n25 C-反应蛋白 <0.499 <2.000 mg/L\n26 血清淀粉样蛋白A 7.220 mg/L",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:46:16+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
+    },
+    {
+      "label_file": "pathology-report_0004.label.json",
+      "image_name": "pathology-report_0004.01.jpg",
+      "page_images": [
+        "pathology-report_0004.01.jpg"
+      ],
+      "image_sha256": "540476ac0573ecaf60979a3fcc3051f8b4f70f236097b1a8c1a64a2a428db0be",
+      "page_image_sha256": {
+        "pathology-report_0004.01.jpg": "8d8052d9e512788a49beacecf15cbc8707aeda65c7ceb0256778a1922de2ee46"
+      },
+      "label_text": "I'll start by examining the image to understand its content and orientation.\n门诊\n超敏C反应蛋白，血常规\n浙江中医药大学附属第二医院（潮王）检验报告单\n姓名： / X X\n性别： 男\n年龄： 49岁\n病历号：127 ***\n科别： 消化内科\n床号：\n样本种类：全血\n采集时间：2025-11-10 14:30:09\n送检医生：刘勇舞\n样本编号：20251110C0040209\n临床诊断：反流性食管炎\n备注：\nNo 项目 结果 提示 参考值 单位\n1 *WBC 白细胞计数 7.5 3.5-9.5 10^9/L\n2 NE% 中性粒细胞百分数 79.7 ↑ 40.0-75.0 %\n3 LY% 淋巴细胞百分数 16.0 ↓ 20.0-50.0 %\n4 MO% 单核细胞百分数 3.2 3.0-10.0 %\n5 EO% 嗜酸粒细胞百分数 0.5 0.4-8.0 %\n6 BA% 嗜碱粒细胞百分数 0.6 0.0-1.0 %\n7 NE# 中性粒细胞绝对值 5.9 1.8-6.3 10^9/L\n8 LY# 淋巴细胞绝对值 1.2 1.1-3.2 10^9/L\n9 MO# 单核细胞绝对值 0.2 0.1-0.6 10^9/L\n10 EO# 嗜酸粒细胞绝对值 0.03 0.02-0.52 10^9/L\n11 BA# 嗜碱粒细胞绝对值 0.05 0.0-0.06 10^9/L\n12 *RBC 红细胞计数 4.68 4.30-5.80 10^12/L\n13 *HGB 血红蛋白 149 130-175 g/L\n14 *HCT 红细胞压积 0.43 0.40-0.50 L/L\n15 *MCV 平均红细胞体积 92.5 82.0-100.0 fl\n16 *MCH 平均红细胞血红蛋白量 31.9 27.0-34.0 pg\n17 *MCHC 平均血红蛋白浓度 345 316-354 g/L\n18 RDW 红细胞分布宽度 12.5 11.0-16.0 %\n19 *PLT 血小板计数 226 125-350 10^9/L\n20 PCT 血小板压积 0.19 0.09-0.31 %\n21 MPV 平均血小板体积 8.5 6.0-12.0 fl\n22 PDW 血小板分布宽度 16.2 12.0-19.1 %\n23 *CRP 超敏C反应蛋白 0.21 0-10 mg/L\n\"*\" 为浙江省临床检验结果互认项目标识，等同于“浙江LHR”\n注：此检验报告仅对本次标本负责。如有疑问，请一周内反馈，血小板计数和白细胞分类以镜检为准。\n接收时间：2025-11-10 14:32:19 报告时间：2025-11-10 14:38:57\n联系电话：85267197 检验者：张永为\n联系地址：杭州市拱墅区湖王路318号\n审核者：朱松东",
+      "review_status": "approved",
+      "reviewer": "cloud-label",
+      "review_time": "2026-11-27T08:49:46+08:00",
+      "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free"
     }
   ]
 }

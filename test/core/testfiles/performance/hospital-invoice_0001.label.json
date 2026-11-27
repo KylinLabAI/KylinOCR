@@ -1,0 +1,199 @@
+{
+  "schema_version": "1.0",
+  "image_name": "hospital-invoice_0001.01.jpg",
+  "page_images": [
+    "hospital-invoice_0001.01.jpg"
+  ],
+  "image_sha256": "3d3888c98b3d5c4c64a7b64343407efbc813f9ec63fbe884644974ac0086d455",
+  "label_text": "甘肃省医疗收费票据（电子）\n票据代码：62060125\n票据编号：0014289853\n交款人：周文娟\n收款人：周文娟\n检验码：330105********0026\n开票日期：2025-07-17\n项目名称 数量 单位 金额（元） 备注\n西药费\n阿莫西林胶囊4+7 1 次 28.20\n口服补液盐III（泡腾） 1.0 6.00\n家眠石散4+7 1.0 4.12\n地衣芽孢杆菌活菌胶囊 1.0 29.56\n合计 67.88\n金额合计（大写）：陆拾柒元捌角捌分\n业务流水号：M2020507170635552063 门诊号：2507171016\n收费医疗机构类型：综合医院 医保类型：自费\n医保统筹基金支付：0.00 个人自付：67.88 其他支付：0.00 个人自费：67.88\n备注：发票号码：34030229\n收款单位（章）：兰州市安宁区...医院\n复核人：DH633 收款人：DH633\n就诊日期：20250717 性别：女\n医保编号：\n个人账户支付：0.00 个人现金支付：67.88 长期累计：0",
+  "candidate_text": "甘肃省医疗收费票据（电子）\n票据代码：62060125\n票据编号：0014289853\n交款人：周文娟\n收款人：周文娟\n检验码：330105********0026\n开票日期：2025-07-17\n项目名称 数量 单位 金额（元） 备注\n西药费\n阿莫西林胶囊4+7 1 次 28.20\n口服补液盐III（泡腾） 1.0 6.00\n家眠石散4+7 1.0 4.12\n地衣芽孢杆菌活菌胶囊 1.0 29.56\n合计 67.88\n金额合计（大写）：陆拾柒元捌角捌分\n业务流水号：M2020507170635552063 门诊号：2507171016\n收费医疗机构类型：综合医院 医保类型：自费\n医保统筹基金支付：0.00 个人自付：67.88 其他支付：0.00 个人自费：67.88\n备注：发票号码：34030229\n收款单位（章）：兰州市安宁区...医院\n复核人：DH633 收款人：DH633\n就诊日期：20250717 性别：女\n医保编号：\n个人账户支付：0.00 个人现金支付：67.88 长期累计：0",
+  "line_list": [
+    {
+      "text": "甘肃省医疗收费票据（电子）",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "票据代码：62060125",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "票据编号：0014289853",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "交款人：周文娟",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "收款人：周文娟",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "检验码：330105********0026",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "开票日期：2025-07-17",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "项目名称 数量 单位 金额（元） 备注",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "西药费",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "阿莫西林胶囊4+7 1 次 28.20",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "口服补液盐III（泡腾） 1.0 6.00",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "家眠石散4+7 1.0 4.12",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "地衣芽孢杆菌活菌胶囊 1.0 29.56",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "合计 67.88",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "金额合计（大写）：陆拾柒元捌角捌分",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "业务流水号：M2020507170635552063 门诊号：2507171016",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "收费医疗机构类型：综合医院 医保类型：自费",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医保统筹基金支付：0.00 个人自付：67.88 其他支付：0.00 个人自费：67.88",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "备注：发票号码：34030229",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "收款单位（章）：兰州市安宁区...医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "复核人：DH633 收款人：DH633",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "就诊日期：20250717 性别：女",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医保编号：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "个人账户支付：0.00 个人现金支付：67.88 长期累计：0",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:20:06+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:20:06+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:20:06+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 0,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "4354426e4feca68e9e5e9c82a8d872ddfbc56d710b93b739386101c0eacdddeb",
+    "output_bytes": 586240,
+    "input_sha256": "bab3cb3f22d383720c3a1945259255d0cc91cb5e8d7a6230de0e42863fa3d044",
+    "input_bytes": 1823199,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

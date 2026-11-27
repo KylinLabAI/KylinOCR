@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0",
+  "image_name": "pathology-report_0002.01.jpg",
+  "page_images": [
+    "pathology-report_0002.01.jpg"
+  ],
+  "image_sha256": "2a458e89a13273c7c916e87218ebf43f208bf9c664a93c92c55c2e7b6a51d6c9",
+  "label_text": "浙江中医药大学附属第二医院\n浙江省新华医院\n病理诊断报告单\n病理号：2026-04833\n姓名：周X\n性别：男\n年龄：50岁\n送检单位：本院\n门诊号：A1734323X\n科室：消化内科\n送检医师：孙传涛\n住院号：\n病区：\n床号：\n病历号：127 ***\n接收日期：2026-05-08\n临床诊断：反流性食管炎，慢性胃炎，胃瘘\n巨检描述：\n胃窦：1颗，直径0.2cm。\n光镜所见：\nHE染色 10X4\n病理诊断：\n（胃窦）慢性轻度非萎缩性炎，HP-。\n备注：\n诊断医师：钱文秀\n审核医师：钱文秀\n报告日期：2026-05-13\n若送检医师对本诊断有疑问，请立即与病理科有关医师联系。",
+  "candidate_text": "浙江中医药大学附属第二医院\n浙江省新华医院\n病理诊断报告单\n病理号：2026-04833\n姓名：周X\n性别：男\n年龄：50岁\n送检单位：本院\n门诊号：A1734323X\n科室：消化内科\n送检医师：孙传涛\n住院号：\n病区：\n床号：\n病历号：127 ***\n接收日期：2026-05-08\n临床诊断：反流性食管炎，慢性胃炎，胃瘘\n巨检描述：\n胃窦：1颗，直径0.2cm。\n光镜所见：\nHE染色 10X4\n病理诊断：\n（胃窦）慢性轻度非萎缩性炎，HP-。\n备注：\n诊断医师：钱文秀\n审核医师：钱文秀\n报告日期：2026-05-13\n若送检医师对本诊断有疑问，请立即与病理科有关医师联系。",
+  "line_list": [
+    {
+      "text": "浙江中医药大学附属第二医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "浙江省新华医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病理诊断报告单",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病理号：2026-04833",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名：周X",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "性别：男",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "年龄：50岁",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "送检单位：本院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊号：A1734323X",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "科室：消化内科",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "送检医师：孙传涛",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "住院号：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病区：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "床号：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病历号：127 ***",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "接收日期：2026-05-08",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "临床诊断：反流性食管炎，慢性胃炎，胃瘘",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "巨检描述：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "胃窦：1颗，直径0.2cm。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "光镜所见：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "HE染色 10X4",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病理诊断：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "（胃窦）慢性轻度非萎缩性炎，HP-。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "备注：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "诊断医师：钱文秀",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "审核医师：钱文秀",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "报告日期：2026-05-13",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "若送检医师对本诊断有疑问，请立即与病理科有关医师联系。",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:37:55+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:37:55+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:37:55+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 2,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "fd8e126b7cd4c5116e39ce59b1c839ac763fb95f899131582a2caa4090474d7c",
+    "output_bytes": 739347,
+    "input_sha256": "cd5e0aa7c76b3fc267bbd76be8f638350b00035d809e71ae635477eab79e4292",
+    "input_bytes": 2018193,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

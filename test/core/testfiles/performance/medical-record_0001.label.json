@@ -1,0 +1,184 @@
+{
+  "schema_version": "1.0",
+  "image_name": "medical-record_0001.01.jpg",
+  "page_images": [
+    "medical-record_0001.01.jpg"
+  ],
+  "image_sha256": "94677a76967ef843aa0141443e2b1b16ec03efa45fec204bd42c5c182441ff2b",
+  "label_text": "浙江中医药大学附属第二医院（浙江省新华医院）-潮王院区门诊病历\n病历号:131 ***\n日期:2026-02-21 09:27:44\n姓名:叶 X 性别:女 年龄:47岁 科室:骨伤二科\n主诉: 右腕关节疼痛不适6月。\n现病史: 右腕关节疼痛不适6月。\n既往史: 否认高血压、糖尿病等慢性疾病史; 否认肝炎、结核等传染性疾病史; 否认手术史; 否认长期用药史; 否认药物或食物过敏史\n个人史: 吸烟史: 无; 婚育史: 未提供; 月经史: 无殊。\n家族史: 否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查: 神清, 精神可, 查体合作。一般情况可。右腕关节尺侧局部压痛, 肢体末梢血运、感觉可。\n中医四诊: 望诊: 望神: 少神, 望面色: 淡白, 舌质: 淡白, 苔色: 白苔, 苔质: 薄苔; 闻诊: 听声音: 语声中等; 问诊: 饮食与口味: 尚可, 睡眠: 一般, 大便: 大便调, 小便: 尚可, 余无殊; 切诊: 脉诊: 脉弦\n身高: 170cm; 体重: 55kg; BMI: 19.03kg/m2;\n辅助检查: 暂无\n初步诊断: 西医诊断: 1、关节痛\n中医诊断: 1、痹病(气滞血瘀证)\n治则治法: 活血化瘀\n处理: 1、洛索洛芬钠凝胶贴膏[久悦] 14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏 6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教: 基本理解。\n注意事项: 1. 制动, 休息, 避免提重物; 2. 1周后门诊复查MRI, 如有不适, 立即就诊; 3. 避风寒、慎饮食、畅情志; 4. 可考虑封闭治疗; 自费药品及检查项目已告知。\n医生签名:",
+  "candidate_text": "浙江中医药大学附属第二医院（浙江省新华医院）-潮王院区门诊病历\n病历号:131 ***\n日期:2026-02-21 09:27:44\n姓名:叶 X 性别:女 年龄:47岁 科室:骨伤二科\n主诉: 右腕关节疼痛不适6月。\n现病史: 右腕关节疼痛不适6月。\n既往史: 否认高血压、糖尿病等慢性疾病史; 否认肝炎、结核等传染性疾病史; 否认手术史; 否认长期用药史; 否认药物或食物过敏史\n个人史: 吸烟史: 无; 婚育史: 未提供; 月经史: 无殊。\n家族史: 否认两系三代传染性疾病、肿瘤、遗传性疾病史。\n体格检查: 神清, 精神可, 查体合作。一般情况可。右腕关节尺侧局部压痛, 肢体末梢血运、感觉可。\n中医四诊: 望诊: 望神: 少神, 望面色: 淡白, 舌质: 淡白, 苔色: 白苔, 苔质: 薄苔; 闻诊: 听声音: 语声中等; 问诊: 饮食与口味: 尚可, 睡眠: 一般, 大便: 大便调, 小便: 尚可, 余无殊; 切诊: 脉诊: 脉弦\n身高: 170cm; 体重: 55kg; BMI: 19.03kg/m2;\n辅助检查: 暂无\n初步诊断: 西医诊断: 1、关节痛\n中医诊断: 1、痹病(气滞血瘀证)\n治则治法: 活血化瘀\n处理: 1、洛索洛芬钠凝胶贴膏[久悦] 14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;\n2、云南白药膏 6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;\n疾病健康宣教: 基本理解。\n注意事项: 1. 制动, 休息, 避免提重物; 2. 1周后门诊复查MRI, 如有不适, 立即就诊; 3. 避风寒、慎饮食、畅情志; 4. 可考虑封闭治疗; 自费药品及检查项目已告知。\n医生签名:",
+  "line_list": [
+    {
+      "text": "浙江中医药大学附属第二医院（浙江省新华医院）-潮王院区门诊病历",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "病历号:131 ***",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "日期:2026-02-21 09:27:44",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名:叶 X 性别:女 年龄:47岁 科室:骨伤二科",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "主诉: 右腕关节疼痛不适6月。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "现病史: 右腕关节疼痛不适6月。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "既往史: 否认高血压、糖尿病等慢性疾病史; 否认肝炎、结核等传染性疾病史; 否认手术史; 否认长期用药史; 否认药物或食物过敏史",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "个人史: 吸烟史: 无; 婚育史: 未提供; 月经史: 无殊。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "家族史: 否认两系三代传染性疾病、肿瘤、遗传性疾病史。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "体格检查: 神清, 精神可, 查体合作。一般情况可。右腕关节尺侧局部压痛, 肢体末梢血运、感觉可。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "中医四诊: 望诊: 望神: 少神, 望面色: 淡白, 舌质: 淡白, 苔色: 白苔, 苔质: 薄苔; 闻诊: 听声音: 语声中等; 问诊: 饮食与口味: 尚可, 睡眠: 一般, 大便: 大便调, 小便: 尚可, 余无殊; 切诊: 脉诊: 脉弦",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "身高: 170cm; 体重: 55kg; BMI: 19.03kg/m2;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "辅助检查: 暂无",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "初步诊断: 西医诊断: 1、关节痛",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "中医诊断: 1、痹病(气滞血瘀证)",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "治则治法: 活血化瘀",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "处理: 1、洛索洛芬钠凝胶贴膏[久悦] 14cm*10cm*3贴 外用 每次1.00贴 每天一次 2盒;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "2、云南白药膏 6.5cm*10cm*10贴 外用 每次1.00贴 每天一次 2盒;",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "疾病健康宣教: 基本理解。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "注意事项: 1. 制动, 休息, 避免提重物; 2. 1周后门诊复查MRI, 如有不适, 立即就诊; 3. 避风寒、慎饮食、畅情志; 4. 可考虑封闭治疗; 自费药品及检查项目已告知。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "医生签名:",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "90°CCW",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:24:25+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:24:25+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:24:25+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 2,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "4781c8c776542e665b44b2a502251353d578b2fb393da3fc3c926c27f2d87215",
+    "output_bytes": 977877,
+    "input_sha256": "5bc8b5bc51b66bdbbbd4bd1f1348b0ae6de24bc73c676b3b0e088330be5188f6",
+    "input_bytes": 2633151,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

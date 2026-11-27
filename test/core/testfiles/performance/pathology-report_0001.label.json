@@ -1,0 +1,154 @@
+{
+  "schema_version": "1.0",
+  "image_name": "pathology-report_0001.01.jpg",
+  "page_images": [
+    "pathology-report_0001.01.jpg"
+  ],
+  "image_sha256": "8de131fffabd9a0ab1c79648925d806d055b882f46837862efa7a209cc2d874d",
+  "label_text": "浙江中医药大学附属第二医院\n浙江省新华医院\nMR诊断报告单\n影像浏览扫一扫\n影像号：MR64092 病历号：127 *** 检查号：1396773 申请单号：0f6d36a903d840\n姓名：周 X 性别：男 年龄：48岁 科室：骨伤一科\n住院号： 病床号：\n检查部位：颈椎MRI平扫\n影像所见：\n颈椎序列顺列，生理曲度变直，各椎体形态、信号正常，椎体边缘骨质增生。椎间隙未见明显狭窄。颈3/4、4/5、5/6椎间盘向后突出，硬膜囊受压，椎管未见明显狭窄。黄韧带未见明显增厚，椎管内未见明显占位征象。附件及颈髓信号未见明显异常。\n影像诊断及建议：\n颈3/4、4/5、5/6椎间盘突出。\n颈椎骨质增生。\n报告医师：程纪皓 审核医师：张志田 审核时间：2024-10-21 13:59:17\n******此报告仅供本院医生参考，不作证明用******",
+  "candidate_text": "浙江中医药大学附属第二医院\n浙江省新华医院\nMR诊断报告单\n影像浏览扫一扫\n影像号：MR64092 病历号：127 *** 检查号：1396773 申请单号：0f6d36a903d840\n姓名：周 X 性别：男 年龄：48岁 科室：骨伤一科\n住院号： 病床号：\n检查部位：颈椎MRI平扫\n影像所见：\n颈椎序列顺列，生理曲度变直，各椎体形态、信号正常，椎体边缘骨质增生。椎间隙未见明显狭窄。颈3/4、4/5、5/6椎间盘向后突出，硬膜囊受压，椎管未见明显狭窄。黄韧带未见明显增厚，椎管内未见明显占位征象。附件及颈髓信号未见明显异常。\n影像诊断及建议：\n颈3/4、4/5、5/6椎间盘突出。\n颈椎骨质增生。\n报告医师：程纪皓 审核医师：张志田 审核时间：2024-10-21 13:59:17\n******此报告仅供本院医生参考，不作证明用******",
+  "line_list": [
+    {
+      "text": "浙江中医药大学附属第二医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "浙江省新华医院",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "MR诊断报告单",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "影像浏览扫一扫",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "影像号：MR64092 病历号：127 *** 检查号：1396773 申请单号：0f6d36a903d840",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名：周 X 性别：男 年龄：48岁 科室：骨伤一科",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "住院号： 病床号：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "检查部位：颈椎MRI平扫",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "影像所见：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "颈椎序列顺列，生理曲度变直，各椎体形态、信号正常，椎体边缘骨质增生。椎间隙未见明显狭窄。颈3/4、4/5、5/6椎间盘向后突出，硬膜囊受压，椎管未见明显狭窄。黄韧带未见明显增厚，椎管内未见明显占位征象。附件及颈髓信号未见明显异常。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "影像诊断及建议：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "颈3/4、4/5、5/6椎间盘突出。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "颈椎骨质增生。",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "报告医师：程纪皓 审核医师：张志田 审核时间：2024-10-21 13:59:17",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "******此报告仅供本院医生参考，不作证明用******",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "0°",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:37:39+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:37:39+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:37:39+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 2,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "a4b20bf7caf0ad4fb2168b295475abb90d62f00fd6173a22fc3a9cbb7cc7043d",
+    "output_bytes": 807263,
+    "input_sha256": "e5db8307eb94a322c401d09d82292dd81c4f17dbea12aa61841e9e251f0b1b83",
+    "input_bytes": 2315517,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}

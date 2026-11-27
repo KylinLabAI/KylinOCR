@@ -1,0 +1,259 @@
+{
+  "schema_version": "1.0",
+  "image_name": "pathology-report_0003.01.jpg",
+  "page_images": [
+    "pathology-report_0003.01.jpg"
+  ],
+  "image_sha256": "000040cc3b9180734f3e8a10d9791ab6752afe643f74c4c7247df4af1b201c3f",
+  "label_text": "I'll read the image to transcribe its contents.\n敦煌市总医院（敦煌市人民医院）检验报告单 2025-07-17\n门诊\n检验目的：血清淀粉样蛋白测定（SAA）+血常规（五分类）+C-反应蛋白\n门诊号：250717****\n姓名：周XX\n条码号：500010506610 No：20250717DHM0015\n性别：女 年龄：17岁 标本类型：血液\n标本状态：正常 科室：急救中心门诊 临床诊断：急性胃肠炎\n送检医生：张新 备注：\n1 白细胞计数 13.0↑ 3.5~9.5 10^9/L\n2 红细胞计数 5.0 3.8~5.1 10^12/L\n3 血红蛋白 142 115~150 g/L\n4 红细胞压积 40.5 35.0~45.0 %\n5 平均红细胞体积 81.9↓ 82.0~100.0 fL\n6 平均红细胞血红蛋白含量 28.7 27.0~34.0 pg\n7 平均红细胞血红蛋白浓度 350 316~354 g/L\n8 红细胞分布宽度-CV 14.1 11.0~16.0 %\n9 红细胞分布宽度-SD 41.5 35.0~56.0 fL\n10 血小板计数 293 125~350 10^9/L\n11 平均血小板体积 9.7 6.5~12.0 fL\n12 血小板体积分布宽度 10.4 9.0~17.0 fL\n13 血小板压积 0.283↑ 0.108~0.282 %\n14 中性粒细胞百分比 77.5↑ 50.0~70.0 %\n15 淋巴细胞百分比 15.3↓ 20.0~40.0 %\n16 单核细胞百分比 6.1 3.0~12.0 %\n17 嗜酸粒细胞百分比 1.0 0.5~5.0 %\n18 嗜碱粒细胞百分比 0.1 0.0~1.0 %\n19 中性粒细胞数目 10.10↑ 2.00~7.00 10^9/L\n20 淋巴细胞数目 1.99 0.80~4.00 10^9/L\n21 单核细胞数目 0.79 0.12~1.20 10^9/L\n22 嗜酸性粒细胞数目 0.13 0.02~0.50 10^9/L\n23 嗜碱性粒细胞数目 0.01 0.00~0.10 10^9/L\n24 大型血小板比率\n25 C-反应蛋白 <0.499 <2.000 mg/L\n26 血清淀粉样蛋白A 7.220 mg/L",
+  "candidate_text": "I'll read the image to transcribe its contents.\n敦煌市总医院（敦煌市人民医院）检验报告单 2025-07-17\n门诊\n检验目的：血清淀粉样蛋白测定（SAA）+血常规（五分类）+C-反应蛋白\n门诊号：250717****\n姓名：周XX\n条码号：500010506610 No：20250717DHM0015\n性别：女 年龄：17岁 标本类型：血液\n标本状态：正常 科室：急救中心门诊 临床诊断：急性胃肠炎\n送检医生：张新 备注：\n1 白细胞计数 13.0↑ 3.5~9.5 10^9/L\n2 红细胞计数 5.0 3.8~5.1 10^12/L\n3 血红蛋白 142 115~150 g/L\n4 红细胞压积 40.5 35.0~45.0 %\n5 平均红细胞体积 81.9↓ 82.0~100.0 fL\n6 平均红细胞血红蛋白含量 28.7 27.0~34.0 pg\n7 平均红细胞血红蛋白浓度 350 316~354 g/L\n8 红细胞分布宽度-CV 14.1 11.0~16.0 %\n9 红细胞分布宽度-SD 41.5 35.0~56.0 fL\n10 血小板计数 293 125~350 10^9/L\n11 平均血小板体积 9.7 6.5~12.0 fL\n12 血小板体积分布宽度 10.4 9.0~17.0 fL\n13 血小板压积 0.283↑ 0.108~0.282 %\n14 中性粒细胞百分比 77.5↑ 50.0~70.0 %\n15 淋巴细胞百分比 15.3↓ 20.0~40.0 %\n16 单核细胞百分比 6.1 3.0~12.0 %\n17 嗜酸粒细胞百分比 1.0 0.5~5.0 %\n18 嗜碱粒细胞百分比 0.1 0.0~1.0 %\n19 中性粒细胞数目 10.10↑ 2.00~7.00 10^9/L\n20 淋巴细胞数目 1.99 0.80~4.00 10^9/L\n21 单核细胞数目 0.79 0.12~1.20 10^9/L\n22 嗜酸性粒细胞数目 0.13 0.02~0.50 10^9/L\n23 嗜碱性粒细胞数目 0.01 0.00~0.10 10^9/L\n24 大型血小板比率\n25 C-反应蛋白 <0.499 <2.000 mg/L\n26 血清淀粉样蛋白A 7.220 mg/L",
+  "line_list": [
+    {
+      "text": "I'll read the image to transcribe its contents.",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "敦煌市总医院（敦煌市人民医院）检验报告单 2025-07-17",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "检验目的：血清淀粉样蛋白测定（SAA）+血常规（五分类）+C-反应蛋白",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "门诊号：250717****",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "姓名：周XX",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "条码号：500010506610 No：20250717DHM0015",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "性别：女 年龄：17岁 标本类型：血液",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "标本状态：正常 科室：急救中心门诊 临床诊断：急性胃肠炎",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "送检医生：张新 备注：",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "1 白细胞计数 13.0↑ 3.5~9.5 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "2 红细胞计数 5.0 3.8~5.1 10^12/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "3 血红蛋白 142 115~150 g/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "4 红细胞压积 40.5 35.0~45.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "5 平均红细胞体积 81.9↓ 82.0~100.0 fL",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "6 平均红细胞血红蛋白含量 28.7 27.0~34.0 pg",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "7 平均红细胞血红蛋白浓度 350 316~354 g/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "8 红细胞分布宽度-CV 14.1 11.0~16.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "9 红细胞分布宽度-SD 41.5 35.0~56.0 fL",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "10 血小板计数 293 125~350 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "11 平均血小板体积 9.7 6.5~12.0 fL",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "12 血小板体积分布宽度 10.4 9.0~17.0 fL",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "13 血小板压积 0.283↑ 0.108~0.282 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "14 中性粒细胞百分比 77.5↑ 50.0~70.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "15 淋巴细胞百分比 15.3↓ 20.0~40.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "16 单核细胞百分比 6.1 3.0~12.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "17 嗜酸粒细胞百分比 1.0 0.5~5.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "18 嗜碱粒细胞百分比 0.1 0.0~1.0 %",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "19 中性粒细胞数目 10.10↑ 2.00~7.00 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "20 淋巴细胞数目 1.99 0.80~4.00 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "21 单核细胞数目 0.79 0.12~1.20 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "22 嗜酸性粒细胞数目 0.13 0.02~0.50 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "23 嗜碱性粒细胞数目 0.01 0.00~0.10 10^9/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "24 大型血小板比率",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "25 C-反应蛋白 <0.499 <2.000 mg/L",
+      "bbox": null,
+      "confidence": null
+    },
+    {
+      "text": "26 血清淀粉样蛋白A 7.220 mg/L",
+      "bbox": null,
+      "confidence": null
+    }
+  ],
+  "barcode_list": [],
+  "rotation": "90°CCW",
+  "source": "zhixia:opencode:opencode/nemotron-3.5-super-vl-free",
+  "engine_version": "zhixia/opencode opencode/nemotron-3.5-super-vl-free",
+  "cloud": {
+    "provider": "zhixia",
+    "model_id": "opencode/nemotron-3.5-super-vl-free",
+    "purpose": "ocr",
+    "credential_env": "zhixia-keystore",
+    "ai_agent": "opencode",
+    "ai_model": "opencode/nemotron-3.5-super-vl-free",
+    "runtime": "zhixia-cli",
+    "exit_code": 0,
+    "call_time": "2026-11-27T08:46:16+08:00",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "turns": 0,
+      "tool_calls": 0
+    },
+    "cost_usd": 0.0,
+    "cost_source": "not-exposed-by-zhixia"
+  },
+  "os_version": "Darwin 25.6.0 / Python 3.14.6",
+  "bucket": "easy",
+  "disagreement": [],
+  "review_status": "approved",
+  "reviewer": "cloud-label",
+  "review_time": "2026-11-27T08:46:16+08:00",
+  "review_note": "AI-agent label via ZhiXia; no human review stage in this flow",
+  "review_history": [
+    {
+      "reviewer": "cloud-label",
+      "action": "approve",
+      "time": "2026-11-27T08:46:16+08:00"
+    }
+  ],
+  "desensitize": {
+    "status": "masked",
+    "method": "native",
+    "ai_agent": null,
+    "ai_model": null,
+    "region_count": 2,
+    "backend_version": "6.10.2"
+  },
+  "compression": {
+    "tool_version": "1.0-merged",
+    "tier": "gated",
+    "max_bytes": 2000000,
+    "backend_versions": {
+      "jpegtran": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "cjpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "djpeg": "libjpeg-turbo version 3.2.0 (build 20260630)",
+      "magick": "Version: ImageMagick 7.1.2-27 Q16-HDRI x86_64 e4c2b403b:20260705 https://imagemagick.org"
+    },
+    "output_sha256": "31b55ba6ca15f16338f45f74d92a424e0e038cd95f6e0e1ffcf9ed26517f25c3",
+    "output_bytes": 1073071,
+    "input_sha256": "f09242828b85eaae7592970e3296036c99b80aceb83bd336e014ab78e4a2c1d0",
+    "input_bytes": 2816364,
+    "reports": {
+      "manifest": "compression.manifest.json",
+      "report": "compression.report.json"
+    },
+    "quality": 82,
+    "max_area": 3686400
+  }
+}
