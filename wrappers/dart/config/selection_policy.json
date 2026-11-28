@@ -7,7 +7,7 @@
   "evidence": {
     "git_sha": "249e0ce2033f94c3723972f50f8872b96d7f5529",
     "dataset_version": "zhixia-7396f9a6d5ae",
-    "reason": "first baseline release performance report archived at kylin_app/apps/KylinOCR/reports/performance/2026-11-27-v0.1.0-darwin-x64 (host/darwin/x64; release-performance schema, not yet a benchmark-store report); localAi/ppocr-v4 and localAi/ppocr-v6-small measured over 21 images / 11 approved labels"
+    "reason": "first baseline release performance report archived at kylin_app/apps/KylinOCR/reports/performance/2026-11-27-v0.1.0-all-hosts (merged all-hosts report; mac evidence under hosts.darwin-x64 in the merged release-performance.json, host/darwin/x64; release-performance schema, not yet a benchmark-store report); localAi/ppocr-v4 and localAi/ppocr-v6-small measured over 21 images / 11 approved labels"
   },
   "cadence": {
     "trigger": "local-manual",
