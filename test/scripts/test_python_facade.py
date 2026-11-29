@@ -21,6 +21,7 @@ _slug = {
 stage = REPO_ROOT / "build" / _slug / "release" / "stage" / "lib"
 if not os.environ.get("KYLIN_OCR_LIB_DIR") and stage.is_dir():
     os.environ["KYLIN_OCR_LIB_DIR"] = str(stage)
+os.environ.setdefault("KYLIN_OCR_MODEL_DIR", str(REPO_ROOT / "core" / "local" / "models"))
 
 from kylin_ocr import facade  # noqa: E402
 
@@ -32,7 +33,9 @@ class PythonFacadeBindingTest(unittest.TestCase):
         ids = {descriptor.id for descriptor in descriptors}
         self.assertIn("localAi/ppocr-v4", ids)
         self.assertIn("cloud/qwen", ids)
-        self.assertTrue(facade.find("localAi/ppocr-v6-tiny").skip_reason.startswith("SKIP-with-reason: "))
+        tiny = facade.find("localAi/ppocr-v6-tiny")
+        self.assertEqual(tiny.available, 1)
+        self.assertEqual(tiny.skip_reason, "")
         with self.assertRaises(facade.OcrError) as caught:
             facade.create("cloud", "deepseek")
         self.assertEqual(caught.exception.code, facade.OcrError.POLICY_DENIED)

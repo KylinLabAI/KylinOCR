@@ -489,17 +489,30 @@ int local_create(void*, const KylinOcrPolicy*, void** out_state) {
 // implementation registers its own vtable whose create resolves that
 // implementation's pinned weights from the model root. Without this, every
 // localAi descriptor would silently run the PP-OCRv4 weights.
-int local_create_v6(void*, const KylinOcrPolicy*, void** out_state) {
+int local_create_v6_tier(const char* tier, void*, const KylinOcrPolicy*,
+                         void** out_state) {
     if (!out_state) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
     const std::string root = model_root();
-    std::string det = (std::filesystem::path(root) / "v6" / "small" / "det.onnx").string();
-    std::string rec = (std::filesystem::path(root) / "v6" / "small" / "rec.onnx").string();
-    std::string dict = (std::filesystem::path(root) / "v6" / "small" / "ppocr_keys_v6.txt").string();
+    std::string det = (std::filesystem::path(root) / "v6" / tier / "det.onnx").string();
+    std::string rec = (std::filesystem::path(root) / "v6" / tier / "rec.onnx").string();
+    std::string dict = (std::filesystem::path(root) / "v6" / tier / "ppocr_keys_v6.txt").string();
     KylinOcr* handle = kylin_ocr_create(det.c_str(), rec.c_str(), dict.c_str());
     if (!handle) return KYLIN_OCR_ERR_IO;
     LocalState* state = new LocalState{handle};
     *out_state = state;
     return KYLIN_OCR_OK;
+}
+
+int local_create_v6_tiny(void* ctx, const KylinOcrPolicy* policy, void** out_state) {
+    return local_create_v6_tier("tiny", ctx, policy, out_state);
+}
+
+int local_create_v6_small(void* ctx, const KylinOcrPolicy* policy, void** out_state) {
+    return local_create_v6_tier("small", ctx, policy, out_state);
+}
+
+int local_create_v6_medium(void* ctx, const KylinOcrPolicy* policy, void** out_state) {
+    return local_create_v6_tier("medium", ctx, policy, out_state);
 }
 
 int local_recognize(void* opaque, const uint8_t* rgb, int width, int height,
@@ -565,9 +578,10 @@ KylinOcrProviderVtable local_vtable() {
     return vtable;
 }
 
-KylinOcrProviderVtable local_v6_vtable() {
+KylinOcrProviderVtable local_v6_vtable(
+    int (*create)(void*, const KylinOcrPolicy*, void**)) {
     KylinOcrProviderVtable vtable = local_vtable();
-    vtable.create = local_create_v6;
+    vtable.create = create;
     return vtable;
 }
 
@@ -877,9 +891,15 @@ void initialize_registry() {
     const bool v4_ready = all_exist(root, "det/ch_PP-OCRv4_det_infer.onnx") &&
                           all_exist(root, "rec/ch_PP-OCRv4_rec_infer.onnx") &&
                           all_exist(root, "rec/ppocr_keys_v1.txt");
-    const bool v6_ready = all_exist(root, "v6/small/det.onnx") &&
-                          all_exist(root, "v6/small/rec.onnx") &&
-                          all_exist(root, "v6/small/ppocr_keys_v6.txt");
+    const bool v6_tiny_ready = all_exist(root, "v6/tiny/det.onnx") &&
+                               all_exist(root, "v6/tiny/rec.onnx") &&
+                               all_exist(root, "v6/tiny/ppocr_keys_v6.txt");
+    const bool v6_small_ready = all_exist(root, "v6/small/det.onnx") &&
+                                all_exist(root, "v6/small/rec.onnx") &&
+                                all_exist(root, "v6/small/ppocr_keys_v6.txt");
+    const bool v6_medium_ready = all_exist(root, "v6/medium/det.onnx") &&
+                                 all_exist(root, "v6/medium/rec.onnx") &&
+                                 all_exist(root, "v6/medium/ppocr_keys_v6.txt");
     const uint32_t desktop = KYLIN_OCR_PLATFORM_MACOS | KYLIN_OCR_PLATFORM_WINDOWS |
                              KYLIN_OCR_PLATFORM_LINUX | KYLIN_OCR_PLATFORM_IOS |
                              KYLIN_OCR_PLATFORM_ANDROID | KYLIN_OCR_PLATFORM_OHOS;
@@ -894,21 +914,23 @@ void initialize_registry() {
 
     KylinOcrDescriptor tiny = make_descriptor("localAi/ppocr-v6-tiny", "localAi",
         "PP-OCRv6 tiny on-device", desktop, "pp-ocr-v6");
-    set_unavailable(tiny, "declared-weights-missing");
-    // Null create: an unavailable descriptor must not inherit a create that
-    // would silently run the PP-OCRv4 weights if availability ever flips.
-    register_builtin(tiny, KylinOcrProviderVtable{});
+    if (v6_tiny_ready) tiny.available = 1;
+    else set_unavailable(tiny, "pinned PP-OCRv6 tiny assets not provisioned");
+    // Every tier carries its own create; an unavailable tier cannot fall back
+    // to another tier even if availability changes after catalog population.
+    register_builtin(tiny, local_v6_vtable(local_create_v6_tiny));
 
     KylinOcrDescriptor v6_small = make_descriptor("localAi/ppocr-v6-small", "localAi",
         "PP-OCRv6 small on-device", desktop, "pp-ocr-v6");
-    if (v6_ready) v6_small.available = 1;
+    if (v6_small_ready) v6_small.available = 1;
     else set_unavailable(v6_small, "pinned PP-OCRv6 small assets not provisioned");
-    register_builtin(v6_small, local_v6_vtable());
+    register_builtin(v6_small, local_v6_vtable(local_create_v6_small));
 
     KylinOcrDescriptor medium = make_descriptor("localAi/ppocr-v6-medium", "localAi",
         "PP-OCRv6 medium on-device", desktop, "pp-ocr-v6");
-    set_unavailable(medium, "declared-weights-missing");
-    register_builtin(medium, KylinOcrProviderVtable{});
+    if (v6_medium_ready) medium.available = 1;
+    else set_unavailable(medium, "pinned PP-OCRv6 medium assets not provisioned");
+    register_builtin(medium, local_v6_vtable(local_create_v6_medium));
 
     const char* system_names[] = {"Apple Vision", "Android auto OCR",
                                   "Windows auto OCR", "HarmonyOS Core Vision"};

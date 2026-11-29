@@ -64,27 +64,32 @@ void main() {
       );
     });
 
-    test('unprovisioned v6 tiers report skip-with-reason, never a fabricated result', () {
+    test('new v6 tiers resolve from pinned official assets', () {
       final NativeModelRegistry registry = buildRegistry();
-      for (final String id in <String>[
-        'ppocr-v6-tiny',
-        'ppocr-v6-medium',
-      ]) {
+      final Map<String, String> prefixes = <String, String>{
+        'ppocr-v6-tiny': 'v6/tiny',
+        'ppocr-v6-medium': 'v6/medium',
+      };
+      prefixes.forEach((String id, String prefix) {
         final ModelResolution resolution = registry.resolve(
           id,
           modelRoot: '/models',
           platformFamily: 'desktop',
         );
-        expect(resolution.available, isFalse);
-        expect(resolution.reason, startsWith('SKIP-with-reason: '));
-        expect(resolution.assetPaths, isEmpty);
+        expect(resolution.available, isTrue);
+        expect(resolution.reason, isNull);
+        expect(resolution.assetPaths, <String, String>{
+          'det': '/models/$prefix/det.onnx',
+          'rec': '/models/$prefix/rec.onnx',
+          'dict': '/models/$prefix/ppocr_keys_v6.txt',
+        });
         final NativeModelPlugin plugin = registry.find(id)!;
-        expect(plugin.status, ModelProfileStatus.declaredWeightsMissing);
-        expect(plugin.preprocess.isDerived, isFalse);
-        expect(plugin.assets.every((ModelStageAsset a) => !a.isPinned), isTrue);
+        expect(plugin.status, ModelProfileStatus.available);
+        expect(plugin.preprocess.isDerived, isTrue);
+        expect(plugin.assets.every((ModelStageAsset a) => a.isPinned), isTrue);
         // Orientation is explicitly absent, not inherited from v4 cls.
         expect(plugin.capabilities.orientationModes, isEmpty);
-      }
+      });
     });
 
     test('v6Small desktop tier resolves from pinned official assets', () {
@@ -111,7 +116,7 @@ void main() {
       expect(plugin.capabilities.orientationModes, isEmpty);
     });
 
-    test('v6 desktop tiers have no mobile claim; unprovisioned tier does not fall back', () {
+    test('v6 desktop tiers have no mobile claim; selection does not fall back', () {
       final NativeModelRegistry registry = buildRegistry(
         selectedId: 'ppocr-v6-tiny',
       );
@@ -129,8 +134,8 @@ void main() {
         platformFamily: 'desktop',
       );
       expect(selected.pluginId, 'ppocr-v6-tiny');
-      expect(selected.available, isFalse);
-      expect(selected.reason, startsWith('SKIP-with-reason: '));
+      expect(selected.available, isTrue);
+      expect(selected.reason, isNull);
     });
 
     test('example plugin registers and declares no capability', () {

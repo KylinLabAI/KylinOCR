@@ -2,8 +2,8 @@
 """Contract, digest and conformance tests for the native model plugin seam.
 
 The plugin seam must not change the C ABI or the consumer recognition call,
-must keep the v4 baseline pinned to the tracked assets, and must report every
-v6 tier and the example plugin as SKIP-with-reason until real assets exist.
+must keep the v4 baseline and all three v6 tiers pinned to tracked assets, and
+must keep the example plugin as SKIP-with-reason.
 
     python3 test/scripts/test_native_model_plugins.py
 """
@@ -51,23 +51,48 @@ class ManifestContractTests(unittest.TestCase):
             self.assertEqual(sha256(asset), pin["sha256"], f"{stage} digest drift")
             self.assertEqual(asset.stat().st_size, pin["bytes"], f"{stage} size drift")
 
-    def test_unprovisioned_v6_tiers_are_declared_but_unpinned(self) -> None:
+    def test_new_v6_tiers_are_pinned_to_official_assets(self) -> None:
         tiers = self.payload["plugins"]
-        for plugin_id, tier in (
-            ("ppocr-v6-tiny", "v6Tiny"),
-            ("ppocr-v6-medium", "v6Medium"),
-        ):
+        golden = json.loads((SDK_ROOT / "test" / "runners" / "golden.json")
+                            .read_text(encoding="utf-8"))
+        cases = (
+            ("ppocr-v6-tiny", "v6Tiny", "v6/tiny", 6904, 6906, 0.4, 6270385),
+            ("ppocr-v6-medium", "v6Medium", "v6/medium", 18708, 18710, 0.45, 138662763),
+        )
+        for plugin_id, tier, prefix, char_count, classes, box_thresh, payload in cases:
             entry = tiers[plugin_id]
             self.assertEqual(entry["tier"], tier)
-            self.assertEqual(entry["status"], "declared-weights-missing")
-            self.assertEqual(entry["constants_status"], "notDerived")
+            self.assertEqual(entry["status"], "available")
+            self.assertEqual(entry["constants_status"],
+                             "verified-against-official-config")
             self.assertEqual(entry["platform_families"], ["desktop"])
             self.assertEqual(entry["capabilities"]["orientationModes"], [])
+            self.assertEqual(entry["source"]["license"], "apache-2.0")
+            self.assertEqual(entry["dictionary"], "ppocr_keys_v6.txt")
+            self.assertEqual(entry["char_count"], char_count)
+            self.assertEqual(entry["payload_bytes"], payload)
+            for stage, pin in entry["stages"].items():
+                asset = MODELS / pin["filename"]
+                self.assertTrue(asset.is_file(), f"missing {plugin_id} {stage}")
+                self.assertEqual(sha256(asset), pin["sha256"],
+                                 f"{plugin_id} {stage} digest drift")
+                self.assertEqual(asset.stat().st_size, pin["bytes"],
+                                 f"{plugin_id} {stage} size drift")
+                self.assertTrue(pin["filename"].startswith(prefix))
+            profile = self.payload["profiles"][tier]
+            self.assertEqual(profile["status"], "ready")
             for stage in ("det", "rec", "dict"):
-                self.assertIsNone(entry["stages"][stage]["filename"])
-                self.assertIsNone(entry["stages"][stage]["sha256"])
-            self.assertIn(
-                "SKIP-with-reason", self.payload["profiles"][tier]["reason"])
+                self.assertEqual(profile[stage], entry["stages"][stage]["filename"])
+                self.assertTrue((MODELS / profile[stage]).is_file())
+            dict_text = (MODELS / f"{prefix}/ppocr_keys_v6.txt").read_text(
+                encoding="utf-8")
+            self.assertEqual(len(dict_text.splitlines()), char_count)
+            self.assertTrue(golden["localAi"][plugin_id],
+                            f"{plugin_id} needs a conformance golden")
+            v6 = (DART_ROOT / "model_profiles" / "v6_desktop.dart").read_text(
+                encoding="utf-8")
+            self.assertIn("'rec.classes': %d" % classes, v6)
+            self.assertIn("'det.boxThresh': %s" % box_thresh, v6)
 
     def test_v6_small_pins_match_the_official_assets(self) -> None:
         entry = self.payload["plugins"]["ppocr-v6-small"]
@@ -131,9 +156,9 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn("defaultPluginId = 'ppocr-v4'", contract)
         for pin in self.payload["plugins"]["ppocr-v4"]["stages"].values():
             self.assertIn(pin["sha256"], v4)
-        for pin in self.payload["plugins"]["ppocr-v6-small"]["stages"].values():
-            self.assertIn(pin["sha256"], v6)
         for plugin_id in ("ppocr-v6-tiny", "ppocr-v6-small", "ppocr-v6-medium"):
+            for pin in self.payload["plugins"][plugin_id]["stages"].values():
+                self.assertIn(pin["sha256"], v6)
             self.assertIn(plugin_id, v6)
         self.assertIn("example-non-ppocr", example)
         self.assertNotIn("kylin_ocr_recognize", v4 + v6 + example)
@@ -162,7 +187,7 @@ class ManifestContractTests(unittest.TestCase):
 
 
 class ConformanceLaneTests(unittest.TestCase):
-    def test_unregistered_tiers_are_skip_not_pass(self) -> None:
+    def test_provisioned_tiers_are_probeable_and_example_stays_skip(self) -> None:
         with MANIFEST.open(encoding="utf-8") as handle:
             manifest = json.load(handle)
         with tempfile.TemporaryDirectory(prefix="kylinocr-plugins-") as tmp:
@@ -179,14 +204,8 @@ class ConformanceLaneTests(unittest.TestCase):
                     asset.write_bytes(b"probe-only")
             runner = CONF.LocalAiRunner(root, root)
             self.assertEqual(runner.probe("ppocr-v4"), (True, ""))
-            self.assertEqual(runner.probe("v6Small"), (True, ""))
-            for tier in ("v6Tiny", "v6Medium"):
-                available, reason = runner.probe(tier)
-                self.assertFalse(available)
-                self.assertIn("declared-weights-missing", reason)
-                observation = CONF._row_observation(runner, tier, None)
-                self.assertEqual(observation.status, CONF.STATUS_SKIP)
-                self.assertTrue(observation.reason.startswith("SKIP-with-reason:"))
+            for tier in ("v6Tiny", "v6Small", "v6Medium"):
+                self.assertEqual(runner.probe(tier), (True, ""))
             # Part 4: a non-PP-OCR registrant is exercised through the same
             # conformance probe/SKIP path as every other plugin.
             example = CONF._row_observation(runner, "example-non-ppocr", None)
