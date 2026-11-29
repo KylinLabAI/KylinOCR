@@ -160,11 +160,13 @@ class FacadeContractTest(unittest.TestCase):
         self.assertIn("system/apple-vision", ids)
 
     def test_skip_reason_and_policy_gate(self):
-        descriptor = Descriptor()
-        self.assertEqual(self.lib.kylin_ocr_catalog_find(b"localAi/ppocr-v6-tiny",
-                                                         ctypes.byref(descriptor)), OK)
-        self.assertEqual(descriptor.available, 0)
-        self.assertTrue(descriptor.skip_reason.decode("utf-8").startswith("SKIP-with-reason: "))
+        for implementation in (b"ppocr-v6-tiny", b"ppocr-v6-medium"):
+            descriptor = Descriptor()
+            self.assertEqual(
+                self.lib.kylin_ocr_catalog_find(
+                    b"localAi/" + implementation, ctypes.byref(descriptor)), OK)
+            self.assertEqual(descriptor.available, 1)
+            self.assertEqual(descriptor.skip_reason.decode("utf-8"), "")
 
         engine = ctypes.c_void_p()
         self.lib.kylin_ocr_engine_reset_last_error()
@@ -194,6 +196,26 @@ class FacadeContractTest(unittest.TestCase):
             self.assertGreaterEqual(count.value, 0)
         finally:
             self.lib.kylin_ocr_engine_destroy(engine)
+
+    def test_v6_tiers_create_and_recognize(self):
+        policy = Policy(struct_size=ctypes.sizeof(Policy), flags=0,
+                        max_image_bytes=0, max_image_side_px=0)
+        pixels = (ctypes.c_uint8 * (16 * 16 * 3))()
+        for implementation in (b"ppocr-v6-tiny", b"ppocr-v6-medium"):
+            engine = ctypes.c_void_p()
+            self.lib.kylin_ocr_engine_reset_last_error()
+            rc = self.lib.kylin_ocr_engine_create(b"localAi", implementation,
+                                                  ctypes.byref(policy),
+                                                  ctypes.byref(engine))
+            self.assertEqual(rc, OK, self.lib.kylin_ocr_engine_last_error_message())
+            try:
+                count = ctypes.c_int(-1)
+                self.assertEqual(self.lib.kylin_ocr_engine_recognize(
+                    engine, pixels, 16, 16, None, None, 0,
+                    ctypes.byref(count), None), OK)
+                self.assertGreaterEqual(count.value, 0)
+            finally:
+                self.lib.kylin_ocr_engine_destroy(engine)
 
 
 if __name__ == "__main__":

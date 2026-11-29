@@ -1,9 +1,21 @@
 {
   "localAi": {
+    "ppocr-v6-medium": {
+      "medicine_0003.01": {
+        "blocks": 7,
+        "text": "B\n\u4e09\n\u5185120\u00b7800\u80a1\u00d7\nF\nx\n\u54c1\u623f\u5e02\u540e\u9662\u6d4e\u660e\n\u6c11"
+      }
+    },
     "ppocr-v6-small": {
       "medicine_0003.01": {
         "blocks": 10,
         "text": "\u7167\n20\u00b7380\u8f7f\n20\n\u00b7\n\u7136\n\u7528\u836f\n\u660e\u660e\u5b50\n\u9732\n\u6210\nR"
+      }
+    },
+    "ppocr-v6-tiny": {
+      "medicine_0003.01": {
+        "blocks": 9,
+        "text": "N\n0\u00b70\u5e74\nC\nS\n\u54c1\u7cfb\u6599\u570b\u6642\u5c0f\u7530\n3\n6\n0\n\u5927"
       }
     }
   }

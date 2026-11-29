@@ -3,3 +3,9 @@ rec/ppocr_keys_v1.txt -text
 v6/small/ppocr_keys_v6.txt -text
 v6/small/det.inference.yml -text
 v6/small/rec.inference.yml -text
+v6/tiny/ppocr_keys_v6.txt -text
+v6/tiny/det.inference.yml -text
+v6/tiny/rec.inference.yml -text
+v6/medium/ppocr_keys_v6.txt -text
+v6/medium/det.inference.yml -text
+v6/medium/rec.inference.yml -text

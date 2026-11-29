@@ -89,7 +89,10 @@ rows need `--allow-devices`; neither happens without its flag.
   dataset version, image hashes, fixture hash and approval state become pins.
 - Required environment pins: `KYLIN_CORE_VERSION`, `KYLIN_TOOLCHAIN`.
   Optional: `KYLIN_DEVICE` (default `host/<os>/<arch>`),
-  `KYLIN_RELEASE_MANIFEST` (JSON map of staged asset names to byte sizes),
+  `KYLIN_RELEASE_MANIFEST` (JSON map of staged asset names to byte sizes; for
+  the v6 tiers use `{"localAi/ppocr-v6-tiny":{"bytes":6270385},
+  "localAi/ppocr-v6-small":{"bytes":31133545},
+  "localAi/ppocr-v6-medium":{"bytes":138662763}}`),
   `KYLIN_SCORE_DIR` (one score JSON per descriptor id, named
   `<type>--<implementation>.json`). Scores are produced by KylinOCR's own
   `test/runners/score_ocr.py`; no external labeling tool is a runtime dependency.
