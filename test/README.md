@@ -166,5 +166,16 @@ together with the approved scores; the resulting `benchmark-report.json`
 contains `host` and `on-device` lanes and is consumed by `selection_loop.py`.
 No absent bridge or device is ever turned into a pass.
 
+### OHOS evidence capture
+
+`device_harness.py --transport ohos --cases benchmark --fixtures
+test/core/testfiles/performance --output-dir <temp>` writes `ohos.json` and
+`device_harness.json` into the caller-selected directory. The driver HAP and an
+online `hdc` target are external inputs; neither is committed here. Without
+either input the run is `SKIP-with-reason` and the descriptor id is
+`system/ohos-core-vision`. Such an artifact documents why the report cell stays
+a placeholder; it is never converted into a measured PASS or a merged
+`hosts.ohos-arm64` record.
+
 Skipped, `n/a (...)`, `not comparable`, failed and `regressed` rows are distinct
 states: none of them implies a correctness verdict.

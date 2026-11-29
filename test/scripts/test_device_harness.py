@@ -276,6 +276,31 @@ class CliTests(HarnessTestCase):
         self.assertEqual([item["name"] for item in report["fixtures"]], ["alpha", "beta"])
         self.assertEqual(list(output_dir.glob("kylin-*")), [])
 
+    def test_ohos_skip_artifact_is_reason_bearing(self):
+        (self.fixtures_dir / "original.pdf").write_bytes(b"%PDF-1.4")
+        output_dir = self.tmp / "ohos-out"
+        code, out, _ = self.run_cli(
+            ["--transport", "ohos", "--cases", "ALL",
+             "--fixtures", str(self.fixtures_dir),
+             "--output-dir", str(output_dir)])
+        self.assertEqual(code, 0)
+        self.assertIn("SKIP-with-reason: no --ohos-hap driver configured", out)
+        ohos = json.loads((output_dir / "ohos.json").read_text(encoding="utf-8"))
+        self.assertEqual(ohos["status"], dh.STATUS_SKIP)
+        self.assertEqual(ohos["reason"], "SKIP-with-reason: no --ohos-hap driver configured")
+        self.assertEqual(ohos["descriptor_id"], "system/ohos-core-vision")
+        self.assertEqual(ohos["cases"], [])
+        self.assertEqual(ohos["residue"], [])
+        self.assertEqual(ohos["fixture_skips"], [
+            {"name": "original.pdf", "reason": "pdf originals are not OCR inputs"}])
+        report = json.loads((output_dir / "device_harness.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["results"], [ohos])
+        escaped_home = json.dumps(str(Path.home()))[1:-1]
+        for artifact in (output_dir / "ohos.json", output_dir / "device_harness.json"):
+            text = artifact.read_text(encoding="utf-8")
+            self.assertNotIn(str(Path.home()), text)
+            self.assertNotIn(escaped_home, text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
