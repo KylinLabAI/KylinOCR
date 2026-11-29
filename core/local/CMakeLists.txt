@@ -224,6 +224,25 @@ if(CURL_FOUND)
         RUNTIME DESTINATION lib
     )
     install(DIRECTORY ${CLOUD_DIR}/include/ DESTINATION include/kylin/cloud)
+elseif(WIN32)
+    # Windows ships WinHTTP with the OS SDK: a TLS-capable transport, selected
+    # explicitly at configure time. No insecure pure-C++ fallback is introduced.
+    add_library(kylin_cloud ${KYLIN_CORE_LIB_TYPE}
+        ${CLOUD_DIR}/src/kylin_cloud.cpp
+        ${CLOUD_DIR}/src/http_client.cpp
+    )
+    target_include_directories(kylin_cloud PRIVATE
+        ${CLOUD_DIR}/include
+        ${COMMON_INCLUDE}
+    )
+    target_compile_definitions(kylin_cloud PRIVATE KYLIN_CLOUD_WITH_WINHTTP)
+    target_link_libraries(kylin_cloud winhttp)
+    install(TARGETS kylin_cloud
+        LIBRARY DESTINATION lib
+        ARCHIVE DESTINATION lib
+        RUNTIME DESTINATION lib
+    )
+    install(DIRECTORY ${CLOUD_DIR}/include/ DESTINATION include/kylin/cloud)
 else()
     message(STATUS "CURL/TLS backend not found; libkylin_cloud will not be built")
 endif()
@@ -337,13 +356,15 @@ endif()
 set(FACADE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../facade)
 add_library(kylin_ocr_facade ${KYLIN_CORE_LIB_TYPE}
     ${FACADE_DIR}/src/facade.cpp
+    ${COMMON_SRC}
 )
 target_include_directories(kylin_ocr_facade PRIVATE
     ${FACADE_DIR}/include
     ${OCR_DIR}/include
     ${COMMON_INCLUDE}
+    ${KYLINMASK_INCLUDE}
 )
-target_link_libraries(kylin_ocr_facade kylin_ocr)
+target_link_libraries(kylin_ocr_facade kylin_ocr ${KYLINMASK_LIB})
 if(TARGET kylin_cloud)
     target_link_libraries(kylin_ocr_facade kylin_cloud)
     target_include_directories(kylin_ocr_facade PRIVATE ${CLOUD_DIR}/include)

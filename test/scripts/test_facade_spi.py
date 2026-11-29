@@ -131,8 +131,8 @@ class FacadeSpiTest(unittest.TestCase):
         lib.kylin_ocr_register_provider.restype = ctypes.c_int
 
         descriptor = Descriptor()
-        descriptor.id = b"cloud/qwen"
-        descriptor.type = b"cloud"
+        descriptor.id = b"system/apple-vision"
+        descriptor.type = b"system"
         descriptor.display_name = b"Test provider"
         descriptor.available = 1
         descriptor.capabilities.has_confidence = 1
@@ -151,13 +151,14 @@ class FacadeSpiTest(unittest.TestCase):
 
     def test_spi_registration_buffer_gating_and_late_registration(self):
         found = Descriptor()
-        self.assertEqual(self.lib.kylin_ocr_catalog_find(b"cloud/qwen",
+        self.assertEqual(self.lib.kylin_ocr_catalog_find(b"system/apple-vision",
                                                          ctypes.byref(found)), OK)
         self.assertEqual(found.available, 1)
 
         policy = Policy(ctypes.sizeof(Policy), 1, 0, 0)
         engine = ctypes.c_void_p()
-        self.assertEqual(self.lib.kylin_ocr_engine_create(b"cloud", b"qwen",
+        self.assertEqual(self.lib.kylin_ocr_engine_create(
+            b"system", b"apple-vision",
                                                           ctypes.byref(policy),
                                                           ctypes.byref(engine)), OK)
         try:
