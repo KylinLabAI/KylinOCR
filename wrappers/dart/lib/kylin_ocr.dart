@@ -42,6 +42,7 @@ export 'src/ffi/kylin_ocr_bindings.dart';
 export 'src/ffi/kylin_cloud_bindings.dart';
 export 'src/facade.dart';
 export 'src/model_profile.dart';
+export 'src/mobile_model_assets.dart';
 export 'src/model_profiles/example_plugin.dart';
 export 'src/model_profiles/v4_baseline.dart';
 export 'src/model_profiles/v6_desktop.dart';

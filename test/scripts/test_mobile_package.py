@@ -34,6 +34,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -169,6 +170,40 @@ def _fake_kylinmask_ohos(root):
     return root
 
 
+def _fake_mobile_tiny_models(repo):
+    """Minimal pinned tiny manifest + byte stubs for offline pack tests."""
+    models = repo / "core" / "local" / "models"
+    stages = {}
+    for stage, filename in (
+            ("det", "det.onnx"),
+            ("rec", "rec.onnx"),
+            ("dict", "ppocr_keys_v6.txt")):
+        path = models / "v6" / "tiny" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = _stub("tiny-" + filename)
+        path.write_bytes(payload)
+        stages[stage] = {
+            "filename": "v6/tiny/" + filename,
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "bytes": len(payload),
+        }
+    manifest = {
+        "plugins": {
+            "ppocr-v6-tiny": {
+                "platform_families": ["desktop", "mobile", "ios", "android", "ohos"],
+                "mobile_bundle": {
+                    "root": "models/v6/tiny",
+                    "stages": ["det", "rec", "dict"],
+                },
+                "stages": stages,
+            }
+        }
+    }
+    (models / "models.manifest").write_text(
+        json.dumps(manifest), encoding="utf-8")
+    return models
+
+
 class MobileFixtureMixin(unittest.TestCase):
     """Temp build root + fixture repo; build.py's repo root is NEVER the real one.
 
@@ -205,6 +240,7 @@ class MobileFixtureMixin(unittest.TestCase):
     def _aar_inputs(self):
         """Valid android packaging inputs; see the guard tests dropping pieces."""
         root = self.root
+        _fake_mobile_tiny_models(self.repo)
         _stub_wrapper_aar(root / "binding" / "kotlin" / "wrapper.aar")
         _fake_stage(root)
         ort = _fake_ort_android(self.tmp / "ort-android")
@@ -225,6 +261,7 @@ class MobileFixtureMixin(unittest.TestCase):
     def _har_inputs(self):
         """Valid ohos packaging inputs; see the guard tests dropping pieces."""
         root = self.root
+        _fake_mobile_tiny_models(self.repo)
         (root / "bin").mkdir(parents=True, exist_ok=True)
         for name in build.NAPI_MODULE_LIBS:
             (root / "bin" / name).write_bytes(_stub(name))
@@ -246,6 +283,33 @@ class MobileFixtureMixin(unittest.TestCase):
         if not without_mask:
             values["KYLINMASK_DIR"] = self.tmp / "kylinmask-ohos"
         return _stripped_mobile_env(**values)
+
+
+class TestMobileTinyAssetStaging(MobileFixtureMixin):
+    """The shared mobile tiny stage is pinned and fails closed on drift."""
+
+    def test_stages_all_three_pinned_files(self):
+        _fake_mobile_tiny_models(self.repo)
+        staged = build.stage_mobile_tiny_assets(
+            self.root, "assets/models/v6/tiny")
+        self.assertEqual(staged, [
+            "assets/models/v6/tiny/det.onnx",
+            "assets/models/v6/tiny/rec.onnx",
+            "assets/models/v6/tiny/ppocr_keys_v6.txt",
+        ])
+        for relative in staged:
+            filename = Path(relative).name
+            self.assertEqual((self.root / relative).read_bytes(),
+                             _stub("tiny-" + filename))
+
+    def test_drifted_pin_fails_closed(self):
+        _fake_mobile_tiny_models(self.repo)
+        models = self.repo / "core" / "local" / "models"
+        (models / "v6" / "tiny" / "det.onnx").write_bytes(b"tampered")
+        with self._quiet():
+            with self.assertRaises(SystemExit):
+                build.stage_mobile_tiny_assets(
+                    self.root, "assets/models/v6/tiny")
 
 
 class TestKotlinAarGuards(MobileFixtureMixin):
@@ -373,6 +437,11 @@ class TestKotlinAarAssembly(MobileFixtureMixin):
                              _stub("kylinmask-android"))
             # The wrapper entries survive verbatim (classes payload untouched).
             self.assertEqual(zf.read("classes.jar"), b"manifest/classes stub")
+            for filename in ("det.onnx", "rec.onnx", "ppocr_keys_v6.txt"):
+                entry = "assets/models/v6/tiny/" + filename
+                self.assertIn(entry, names,
+                              "the AAR must bundle the pinned tiny model")
+                self.assertEqual(zf.read(entry), _stub("tiny-" + filename))
 
 
 class TestArktsHarGuards(MobileFixtureMixin):
@@ -472,6 +541,12 @@ class TestArktsHarAssembly(MobileFixtureMixin):
             self.assertEqual(
                 tf.extractfile("libs/arm64-v8a/libcls_napi.so").read(),
                 _stub("libcls_napi.so"))
+            for filename in ("det.onnx", "rec.onnx", "ppocr_keys_v6.txt"):
+                entry = "src/main/resources/rawfile/models/v6/tiny/" + filename
+                self.assertIn(entry, members,
+                              "the HAR must bundle the pinned tiny rawfile")
+                self.assertEqual(tf.extractfile(entry).read(),
+                                 _stub("tiny-" + filename))
 
 
 class TestBuilderBlockersAreRecorded(MobileFixtureMixin):

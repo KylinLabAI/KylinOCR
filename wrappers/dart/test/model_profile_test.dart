@@ -116,18 +116,38 @@ void main() {
       expect(plugin.capabilities.orientationModes, isEmpty);
     });
 
-    test('v6 desktop tiers have no mobile claim; selection does not fall back', () {
+    test('only the tiny tier claims mobile platforms; no fallback', () {
       final NativeModelRegistry registry = buildRegistry(
         selectedId: 'ppocr-v6-tiny',
       );
-      final ModelResolution mobile = registry.resolve(
+      for (final String id in <String>[
         'ppocr-v6-small',
-        modelRoot: '/models',
-        platformFamily: 'mobile',
-      );
-      expect(mobile.available, isFalse);
-      expect(mobile.reason, contains('no mobile assets'));
-      expect(mobile.assetPaths, isEmpty);
+        'ppocr-v6-medium',
+      ]) {
+        final ModelResolution mobile = registry.resolve(
+          id,
+          modelRoot: '/models',
+          platformFamily: 'mobile',
+        );
+        expect(mobile.available, isFalse);
+        expect(mobile.reason, contains('no mobile assets'));
+        expect(mobile.assetPaths, isEmpty);
+      }
+
+      for (final String family in <String>['mobile', 'ios', 'android', 'ohos']) {
+        final ModelResolution tiny = registry.resolve(
+          'ppocr-v6-tiny',
+          modelRoot: '/app/models',
+          platformFamily: family,
+        );
+        expect(tiny.available, isTrue);
+        expect(tiny.reason, isNull);
+        expect(tiny.assetPaths, <String, String>{
+          'det': '/app/models/v6/tiny/det.onnx',
+          'rec': '/app/models/v6/tiny/rec.onnx',
+          'dict': '/app/models/v6/tiny/ppocr_keys_v6.txt',
+        });
+      }
 
       final ModelResolution selected = registry.resolveSelected(
         modelRoot: '/models',
@@ -136,6 +156,26 @@ void main() {
       expect(selected.pluginId, 'ppocr-v6-tiny');
       expect(selected.available, isTrue);
       expect(selected.reason, isNull);
+    });
+
+    test('bundled mobile paths match the registry without environment variables', () {
+      final NativeModelRegistry registry = buildRegistry();
+      for (final String family in <String>['ios', 'android', 'ohos']) {
+        final String root = resolveBundledTinyModelRoot('/app', family);
+        final ModelResolution resolution = registry.resolve(
+          'ppocr-v6-tiny',
+          modelRoot: root,
+          platformFamily: family,
+        );
+        expect(resolution.available, isTrue);
+        for (final MapEntry<String, String> entry
+            in mobileTinyStageFiles.entries) {
+          expect(resolveBundledTinyStage('/app', family, entry.key),
+              resolution.assetPaths[entry.key]);
+        }
+      }
+      expect(() => resolveBundledTinyModelRoot('/app', 'desktop'),
+          throwsArgumentError);
     });
 
     test('example plugin registers and declares no capability', () {

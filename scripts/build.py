@@ -4000,6 +4000,50 @@ def package_target_name(item_name, version, platform_slug):
     return asset_name(version, platform_slug, ext)
 
 
+MOBILE_TINY_BUNDLE_ROOT = "models/v6/tiny"
+MOBILE_TINY_BUNDLE_PREFIXES = {
+    "ios": MOBILE_TINY_BUNDLE_ROOT,
+    "android": "assets/" + MOBILE_TINY_BUNDLE_ROOT,
+    "ohos": "src/main/resources/rawfile/" + MOBILE_TINY_BUNDLE_ROOT,
+}
+
+
+def stage_mobile_tiny_assets(stage_root, prefix):
+    """Stage the pinned v6-tiny det/rec/dict files into a package staging tree.
+
+    The model data package remains the single owner; mobile binding assets embed
+    only this tiny tier from that owner so a mobile app can resolve it without
+    env vars. Fail closed on a missing, unlisted or drifted pin.
+    """
+    manifest_path = REPO_ROOT / "core" / "local" / "models" / "models.manifest"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    plugin = manifest["plugins"]["ppocr-v6-tiny"]
+    required = {"mobile", "ios", "android", "ohos"}
+    if not required.issubset(set(plugin.get("platform_families", []))):
+        fail("mobile: models.manifest does not declare ppocr-v6-tiny for all "
+             "three mobile platform families")
+    bundle = plugin.get("mobile_bundle", {})
+    if bundle.get("root") != MOBILE_TINY_BUNDLE_ROOT or \
+            bundle.get("stages") != ["det", "rec", "dict"]:
+        fail("mobile: models.manifest mobile_bundle does not match the pinned "
+             "tiny stage layout")
+    staged = []
+    for stage, pin in plugin["stages"].items():
+        source = REPO_ROOT / "core" / "local" / "models" / pin["filename"]
+        if not source.is_file():
+            fail("mobile: pinned tiny %s asset is missing: %s" % (stage, source))
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != pin["sha256"] or \
+                len(data) != pin["bytes"]:
+            fail("mobile: pinned tiny %s asset drifted: %s" % (stage, source))
+        relative = "%s/%s" % (prefix, Path(pin["filename"]).name)
+        target = stage_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        staged.append(relative)
+    return staged
+
+
 def assemble_ios_xcframework(root, config, version, strict):
     """Package step for ios-arm64: ONE device-only static XCFramework.
 
@@ -4073,6 +4117,7 @@ def assemble_ios_xcframework(root, config, version, strict):
         shutil.copytree(str(root / "stage" / "include"), str(stage_out / "include"))
         _stage_package_docs(stage_out)
         write_product_metadata(stage_out, "ios-arm64", version)
+        stage_mobile_tiny_assets(stage_out, MOBILE_TINY_BUNDLE_PREFIXES["ios"])
         pkg = root / "pkg"
         pkg.mkdir(parents=True, exist_ok=True)
         core_tar = pkg / asset_name(version, "ios-arm64", ".tar.gz")
@@ -4140,39 +4185,47 @@ def assemble_kotlin_aar(root, config, version, strict):
         "jni/%s/libkylin_ocr_jni.so" % ANDROID_JNI_ABI,
         "jni/%s/libc++_shared.so" % ANDROID_JNI_ABI,
     )
-    with zipfile.ZipFile(str(aar_src), "r") as src_zip:
-        names = set(src_zip.namelist())
-        absent = [name for name in required_wrapper_entries if name not in names]
-        if absent:
-            fail("android: the wrapper AAR %s is missing %s — the bridge build "
-                 "(externalNativeBuild + -DANDROID_STL=c++_shared) must produce the "
-                 "JNI entry set, never be invented by this pack" % (aar_src.name, ", ".join(absent)))
-        # Injected set = entries this pack OWNS; each is written exactly ONCE
-        # from its build-stage / ORT / KylinMask source. When AGP's imported-
-        # shared-library packaging already copied some of them into the wrapper
-        # AAR (stripped, extra-defined copies), the wrapper's copy is DROPPED in
-        # favour of the staged source — a jni/ dir with duplicate names makes
-        # the loader's resolution undefined, so the pack guarantees one entry
-        # per load-set member regardless of gradle's packaging behaviour.
-        injected = {"jni/%s/%s" % (ANDROID_JNI_ABI, name)
-                    for name in KOTLIN_STAGED_NATIVES}
-        with zipfile.ZipFile(str(aar_dest), "w", zipfile.ZIP_DEFLATED) as zf:
-            for name in sorted(names):
-                if name in injected:
-                    log("  android: dropping wrapper's own %s (the pack injects "
-                        "the staged copy)" % name)
-                    continue
-                zf.writestr(name, src_zip.read(name))
-            # The core was just staged by the cpp arm of THIS invocation (cmd_build
-            # wipes bin/lib/pkg/stage at START, never between build and package).
-            for name in KOTLIN_STAGED_NATIVES:
-                if name.startswith("libkylin_"):
-                    source = stage_lib
-                elif name == "libonnxruntime.so":
-                    source = ort_root / "jni" / ANDROID_JNI_ABI
-                else:
-                    source = km / "lib" / "android-arm64"
-                zf.write(str(source / name), "jni/%s/%s" % (ANDROID_JNI_ABI, name))
+    model_tmp = Path(tempfile.mkdtemp(prefix="kylinocr-android-model-"))
+    try:
+        tiny_entries = stage_mobile_tiny_assets(
+            model_tmp, MOBILE_TINY_BUNDLE_PREFIXES["android"])
+        with zipfile.ZipFile(str(aar_src), "r") as src_zip:
+            names = set(src_zip.namelist())
+            absent = [name for name in required_wrapper_entries if name not in names]
+            if absent:
+                fail("android: the wrapper AAR %s is missing %s — the bridge build "
+                     "(externalNativeBuild + -DANDROID_STL=c++_shared) must produce the "
+                     "JNI entry set, never be invented by this pack" % (aar_src.name, ", ".join(absent)))
+            # Injected set = entries this pack OWNS; each is written exactly ONCE
+            # from its build-stage / ORT / KylinMask source. When AGP's imported-
+            # shared-library packaging already copied some of them into the wrapper
+            # AAR (stripped, extra-defined copies), the wrapper's copy is DROPPED in
+            # favour of the staged source — a jni/ dir with duplicate names makes
+            # the loader's resolution undefined, so the pack guarantees one entry
+            # per load-set member regardless of gradle's packaging behaviour.
+            injected = {"jni/%s/%s" % (ANDROID_JNI_ABI, name)
+                        for name in KOTLIN_STAGED_NATIVES}
+            with zipfile.ZipFile(str(aar_dest), "w", zipfile.ZIP_DEFLATED) as zf:
+                for name in sorted(names):
+                    if name in injected:
+                        log("  android: dropping wrapper's own %s (the pack injects "
+                            "the staged copy)" % name)
+                        continue
+                    zf.writestr(name, src_zip.read(name))
+                # The core was just staged by the cpp arm of THIS invocation (cmd_build
+                # wipes bin/lib/pkg/stage at START, never between build and package).
+                for name in KOTLIN_STAGED_NATIVES:
+                    if name.startswith("libkylin_"):
+                        source = stage_lib
+                    elif name == "libonnxruntime.so":
+                        source = ort_root / "jni" / ANDROID_JNI_ABI
+                    else:
+                        source = km / "lib" / "android-arm64"
+                    zf.write(str(source / name), "jni/%s/%s" % (ANDROID_JNI_ABI, name))
+                for relative in tiny_entries:
+                    zf.write(str(model_tmp / relative), relative)
+    finally:
+        shutil.rmtree(str(model_tmp), ignore_errors=True)
     digest = hashlib.sha256(aar_dest.read_bytes()).hexdigest()
     # Sidecar convention: `<asset>.sha256` beside the asset (see the cpp core tarball).
     aar_dest.with_name(aar_dest.name + ".sha256").write_text(
@@ -4247,6 +4300,8 @@ def assemble_arkts_har(root, config, version, strict):
             copy2(root / "bin" / name, libs / name)
         copy2(ort_so, libs / ort_so.name)
         copy2(km_so, libs / km_so.name)
+        stage_mobile_tiny_assets(
+            tmp_path, MOBILE_TINY_BUNDLE_PREFIXES["ohos"])
         pkg_dir = root / "pkg"
         pkg_dir.mkdir(parents=True, exist_ok=True)
         har_name = asset_name(version, "ohos-arm64", ".tar.gz", language="arkts")

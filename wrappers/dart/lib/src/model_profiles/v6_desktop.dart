@@ -72,7 +72,7 @@ List<NativeModelPlugin> ppocrV6DesktopPlugins() {
       ppOcrMajor: 6,
       generation: 'PP-OCRv6',
       tier: 'v6Tiny',
-      platformFamilies: <String>['desktop'],
+      platformFamilies: <String>['desktop', 'mobile', 'ios', 'android', 'ohos'],
       status: ModelProfileStatus.available,
       assets: <ModelStageAsset>[
         ModelStageAsset(

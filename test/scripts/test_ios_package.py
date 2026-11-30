@@ -167,6 +167,17 @@ class TestIosPackageGuards(unittest.TestCase):
         with self.assertRaises(SystemExit):
             build.assemble_ios_xcframework(self.root, "release", VERSION, False)
 
+    def test_ios_asset_bundles_pinned_tiny_models(self):
+        staged = build.stage_mobile_tiny_assets(
+            self.root, build.MOBILE_TINY_BUNDLE_PREFIXES["ios"])
+        self.assertEqual(staged, [
+            "models/v6/tiny/det.onnx",
+            "models/v6/tiny/rec.onnx",
+            "models/v6/tiny/ppocr_keys_v6.txt",
+        ])
+        for relative in staged:
+            self.assertTrue((self.root / relative).is_file())
+
 
 @unittest.skipUnless(_HAVE_XCODE and _HAVE_CLANG,
                      "the XCFramework assembly needs macOS + xcodebuild; the "
