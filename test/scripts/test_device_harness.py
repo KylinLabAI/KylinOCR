@@ -18,11 +18,13 @@ import importlib.util
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 HARNESS_PATH = SDK_ROOT / "test" / "runners" / "device_harness.py"
@@ -300,6 +302,71 @@ class CliTests(HarnessTestCase):
             text = artifact.read_text(encoding="utf-8")
             self.assertNotIn(str(Path.home()), text)
             self.assertNotIn(escaped_home, text)
+
+
+class OhosDriverContractTests(HarnessTestCase):
+    class RecordingRunner:
+        def __init__(self, stdout=""):
+            self.stdout = stdout
+            self.calls = []
+
+        def ok(self, argv, timeout=60):
+            self.calls.append(list(argv))
+            return self.stdout
+
+        def run(self, argv, timeout=60):
+            self.calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        def probe(self, argv, timeout=60):
+            return True, ""
+
+    def test_hypium_stream_json_is_extracted(self):
+        raw = ('OHOS_REPORT_STATUS: stream=Error in case, '
+               'KYLIN_DRIVER_JSON={\\"cases\\":[{\\"case\\":\\"alpha\\",'
+               '\\"status\\":\\"PASS\\",\\"blocks\\":3}]}\\n'
+               'OHOS_REPORT_CODE: 0\\n')
+        cases = dh._read_stdout_results(raw, self.bundle())
+        self.assertEqual(len(cases), 1)
+        self.assertEqual(cases[0]["case"], "alpha")
+        self.assertEqual(cases[0]["blocks"], 3)
+
+    def test_residue_ignores_hdc_missing_path_message(self):
+        runner = self.RecordingRunner()
+        transport = dh.HdcTransport(runner, None, "tech.kylinlab.kylin.ocr.test")
+        original_run = runner.run
+
+        def fake_run(argv, timeout=60):
+            original_run(argv, timeout)
+            return subprocess.CompletedProcess(
+                argv, 0, stdout="ls: /data/local/tmp/x: No such file or directory", stderr="")
+
+        runner.run = fake_run
+        self.assertEqual(transport.residue(), [])
+
+    def test_ohos_run_uses_stock_runner_and_sandbox_push(self):
+        hap = self.tmp / "driver.hap"
+        hap.write_bytes(b"hap")
+        payload = json.dumps({"cases": [
+            {"case": "alpha", "status": "PASS", "blocks": 2},
+            {"case": "beta", "status": "PASS", "blocks": 2}]})
+        runner = self.RecordingRunner(stdout=payload)
+        transport = dh.HdcTransport(runner, hap, "tech.kylinlab.kylin.ocr.test")
+        staging = self.tmp / "staging"
+        with mock.patch.object(dh.time, "sleep"):
+            transport.push(self.bundle(), staging)
+        transport.run_cases(self.bundle())
+        send_calls = [call for call in runner.calls
+                      if call[:4] == ["hdc", "file", "send", "-b"]]
+        self.assertTrue(send_calls)
+        self.assertIn("data/storage/el2/base/haps/entry/files/alpha.jpg", send_calls[0][-1])
+        aa_call = next(call for call in runner.calls
+                       if call[:4] == ["hdc", "shell", "aa", "test"])
+        self.assertIn("-m", aa_call)
+        self.assertIn("entry_test", aa_call)
+        self.assertIn("OpenHarmonyTestRunner", aa_call)
+        self.assertIn("-w", aa_call)
+        self.assertIn("/data/storage/el2/base/haps/entry/files", aa_call)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+# Generated assets staged by sync-assets.sh — never commit models, fixtures
+# or native binaries.
+entry/libs/
+entry/src/main/resources/rawfile/models/
+entry/src/main/resources/rawfile/fixtures/
+
+# Build / toolchain output.
+build/
+entry/.test/
+.hvigor/
+oh_modules/
+.idea/
