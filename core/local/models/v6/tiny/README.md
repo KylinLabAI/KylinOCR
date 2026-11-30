@@ -1,8 +1,10 @@
-# PP-OCRv6 tiny — desktop tier assets
+# PP-OCRv6 tiny — desktop and mobile tier assets
 
-Official PaddlePaddle ONNX inference assets for the `v6Tiny` desktop plugin.
-The tier label `1.5M` is the vendor parameter count; the pinned on-disk payload
-is 6,270,385 bytes (det + rec + dictionary).
+Official PaddlePaddle ONNX inference assets for the `v6Tiny` plugin. The tier
+label `1.5M` is the vendor parameter count; the pinned on-disk payload is
+6,270,385 bytes (det + rec + dictionary). The earlier ~1.5 MB budget estimate
+was a parameter-count reading, not a byte measurement; the official pinned
+bytes are the mobile payload of record.
 
 ## Provenance
 
@@ -58,3 +60,20 @@ pins determinism only; its recorded text is the engine's raw output on the
 fixture, not a quality signal. The case picks `medicine_0003.01` (seed 0), so
 export that image as a PNG first and pass it through `--fixtures`. The runner
 preloads the canonical ORT 1.28.0 DLL to avoid the Windows system 1.17.1 DLL.
+
+## Mobile bundle contract (2026-11-30)
+
+`build.py package` stages the same pinned `det.onnx`, `rec.onnx` and
+`ppocr_keys_v6.txt` into every platform binding:
+
+| Platform asset | Bundle path |
+|---|---|
+| Android AAR | `assets/models/v6/tiny/` |
+| iOS core asset | `models/v6/tiny/` |
+| OHOS HAR | `src/main/resources/rawfile/models/v6/tiny/` |
+
+The Dart wrapper's `resolveBundledTinyModelRoot(bundleRoot, platformFamily)` and
+`resolveBundledTinyStage(...)` resolve those files from a caller-supplied bundle
+root without an environment variable. The platform families are declared in
+`models.manifest` and pinned by `test/scripts/test_mobile_package.py`, so an
+unpinned or drifted copy fails the package instead of shipping silently.

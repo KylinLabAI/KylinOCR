@@ -25,6 +25,8 @@ ALLOWED_LIB_FILES = {
     "src/facade.dart",
     # Descriptor-only plugin registry (TODO-019): no inference, no I/O.
     "src/model_profile.dart",
+    # TODO-029: pure string paths for bundled tiny assets; no I/O or inference.
+    "src/mobile_model_assets.dart",
     "src/model_profiles/v4_baseline.dart",
     "src/model_profiles/v6_desktop.dart",
     "src/model_profiles/example_plugin.dart",
@@ -68,6 +70,7 @@ class DartThinSurfaceTest(unittest.TestCase):
             "export 'src/ffi/kylin_cloud_bindings.dart';",
             "export 'src/facade.dart';",
             "export 'src/model_profile.dart';",
+            "export 'src/mobile_model_assets.dart';",
             "export 'src/model_profiles/example_plugin.dart';",
             "export 'src/model_profiles/v4_baseline.dart';",
             "export 'src/model_profiles/v6_desktop.dart';",

@@ -65,7 +65,16 @@ class ManifestContractTests(unittest.TestCase):
             self.assertEqual(entry["status"], "available")
             self.assertEqual(entry["constants_status"],
                              "verified-against-official-config")
-            self.assertEqual(entry["platform_families"], ["desktop"])
+            if plugin_id == "ppocr-v6-tiny":
+                self.assertEqual(entry["platform_families"], [
+                    "desktop", "mobile", "ios", "android", "ohos"])
+                self.assertEqual(entry["mobile_bundle"], {
+                    "root": "models/v6/tiny",
+                    "stages": ["det", "rec", "dict"],
+                    "payload_bytes": payload,
+                })
+            else:
+                self.assertEqual(entry["platform_families"], ["desktop"])
             self.assertEqual(entry["capabilities"]["orientationModes"], [])
             self.assertEqual(entry["source"]["license"], "apache-2.0")
             self.assertEqual(entry["dictionary"], "ppocr_keys_v6.txt")

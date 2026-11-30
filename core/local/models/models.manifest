@@ -64,7 +64,12 @@
       "pp_ocr_major": 6,
       "status": "available",
       "tier": "v6Tiny",
-      "platform_families": ["desktop"],
+      "platform_families": ["desktop", "mobile", "ios", "android", "ohos"],
+      "mobile_bundle": {
+        "root": "models/v6/tiny",
+        "stages": ["det", "rec", "dict"],
+        "payload_bytes": 6270385
+      },
       "decoder": "CTCHead",
       "dictionary": "ppocr_keys_v6.txt",
       "char_count": 6904,
