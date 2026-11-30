@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "KylinOCR OHOS performance driver module" },
+    { "name": "EntryAbility_desc", "value": "KylinOCR OHOS performance driver ability" },
+    { "name": "EntryAbility_label", "value": "KylinOCR Driver" }
+  ]
+}

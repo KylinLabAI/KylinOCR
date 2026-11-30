@@ -217,7 +217,10 @@ class CommandRunner:
     @staticmethod
     def _subprocess(argv: Sequence[str], timeout: int) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run(list(argv), capture_output=True, text=True, timeout=timeout)
+            return subprocess.run(
+                list(argv), capture_output=True, encoding="utf-8", errors="replace",
+                timeout=timeout,
+            )
         except FileNotFoundError as exc:
             raise TransportError(f"{argv[0]} not found: {exc}") from exc
         except subprocess.TimeoutExpired as exc:
@@ -504,10 +507,34 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
     text = raw.strip()
     if not text:
         raise TransportError("driver produced no output")
-    start = text.find("{")
+    # Hypium embeds custom messages in `OHOS_REPORT_STATUS: stream=...`, where
+    # JSON double quotes are escaped. Undo that before locating the object.
+    payload = text.replace('\\"', '"')
+    start = payload.find("{")
     if start < 0:
         raise TransportError("driver output contains no JSON object")
-    return _load_case_results(text[start:], bundle)
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(payload)):
+        char = payload[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return _load_case_results(payload[start:index + 1], bundle)
+    raise TransportError("driver JSON object is not closed")
 
 
 class SimctlTransport(Transport):
@@ -672,16 +699,24 @@ class DevicectlTransport(Transport):
 
 
 OHOS_DEVICE_ROOT = "/data/local/tmp/kylin_ocr_harness"
+OHOS_APP_FILES = "data/storage/el2/base/haps/entry/files"
+OHOS_APP_FILES_ABS = f"/{OHOS_APP_FILES}"
 
 
 class HdcTransport(Transport):
     name = "ohos"
     descriptor_id = "system/ohos-core-vision"
 
-    def __init__(self, commands: CommandRunner, hap: Path | None, bundle_name: str):
+    def __init__(self, commands: CommandRunner, hap: Path | None, bundle_name: str,
+                 base_hap: Path | None = None,
+                 unittest_name: str = "OpenHarmonyTestRunner",
+                 module_name: str = "entry_test"):
         super().__init__(commands)
         self.hap = Path(hap) if hap else None
+        self.base_hap = Path(base_hap) if base_hap else None
         self.bundle_name = bundle_name
+        self.unittest_name = unittest_name
+        self.module_name = module_name
         self.device_root = OHOS_DEVICE_ROOT
         self._installed = False
         self._pushed = False
@@ -699,30 +734,44 @@ class HdcTransport(Transport):
         return True, ""
 
     def install(self) -> None:
+        if self.base_hap is not None:
+            self.commands.ok(["hdc", "install", "-r", str(self.base_hap)], timeout=600)
         self.commands.ok(["hdc", "install", str(self.hap)], timeout=600)
         self._installed = True
 
     def push(self, bundle: FixtureBundle, staging: Path) -> None:
         bundle.stage(staging)
-        self.commands.ok(["hdc", "shell", "rm", "-rf", self.device_root])
-        self.commands.ok(["hdc", "shell", "mkdir", "-p", self.device_root])
-        self.commands.ok(["hdc", "file", "send", str(staging), self.device_root], timeout=600)
+        # The App files directory is created on first launch; Hypium's own
+        # ability may not create it before fixtures are pushed.
+        self.commands.run(["hdc", "shell", "aa", "start", "-b", self.bundle_name,
+                           "-a", "EntryAbility"], 120)
+        time.sleep(3)
+        for source in sorted(staging.iterdir()):
+            if source.is_file():
+                remote = f"{OHOS_APP_FILES}/{source.name}"
+                self.commands.ok(
+                    ["hdc", "file", "send", "-b", self.bundle_name, str(source), remote],
+                    timeout=120,
+                )
         self._pushed = True
 
     def run_cases(self, bundle: FixtureBundle, timeout_s: int = 900) -> list[dict]:
         raw = self.commands.ok(
             ["hdc", "shell", "aa", "test",
              "-b", self.bundle_name,
-             "-s", "unittest", "KylinOcrTest",
+             "-m", self.module_name,
+             "-s", "unittest", self.unittest_name,
+             "-s", "timeout", "600000",
+             "-w", "300",
              "-s", "cases", ",".join(bundle.names),
-             "-s", "input", self.device_root],
+             "-s", "input", OHOS_APP_FILES_ABS],
             timeout=timeout_s,
         )
         return _read_stdout_results(raw, bundle)
 
     def cleanup(self) -> None:
         if self._pushed:
-            self.commands.ok(["hdc", "shell", "rm", "-rf", self.device_root])
+            self.commands.run(["hdc", "shell", "rm", "-rf", self.device_root], 60)
             self._pushed = False
         if self._installed:
             self.commands.run(["hdc", "uninstall", self.bundle_name], 120)
@@ -731,7 +780,10 @@ class HdcTransport(Transport):
     def residue(self) -> list[str]:
         leftovers: list[str] = []
         proc = self.commands.run(["hdc", "shell", "ls", self.device_root], 60)
-        if proc.returncode == 0 and (proc.stdout or "").strip():
+        listing = (proc.stdout or "").strip()
+        if (proc.returncode == 0 and listing
+                and "No such file or directory" not in listing
+                and "cannot access" not in listing.lower()):
             leftovers.append(f"{self.device_root} still holds files")
         installed = self.commands.run(["hdc", "shell", "bm", "dump", "-n", self.bundle_name], 60)
         if installed.returncode == 0 and self.bundle_name in (installed.stdout or ""):
@@ -766,7 +818,11 @@ def build_transports(args: argparse.Namespace, commands: CommandRunner) -> list[
             transports.append(DevicectlTransport(commands, args.ios_app, args.ios_device_udid,
                                                 args.ios_bundle_id))
         elif token == "ohos":
-            transports.append(HdcTransport(commands, args.ohos_hap, args.ohos_bundle))
+            transports.append(HdcTransport(
+                commands, args.ohos_hap, args.ohos_bundle,
+                base_hap=args.ohos_base_hap,
+                unittest_name=args.ohos_unittest,
+                module_name=args.ohos_module))
         else:
             raise SystemExit(f"unknown transport {token!r}")
     return transports
@@ -789,7 +845,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ios-device-udid")
     parser.add_argument("--ios-bundle-id", default="tech.kylinlab.kylin.ocr.test")
     parser.add_argument("--ohos-hap", type=Path)
+    parser.add_argument("--ohos-base-hap", type=Path,
+                        help="optional app HAP installed before the test HAP")
     parser.add_argument("--ohos-bundle", default="tech.kylinlab.kylin.ocr.test")
+    parser.add_argument("--ohos-unittest", default="OpenHarmonyTestRunner")
+    parser.add_argument("--ohos-module", default="entry_test")
     args = parser.parse_args(argv)
 
     if args.transport is None:

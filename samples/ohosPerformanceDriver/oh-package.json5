@@ -1,0 +1,13 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "ohosperformancedriver",
+  "version": "1.0.0",
+  "description": "OHOS Core Vision driver for KylinOCR performance harness.",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}
