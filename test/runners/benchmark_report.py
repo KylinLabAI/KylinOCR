@@ -399,6 +399,10 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
         counts = {status: sum(1 for row in group if row["status"] == status)
                   for status in STATUSES}
         key = f"{lane}|{channel}|{tier}"
+        descriptors = {row.get("descriptor_id") for row in group
+                       if row.get("descriptor_id")}
+        descriptor_id = descriptors.pop() if len(descriptors) == 1 else None
+        reason = next((row.get("reason") for row in group if row.get("reason")), "")
         score = None
         if f"{channel}:{tier}" in scores:
             score = scores[f"{channel}:{tier}"]
@@ -422,6 +426,8 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
             "lane": lane,
             "channel": channel,
             "tier_or_vendor": tier,
+            "descriptor_id": descriptor_id,
+            "reason": reason,
             "cases": len(group),
             "pass": counts["PASS"],
             "fail": counts["FAIL"],
@@ -441,13 +447,20 @@ def _comparison(aggregates: dict,
     rows: list[dict] = []
     seen: set[tuple] = set()
     for channel, tier in required_rows:
+        descriptor = f"{channel}/{tier}"
         key = f"host|{channel}|{tier}"
-        if key in aggregates:
+        if key not in aggregates:
+            key = next((candidate for candidate, entry in sorted(aggregates.items())
+                        if entry.get("descriptor_id") == descriptor), None)
+        if key is not None:
             entry = dict(aggregates[key], source="measured")
+            entry["channel"] = channel
+            entry["tier_or_vendor"] = tier
             entry["status"] = ("FAIL" if entry["fail"] else
                                "PASS" if entry["pass"] else "SKIP")
             entry["reason"] = ("" if entry["status"] != "SKIP"
-                               else "every row is SKIP-with-reason")
+                               else entry.get("reason")
+                               or "every row is SKIP-with-reason")
             rows.append(entry)
             seen.add(key)
         else:
@@ -474,7 +487,8 @@ def _comparison(aggregates: dict,
             measured["status"] = ("FAIL" if measured["fail"] else
                                   "PASS" if measured["pass"] else "SKIP")
             measured["reason"] = ("" if measured["status"] != "SKIP"
-                                  else "every row is SKIP-with-reason")
+                                  else entry.get("reason")
+                                  or "every row is SKIP-with-reason")
             rows.append(measured)
     return {"rows": rows}
 
