@@ -11,15 +11,18 @@ refused.
     python3 test/scripts/test_benchmark_report.py
 """
 
+import dataclasses
 import hashlib
 import importlib.util
 import io
 import json
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = SDK_ROOT / "test" / "runners" / "benchmark_report.py"
@@ -52,8 +55,10 @@ def pins(**overrides) -> dict:
 
 
 def cell(channel="system", tier="default", fixture="alpha", status="PASS",
-         latency=100, blocks=3, reason="", dataset_version="ds-1"):
+         latency=100, blocks=3, reason="", dataset_version="ds-1",
+         descriptor_id=None):
     return {
+        "descriptor_id": descriptor_id,
         "channel": channel,
         "tier_or_vendor": tier,
         "fixture": fixture,
@@ -113,12 +118,21 @@ DATASET = {
 }
 
 
+def catalog(*descriptor_ids):
+    ids = descriptor_ids or br.DEFAULT_CATALOG_IDS
+    return [{"id": descriptor_id, "type": descriptor_id.split("/", 1)[0],
+             "available": True, "skip_reason": ""}
+            for descriptor_id in ids]
+
+
 class BuildTests(unittest.TestCase):
     def build(self, conf=None, dev=None, scores=None, policy=None, run_id="run-1",
-              dataset=DATASET, overrides=None):
+              dataset=DATASET, overrides=None, catalog_rows=None):
         return br.build_report(
             conformance=conf, device=dev,
             pins=pins(**(overrides or {})),
+            catalog=list(br.DEFAULT_CATALOG if catalog_rows is None else catalog_rows),
+            catalog_source="synthetic-catalog",
             dataset=dataset, scores=scores, policy=policy,
             run_id=run_id, generated_at=FIXED_AT, trigger="local-manual",
             operator="tester")
@@ -135,6 +149,38 @@ class BuildTests(unittest.TestCase):
                          "n/a (not run in this report)")
         self.assertEqual(missing["quality"], "n/a (not run in this report)")
         self.assertEqual(missing["cases"], 0)
+
+    def test_catalog_growth_creates_a_required_row(self):
+        grown = catalog(*br.DEFAULT_CATALOG_IDS, "cloud/new-vendor")
+        report = self.build(conf=conformance([cell()]), catalog_rows=grown)
+        rows = {(row["channel"], row["tier_or_vendor"]):
+                row for row in report["comparison"]["rows"]}
+        added = rows[("cloud", "new-vendor")]
+        self.assertEqual(added["status"], "SKIP")
+        self.assertEqual(added["reason"], "not run in this report")
+        self.assertIn("cloud/new-vendor", report["catalog"]["descriptor_ids"])
+
+    def test_measured_descriptor_missing_from_catalog_fails(self):
+        qwen_cell = cell(channel="cloud", tier="qwen", descriptor_id="cloud/qwen")
+        reduced = catalog(*[descriptor_id for descriptor_id in br.DEFAULT_CATALOG_IDS
+                            if descriptor_id != "cloud/qwen"])
+        with self.assertRaisesRegex(br.ReportError,
+                                    "cloud/qwen.*not in facade catalog"):
+            self.build(conf=conformance([qwen_cell]), catalog_rows=reduced)
+
+    def test_default_facade_catalog_converts_dataclass_descriptors(self):
+        @dataclasses.dataclass
+        class StubDescriptor:
+            id: str
+            type: str
+
+        facade_module = types.SimpleNamespace(
+            catalog=lambda: [StubDescriptor("cloud/qwen", "cloud")])
+        kylin_module = types.SimpleNamespace(facade=facade_module)
+        with mock.patch.dict(sys.modules, {"kylin_ocr": kylin_module,
+                                           "kylin_ocr.facade": facade_module}):
+            rows = br._required_rows(br._facade_catalog())
+        self.assertIn(("cloud", "qwen"), rows)
 
     def test_host_system_and_ohos_device_lanes_reach_selection_loop(self):
         host_cell = cell(channel="system", tier="windows-auto", fixture="alpha")
@@ -397,6 +443,7 @@ class BuildTests(unittest.TestCase):
         def run():
             return br.build_report(
                 conformance=conformance([cell()]), pins=pins(),
+                catalog=list(br.DEFAULT_CATALOG), catalog_source="synthetic-catalog",
                 dataset=DATASET, generated_at=None, operator="tester")
         first, second = run(), run()
         self.assertEqual(first["run_id"], first["content_hash"][:16])
@@ -420,8 +467,10 @@ class BuildTests(unittest.TestCase):
 class MarkdownTests(unittest.TestCase):
     def setUp(self):
         self.report = br.build_report(
-            conformance=conformance([cell()]), pins=pins(), dataset=DATASET,
-            run_id="run-1", generated_at=FIXED_AT, operator="tester")
+            conformance=conformance([cell()]), pins=pins(),
+            catalog=list(br.DEFAULT_CATALOG), catalog_source="synthetic-catalog",
+            dataset=DATASET, run_id="run-1", generated_at=FIXED_AT,
+            operator="tester")
 
     def test_legend_and_na_are_explicit(self):
         text = br.render_markdown(self.report)
@@ -448,6 +497,8 @@ class CliTests(unittest.TestCase):
         self.conf_path = self.tmp / "conformance.json"
         self.conf_path.write_text(json.dumps(conformance([cell()])),
                                   encoding="utf-8")
+        self.catalog_path = self.tmp / "catalog.json"
+        self.catalog_path.write_text(json.dumps(catalog()), encoding="utf-8")
 
     def tearDown(self):
         import shutil
@@ -458,6 +509,7 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(out):
             code = br.main([
                 "--conformance", str(self.conf_path),
+                "--catalog", str(self.catalog_path),
                 "--generated-at", FIXED_AT,
                 "--run-id", "run-cli",
                 "--pin", "sdk.version=0.1.0",
@@ -482,6 +534,7 @@ class CliTests(unittest.TestCase):
         with redirect_stderr(err):
             code = br.main([
                 "--conformance", str(self.conf_path),
+                "--catalog", str(self.catalog_path),
                 "--policy", str(self.tmp / "missing-policy.json"),
                 "--pin", "sdk.version=0.1.0",
                 "--pin", "git.sha=" + "a" * 40,
@@ -497,6 +550,7 @@ class CliTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 code = br.main([
                     "--conformance", str(self.conf_path),
+                    "--catalog", str(self.catalog_path),
                     "--generated-at", FIXED_AT, "--run-id", "run-cli",
                     "--output-dir", str(output_dir),
                 ])

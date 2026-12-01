@@ -9,9 +9,10 @@ what was actually measured and refuses to invent the rest:
     fixture changes;
   * conformance cells (host lanes) and device-harness cases (on-device lanes)
     are reported side by side, but never merged into one score;
-  * the comparison table always contains the three PP-OCRv6 tiers, one legacy
-    v4 row, `system` and the cloud vendors; rows that were not run are `SKIP`
-    with an explicit reason, never PASS and never a zero;
+  * the comparison table is derived from the facade catalog descriptor ids;
+    every catalog row that was not run is `SKIP` with an explicit reason, never
+    PASS and never a zero, and a measured descriptor absent from the catalog
+    fails the report;
   * any missing quality/latency dimension is the string `n/a (<reason>)`;
   * quality is the producer's `summary.raw` only (never `normalized`);
   * the medical on-device fixtures are reported in a separate section and are
@@ -29,6 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import math
@@ -44,25 +46,63 @@ HERE = Path(__file__).resolve().parent
 SDK_ROOT = HERE.parents[1]
 
 SCHEMA_VERSION = "1.0"
-# Kept in lockstep with the facade catalog descriptor ids (see
-# core/facade/src/facade.cpp initialize_registry): the conformance runner
-# emits exactly these localAi tier keys plus the host's system key, and
-# test_conformance.py asserts that keys() contract. ppocr-v4 and the
-# non-host system rows are matrix rows (SKIP until run elsewhere).
-REQUIRED_ROWS = (
-    ("system", "apple-vision"),
-    ("system", "android-auto"),
-    ("system", "windows-auto"),
-    ("system", "ohos-core-vision"),
-    ("localAi", "ppocr-v4"),
-    ("localAi", "ppocr-v6-tiny"),
-    ("localAi", "ppocr-v6-small"),
-    ("localAi", "ppocr-v6-medium"),
-    ("cloud", "deepseek"),
-    ("cloud", "glm"),
-    ("cloud", "qwen"),
-)
+CATALOG_TYPES = ("system", "localAi", "cloud")
 MEDICAL_MARKERS = ("bingli", "jiancha", "tijian", "yaopi", "medical")
+
+
+def _required_rows(catalog: list) -> tuple[tuple[str, str], ...]:
+    """Derive host comparison rows from facade catalog descriptor ids."""
+    if not isinstance(catalog, list) or not catalog:
+        raise ReportError("facade catalog must be a non-empty descriptor list")
+    rows: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for descriptor in catalog:
+        if not isinstance(descriptor, dict):
+            raise ReportError("facade catalog descriptors must be objects")
+        descriptor_id = descriptor.get("id")
+        if not isinstance(descriptor_id, str) or descriptor_id.count("/") != 1:
+            raise ReportError(
+                f"facade catalog descriptor has invalid id: {descriptor_id!r}")
+        channel, tier = descriptor_id.split("/", 1)
+        if channel not in CATALOG_TYPES or not tier:
+            raise ReportError(
+                f"facade catalog descriptor id is not supported: {descriptor_id!r}")
+        declared_type = descriptor.get("type")
+        if declared_type is not None and declared_type != channel:
+            raise ReportError(
+                f"facade catalog descriptor {descriptor_id!r} declares type "
+                f"{declared_type!r}")
+        if descriptor_id in seen:
+            raise ReportError(f"facade catalog descriptor id is duplicated: {descriptor_id}")
+        seen.add(descriptor_id)
+        rows.append((channel, tier))
+    return tuple(rows)
+
+
+def _descriptor_ids(required_rows: tuple[tuple[str, str], ...]) -> list[str]:
+    return [f"{channel}/{tier}" for channel, tier in required_rows]
+
+
+# Compatibility fallback for consumers that need a catalog shape at import
+# time (selection_loop policy validation). build_report never uses this: it
+# requires an explicit catalog from the facade or --catalog.
+DEFAULT_CATALOG_IDS = (
+    "system/apple-vision",
+    "system/android-auto",
+    "system/windows-auto",
+    "system/ohos-core-vision",
+    "localAi/ppocr-v4",
+    "localAi/ppocr-v6-tiny",
+    "localAi/ppocr-v6-small",
+    "localAi/ppocr-v6-medium",
+    "cloud/deepseek",
+    "cloud/glm",
+    "cloud/qwen",
+)
+DEFAULT_CATALOG = [{"id": descriptor_id, "type": descriptor_id.split("/", 1)[0]}
+                   for descriptor_id in DEFAULT_CATALOG_IDS]
+REQUIRED_ROWS = _required_rows(DEFAULT_CATALOG)
+
 STATUSES = ("PASS", "FAIL", "SKIP")
 
 _SECRET_KEY = re.compile(
@@ -107,6 +147,19 @@ def _read_json(path: Path, label: str) -> dict:
         raise ReportError(f"{label} is unreadable: {exc}") from exc
     if not isinstance(data, dict):
         raise ReportError(f"{label} must be a JSON object")
+    return data
+
+
+def _read_catalog_json(path: Path) -> list[dict]:
+    path = Path(path)
+    if not path.is_file():
+        raise ReportError(f"facade catalog not found: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ReportError(f"facade catalog is unreadable: {exc}") from exc
+    if not isinstance(data, list):
+        raise ReportError("facade catalog must be a JSON list")
     return data
 
 
@@ -383,10 +436,11 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
     return aggregates
 
 
-def _comparison(aggregates: dict) -> dict:
+def _comparison(aggregates: dict,
+                required_rows: tuple[tuple[str, str], ...]) -> dict:
     rows: list[dict] = []
     seen: set[tuple] = set()
-    for channel, tier in REQUIRED_ROWS:
+    for channel, tier in required_rows:
         key = f"host|{channel}|{tier}"
         if key in aggregates:
             entry = dict(aggregates[key], source="measured")
@@ -515,13 +569,29 @@ def _policy(path: Path | None) -> dict:
             "profiles": data.get("profiles", [])}
 
 
+def _facade_catalog() -> list[dict]:
+    """Load the public facade catalog without hardcoding descriptor ids."""
+    python_wrapper = SDK_ROOT / "wrappers" / "python"
+    if str(python_wrapper) not in sys.path:
+        sys.path.insert(0, str(python_wrapper))
+    try:
+        from kylin_ocr import facade
+        return [dataclasses.asdict(descriptor) for descriptor in facade.catalog()]
+    except Exception as exc:
+        raise ReportError(
+            f"cannot load facade catalog ({exc}); pass --catalog <json>") from exc
+
+
 def build_report(*, conformance: dict | None = None, device: dict | None = None,
-                 pins: dict, dataset: dict | None = None,
+                 pins: dict, catalog: list[dict],
+                 catalog_source: str = "injected", dataset: dict | None = None,
                  scores: dict | None = None, policy: dict | None = None,
                  run_id: str | None = None, generated_at: str | None = None,
                  trigger: str = "local-manual", operator: str = "") -> dict:
     scores = scores or {}
     pins = dict(pins)
+    required_rows = _required_rows(catalog)
+    catalog_ids = set(_descriptor_ids(required_rows))
     pins["missing"] = sorted(
         key for key in ("sdk_version", "git_sha") if pins.get(key) is None)
     if dataset is not None and not isinstance(dataset, dict):
@@ -549,6 +619,10 @@ def build_report(*, conformance: dict | None = None, device: dict | None = None,
         if row["status"] not in STATUSES:
             row["reason"] = row["reason"] or f"unknown status {row['status']!r}"
             row["status"] = "FAIL"
+        descriptor_id = row.get("descriptor_id")
+        if descriptor_id and descriptor_id not in catalog_ids:
+            raise ReportError(
+                f"measured descriptor {descriptor_id} is not in facade catalog")
     rows.sort(key=lambda row: (row["lane"], row["channel"],
                                row["tier_or_vendor"], str(row["case"])))
 
@@ -559,7 +633,7 @@ def build_report(*, conformance: dict | None = None, device: dict | None = None,
     # The medical on-device population is not comparable with the synthetic
     # set, so it is never folded into the comparison aggregates.
     aggregates = _aggregates([row for row in rows if row not in medical], scores)
-    comparison = _comparison(aggregates)
+    comparison = _comparison(aggregates, required_rows)
 
     content_hash = _sha256_text(_canonical({
         "pins": {key: value for key, value in pins.items() if key != "missing"},
@@ -603,6 +677,13 @@ def build_report(*, conformance: dict | None = None, device: dict | None = None,
         "case_set": case_set,
         "case_set_id": case_set["id"],
         "case_set_sha256": case_set["sha256"],
+        "catalog": {
+            "source": catalog_source,
+            "descriptor_ids": _descriptor_ids(required_rows),
+            "required_rows": [{"lane": "host", "channel": channel,
+                               "tier_or_vendor": tier}
+                              for channel, tier in required_rows],
+        },
         "pins": pins,
         "dataset": dataset_block,
         "policy": policy_block,
@@ -757,6 +838,8 @@ def main(argv: list[str] | None = None) -> int:
                         metavar="GROUP.NAME=VALUE")
     parser.add_argument("--policy", type=Path, default=None,
                         help="selection_policy.json (default: wrappers/dart/config)")
+    parser.add_argument("--catalog", type=Path, default=None,
+                        help="facade catalog JSON (default: facade.catalog())")
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--generated-at", default=None,
                         help="ISO-8601 instant (tests pin it for determinism)")
@@ -776,6 +859,12 @@ def main(argv: list[str] | None = None) -> int:
         conformance = _read_json(args.conformance, "conformance report") \
             if args.conformance else None
         device = _read_json(args.device, "device report") if args.device else None
+        if args.catalog:
+            catalog = _read_catalog_json(args.catalog)
+            catalog_source = str(args.catalog)
+        else:
+            catalog = _facade_catalog()
+            catalog_source = "facade.catalog()"
         pins = _parse_pins(args.pin, _sdk_version(), _git_sha(),
                            args.device_kind, args.device_id)
         scores, score_dataset_version = _score_entries(args.score)
@@ -793,10 +882,10 @@ def main(argv: list[str] | None = None) -> int:
                 "the score was produced from a different dataset version "
                 f"({score_dataset_version}) than the report ({dataset['dataset_version']})")
         report = build_report(
-            conformance=conformance, device=device, pins=pins, dataset=dataset,
-            scores=scores, policy=policy, run_id=args.run_id,
-            generated_at=args.generated_at, trigger=args.trigger,
-            operator=args.operator)
+            conformance=conformance, device=device, pins=pins, catalog=catalog,
+            catalog_source=catalog_source, dataset=dataset, scores=scores,
+            policy=policy, run_id=args.run_id, generated_at=args.generated_at,
+            trigger=args.trigger, operator=args.operator)
     except ReportError as exc:
         print(f"benchmark report failed: {exc}", file=sys.stderr)
         return 1

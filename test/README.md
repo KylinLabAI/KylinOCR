@@ -167,6 +167,9 @@ and text, or a reason-bearing SKIP). OHOS evidence comes from
 names the missing device/hap). Feed both reports into `benchmark_report.py`
 together with the approved scores; the resulting `benchmark-report.json`
 contains `host` and `on-device` lanes and is consumed by `selection_loop.py`.
+`benchmark_report.py` derives required comparison rows from the facade catalog
+(`facade.catalog()` by default, or `--catalog <json>` for an offline catalog
+snapshot); a measured descriptor absent from that catalog fails the report.
 No absent bridge or device is ever turned into a pass.
 
 ### OHOS evidence capture
