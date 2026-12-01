@@ -213,6 +213,35 @@ class BuildTests(unittest.TestCase):
             path.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(selection.load_report(path)["run_id"], report["run_id"])
 
+    def test_measured_ohos_device_row_fills_catalog_comparison_row(self):
+        dev = device([{"case": "alpha", "status": "PASS", "blocks": 3,
+                       "latency_ms": 500}], transport="ohos")
+        dev["results"][0]["descriptor_id"] = "system/ohos-core-vision"
+        report = self.build(dev=dev)
+        row = next(row for row in report["comparison"]["rows"]
+                   if (row["channel"], row["tier_or_vendor"]) ==
+                   ("system", "ohos-core-vision"))
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["source"], "measured")
+        self.assertEqual(row["lane"], "on-device")
+        self.assertEqual(row["descriptor_id"], "system/ohos-core-vision")
+        self.assertEqual(row["cases"], 1)
+        self.assertEqual(row["latency"]["p50_ms"], 500)
+        self.assertEqual(row["reason"], "")
+
+    def test_skipped_ohos_device_row_keeps_reason_in_comparison(self):
+        dev = device([], transport="ohos", status="SKIP")
+        dev["results"][0]["descriptor_id"] = "system/ohos-core-vision"
+        dev["results"][0]["reason"] = "SKIP-with-reason: no ohos device connected"
+        report = self.build(dev=dev)
+        row = next(row for row in report["comparison"]["rows"]
+                   if (row["channel"], row["tier_or_vendor"]) ==
+                   ("system", "ohos-core-vision"))
+        self.assertEqual(row["status"], "SKIP")
+        self.assertEqual(row["source"], "measured")
+        self.assertIn("no ohos device connected", row["reason"])
+        self.assertNotEqual(row["reason"], "not run in this report")
+
     def test_v4_row_is_explicit(self):
         report = self.build(conf=conformance([cell()]))
         row = {r["tier_or_vendor"]: r for r in report["comparison"]["rows"]}[
