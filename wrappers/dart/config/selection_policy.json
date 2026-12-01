@@ -1,13 +1,14 @@
 {
   "schema_version": "1.0",
-  "policy_version": "2026-11-27.1",
-  "effective_date": "2026-11-27",
+  "policy_version": "2026-12-01.1",
+  "effective_date": "2026-12-01",
   "owner": "KylinOCR maintainers",
   "status": "approved",
   "evidence": {
-    "git_sha": "249e0ce2033f94c3723972f50f8872b96d7f5529",
+    "git_sha": "603ee24d2a879c2b100a393c7dc1b1dd202de5c2",
+    "benchmark_run_id": "2026-11-27-v0.1.0-all-hosts",
     "dataset_version": "zhixia-7396f9a6d5ae",
-    "reason": "first baseline release performance report archived at kylin_app/apps/KylinOCR/reports/performance/2026-11-27-v0.1.0-all-hosts (merged all-hosts report; mac evidence under hosts.darwin-x64 in the merged release-performance.json, host/darwin/x64; release-performance schema, not yet a benchmark-store report); localAi/ppocr-v4 and localAi/ppocr-v6-small measured over 21 images / 11 approved labels"
+    "reason": "merged all-hosts release performance report at kylin_app/apps/KylinOCR/reports/performance/2026-11-27-v0.1.0-all-hosts, plus the 2026-11-29 win-x64 tiny/medium refresh at git 603ee24d2a879c2b100a393c7dc1b1dd202de5c2 and the 2026-12-01 OHOS system device round; release-performance schema, not yet a benchmark-store report; approved dataset zhixia-7396f9a6d5ae"
   },
   "cadence": {
     "trigger": "local-manual",
@@ -51,31 +52,31 @@
       "profile": "low-end-device",
       "hard_gates": ["privacy", "offline", "resource", "capability"],
       "selected": {
-        "channel_id": "system",
-        "provider_id": "system",
-        "tier": null,
-        "model_profile": null
+        "channel_id": "localAi",
+        "provider_id": "localAi",
+        "tier": "ppocr-v6-tiny",
+        "model_profile": "pp-ocr-v6"
       },
-      "candidate": "localAi/ppocr-v6-tiny",
-      "status": "provisional",
-      "rationale": "ppocr-v6-tiny weights are still declared-weights-missing, so the smallest tier remains unmeasured and cannot be chosen on an assumption"
+      "candidate": null,
+      "status": "approved",
+      "rationale": "the win-x64 refresh measured ppocr-v6-tiny at p50 629 ms / p95 977 ms / raw CER 0.8454 after official weights were pinned; it is the smallest measured offline tier and now ships on desktop, with mobile packaging delivered and device rounds still reason-bearing SKIPs rather than passes"
     },
     {
       "profile": "cost-sensitive-batch",
       "hard_gates": ["cost", "capability", "orientation"],
       "selected": {
-        "channel_id": "system",
-        "provider_id": "system",
-        "tier": null,
-        "model_profile": null
+        "channel_id": "localAi",
+        "provider_id": "localAi",
+        "tier": "ppocr-v4",
+        "model_profile": "ppocr-v4"
       },
-      "candidate": "cloud/deepseek",
-      "status": "provisional",
-      "rationale": "cloud facade providers are not registered in this build and no credentials exist on this host, so cost per 1,000 images stays unmeasured; cloud remains disabled, which keeps the privacy-first default"
+      "candidate": null,
+      "status": "approved",
+      "rationale": "ppocr-v4 is the fastest measured offline descriptor (p50 1363 / 1179 ms; p95 3495 / 2600 ms on mac/win) with raw CER 0.8481 and no vendor usage cost; cloud providers are now creatable but no credentialed cost run exists, so cloud stays disabled and privacy-first"
     }
   ],
   "rollback": {
-    "previous_policy_version": "2026-11-07.1",
+    "previous_policy_version": "2026-11-27.1",
     "default_config": "preferred: system, fallback: []",
     "trigger": "any accuracy/latency/cost regression alert, any capability change, or a missed cadence"
   }

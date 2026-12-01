@@ -133,19 +133,21 @@ def codes(report: dict) -> set[str]:
 class PolicyTests(unittest.TestCase):
     def test_shipped_policy_is_the_approved_record(self):
         policy = shipped_policy()
-        self.assertEqual(policy["policy_version"], "2026-11-27.1")
+        self.assertEqual(policy["policy_version"], "2026-12-01.1")
         self.assertEqual(policy["status"], "approved")
-        self.assertEqual(policy["effective_date"], "2026-11-27")
+        self.assertEqual(policy["effective_date"], "2026-12-01")
         by_name = {profile["profile"]: profile for profile in policy["profiles"]}
-        for name in ("offline-medical", "complex-table-formula"):
+        expected = {
+            "offline-medical": ("localAi", "ppocr-v6-small"),
+            "complex-table-formula": ("localAi", "ppocr-v6-small"),
+            "low-end-device": ("localAi", "ppocr-v6-tiny"),
+            "cost-sensitive-batch": ("localAi", "ppocr-v4"),
+        }
+        for name, (channel, tier) in expected.items():
             profile = by_name[name]
             self.assertEqual(profile["status"], "approved")
-            self.assertEqual(profile["selected"]["channel_id"], "localAi")
-            self.assertEqual(profile["selected"]["tier"], "ppocr-v6-small")
-        for name in ("low-end-device", "cost-sensitive-batch"):
-            profile = by_name[name]
-            self.assertEqual(profile["status"], "provisional")
-            self.assertEqual(profile["selected"]["channel_id"], "system")
+            self.assertEqual(profile["selected"]["channel_id"], channel)
+            self.assertEqual(profile["selected"]["tier"], tier)
 
     def test_shipped_policy_pins_the_record_values(self):
         policy = shipped_policy()
