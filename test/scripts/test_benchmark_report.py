@@ -236,6 +236,7 @@ class BuildTests(unittest.TestCase):
         agg = report["aggregates"]["host|system|default"]
         self.assertEqual(agg["latency"]["p50_ms"], 20)
         self.assertEqual(agg["latency"]["p95_ms"], 40)
+        self.assertEqual(agg["latency"]["throughput_images_per_s"], 40.0)
         self.assertEqual(agg["fail"], 1)
 
     def test_quality_uses_raw_only(self):
@@ -255,7 +256,9 @@ class BuildTests(unittest.TestCase):
         row = report["results"][0]
         self.assertIsNone(row["latency_ms"])
         self.assertIsNone(row["blocks"])
-        self.assertEqual(report["aggregates"]["host|system|default"]["latency"]["p50_ms"],
+        latency = report["aggregates"]["host|system|default"]["latency"]
+        self.assertEqual(latency["p50_ms"], "n/a (no PASS latency samples)")
+        self.assertEqual(latency["throughput_images_per_s"],
                          "n/a (no PASS latency samples)")
 
     def test_transport_failure_overrides_case_pass(self):
@@ -294,6 +297,39 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn("on-device|device:android|", report["aggregates"])
         self.assertNotIn("device:android",
                          [row["channel"] for row in report["comparison"]["rows"]])
+
+    def test_device_provenance_is_preserved(self):
+        dev = device([{"case": "alpha", "status": "PASS", "blocks": 2,
+                       "latency_ms": 25, "text": "recognized text",
+                       "dataset_version": "ds-1", "fixture_sha256": SHA_A}],
+                     transport="ios-device")
+        report = self.build(dev=dev)
+        rows = [row for row in report["results"]
+                if row["lane"] == "on-device"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["image_sha256"], SHA_A)
+        self.assertEqual(rows[0]["dataset_version"], "ds-1")
+        self.assertEqual(rows[0]["metrics"]["text"], "recognized text")
+
+    def test_score_is_never_attached_to_a_skip_only_lane(self):
+        dev = device([{"case": "<android>", "status": "SKIP",
+                       "reason": "SKIP-with-reason: no --android-apk driver configured"}])
+        score = {"summary": {"raw": {"cer": 0.1}}, "dataset_version": "ds-1"}
+        with self.assertRaisesRegex(br.ReportError, "no PASS rows"):
+            self.build(dev=dev, scores={"device:android": score})
+
+    def test_non_finite_score_is_a_clean_error(self):
+        score = {"summary": {"raw": {"cer": float("inf")}},
+                 "dataset_version": "ds-1"}
+        with self.assertRaisesRegex(br.ReportError, "non-finite numeric value"):
+            self.build(conf=conformance([cell()]), scores={"system": score})
+
+    def test_oversized_latency_is_na_instead_of_crashing(self):
+        report = self.build(conf=conformance([cell(latency=10 ** 1000)]))
+        latency = report["aggregates"]["host|system|default"]["latency"]
+        self.assertEqual(latency["p50_ms"], "n/a (no PASS latency samples)")
+        self.assertEqual(latency["throughput_images_per_s"],
+                         "n/a (no PASS latency samples)")
 
     def test_per_result_contract_fields(self):
         report = self.build(conf=conformance([cell(status="FAIL", reason="boom")]))
@@ -478,6 +514,11 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("n/a (no approved score)", text)
         self.assertIn("n/a (not run in this report)", text)
         self.assertIn("SKIP", text)
+
+    def test_comparison_table_reports_throughput(self):
+        text = br.render_markdown(self.report)
+        self.assertIn("throughput (img/s)", text)
+        self.assertIn("10.0", text)
 
     def test_medical_section_header(self):
         text = br.render_markdown(self.report)

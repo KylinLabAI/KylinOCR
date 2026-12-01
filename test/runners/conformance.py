@@ -282,6 +282,13 @@ class SystemRunner(ChannelRunner):
                                f"{(proc.stderr or proc.stdout).strip()}")
         payload = json.loads(proc.stdout)
         blocks = payload.get("blocks", [])
+        has_text = (isinstance(blocks, list) and any(
+            isinstance(block, dict) and str(block.get("text", "")).strip()
+            for block in blocks))
+        if not has_text:
+            raise RuntimeError(
+                "system bridge returned no text blocks; a measured cell needs "
+                "{\"blocks\":[{\"text\":...}]} with at least one non-empty text")
         return Observation(
             status=STATUS_PASS,
             selected_channel=self.channel,

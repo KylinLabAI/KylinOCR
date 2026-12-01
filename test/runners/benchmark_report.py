@@ -134,7 +134,41 @@ def _sha256_text(text: str) -> str:
 
 def _canonical(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False,
-                      separators=(",", ":"))
+                      separators=(",", ":"), allow_nan=False)
+
+
+def _reject_json_constant(name: str):
+    raise ValueError(f"non-finite JSON constant {name} is not a measurement")
+
+
+def _parse_json_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite JSON number {text} is not a measurement")
+    return value
+
+
+def _assert_finite_numbers(value, label: str) -> None:
+    if isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        if not _finite_number(value):
+            raise ReportError(f"{label} contains a non-finite numeric value")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _assert_finite_numbers(item, f"{label}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _assert_finite_numbers(item, f"{label}[{index}]")
+
+
+def _finite_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
 def _read_json(path: Path, label: str) -> dict:
@@ -142,8 +176,10 @@ def _read_json(path: Path, label: str) -> dict:
     if not path.is_file():
         raise ReportError(f"{label} not found: {path}")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        data = json.loads(path.read_text(encoding="utf-8"),
+                          parse_constant=_reject_json_constant,
+                          parse_float=_parse_json_float)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ReportError(f"{label} is unreadable: {exc}") from exc
     if not isinstance(data, dict):
         raise ReportError(f"{label} must be a JSON object")
@@ -155,8 +191,10 @@ def _read_catalog_json(path: Path) -> list[dict]:
     if not path.is_file():
         raise ReportError(f"facade catalog not found: {path}")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        data = json.loads(path.read_text(encoding="utf-8"),
+                          parse_constant=_reject_json_constant,
+                          parse_float=_parse_json_float)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ReportError(f"facade catalog is unreadable: {exc}") from exc
     if not isinstance(data, list):
         raise ReportError("facade catalog must be a JSON list")
@@ -187,14 +225,18 @@ def _percentile(values: list[float], pct: int) -> float:
 def _latency_metrics(rows: list[dict]) -> dict:
     samples = [row["latency_ms"] for row in rows
                if row["status"] == "PASS"
-               and isinstance(row.get("latency_ms"), (int, float))
-               and not isinstance(row.get("latency_ms"), bool)
+               and _finite_number(row.get("latency_ms"))
                and row["latency_ms"] >= 0]
     if not samples:
         reason = "no PASS latency samples"
-        return {"p50_ms": na(reason), "p95_ms": na(reason)}
+        return {"p50_ms": na(reason), "p95_ms": na(reason),
+                "throughput_images_per_s": na(reason)}
+    positive = [sample for sample in samples if sample > 0]
+    throughput = (round(len(positive) * 1000.0 / sum(positive), 3)
+                  if positive else na("no positive PASS latency samples"))
     return {"p50_ms": _percentile(samples, 50),
-            "p95_ms": _percentile(samples, 95)}
+            "p95_ms": _percentile(samples, 95),
+            "throughput_images_per_s": throughput}
 
 
 def _fixtures_of(*reports: dict | None) -> list[dict]:
@@ -268,13 +310,12 @@ def _conformance_rows(report: dict | None) -> list[dict]:
         status = str(cell.get("status", "")) or "FAIL"
         latency = cell.get("latency_ms")
         blocks = cell.get("blocks")
-        if status != "PASS":
-            # A SKIP/FAIL cell often carries the harness zero defaults; a zero
-            # would read as a real measurement, so drop it to `n/a`.
-            if not isinstance(latency, (int, float)) or latency <= 0:
-                latency = None
-            if not isinstance(blocks, int) or blocks <= 0:
-                blocks = None
+        # A SKIP/FAIL cell often carries the harness zero defaults; a zero
+        # would read as a real measurement, so drop it to `n/a`.
+        if not _finite_number(latency) or (status != "PASS" and latency <= 0):
+            latency = None
+        if isinstance(blocks, bool) or not isinstance(blocks, int) or blocks <= 0:
+            blocks = None
         rows.append({
             "lane": "host",
             "case_id": f"{channel}/{tier or '-'}/{cell.get('fixture')}",
@@ -353,11 +394,10 @@ def _device_rows(report: dict | None) -> list[dict]:
                 reason = transport_reason or "transport unavailable"
             latency = case.get("latency_ms")
             blocks = case.get("blocks")
-            if status != "PASS":
-                if not isinstance(latency, (int, float)) or latency <= 0:
-                    latency = None
-                if not isinstance(blocks, int) or blocks <= 0:
-                    blocks = None
+            if not _finite_number(latency) or (status != "PASS" and latency <= 0):
+                latency = None
+            if isinstance(blocks, bool) or not isinstance(blocks, int) or blocks <= 0:
+                blocks = None
             rows.append({
                 "lane": "on-device",
                 "case_id": f"device:{transport}/-/{case.get('case')}",
@@ -368,7 +408,7 @@ def _device_rows(report: dict | None) -> list[dict]:
                                   and result.get("descriptor_id") else None),
                 "tier_or_vendor": "",
                 "case": case.get("case"),
-                "image_sha256": None,
+                "image_sha256": case.get("fixture_sha256"),
                 "status": status,
                 "reason": reason,
                 "blocks": blocks,
@@ -377,12 +417,14 @@ def _device_rows(report: dict | None) -> list[dict]:
                 "selected_channel": None,
                 "fallback_used": None,
                 "gt_source": "none/performance-only",
-                "dataset_version": None,
+                "dataset_version": (case.get("dataset_version")
+                                    or result.get("dataset_version")),
                 "provider_id": None,
                 "vendor_model_id": None,
                 "capabilities": case.get("capabilities") or {},
                 "metrics": {"blocks": blocks, "latency_ms": latency,
-                            "orientation": case.get("orientation")},
+                            "orientation": case.get("orientation"),
+                            "text": case.get("text")},
                 "error": (reason or "") if status == "FAIL" else None,
             })
     return rows
@@ -400,12 +442,15 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
                   for status in STATUSES}
         key = f"{lane}|{channel}|{tier}"
         score = None
-        if f"{channel}:{tier}" in scores:
-            score = scores[f"{channel}:{tier}"]
-            used_scores.add(f"{channel}:{tier}")
-        elif channel in scores:
-            score = scores[channel]
-            used_scores.add(channel)
+        score_key = (f"{channel}:{tier}" if f"{channel}:{tier}" in scores
+                     else channel if channel in scores else None)
+        if score_key is not None:
+            if counts["PASS"] == 0:
+                raise ReportError(
+                    f"score {score_key} has no PASS rows in {key}; "
+                    "refusing to attach a score to a SKIP/FAIL lane")
+            score = scores[score_key]
+            used_scores.add(score_key)
         if score is not None:
             summary = score.get("summary")
             raw = summary.get("raw") if isinstance(summary, dict) else None
@@ -413,6 +458,7 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
                 raise ReportError(
                     f"score for {channel}:{tier} has no summary.raw "
                     "(normalized is not consumed)")
+            _assert_finite_numbers(raw, f"score {score_key}.summary.raw")
             quality = {"profile": "raw",
                        "dataset_version": score.get("dataset_version"),
                        **raw}
@@ -460,7 +506,8 @@ def _comparison(aggregates: dict,
                 "fail": 0,
                 "skip": 0,
                 "latency": {"p50_ms": na("not run in this report"),
-                            "p95_ms": na("not run in this report")},
+                            "p95_ms": na("not run in this report"),
+                            "throughput_images_per_s": na("not run in this report")},
                 "quality": na("not run in this report"),
                 "score_source": None,
                 "status": "SKIP",
@@ -767,8 +814,8 @@ def render_markdown(report: dict) -> str:
 
     lines += ["", "## Comparison (all lanes)", "",
               "| Lane | Channel | Tier / vendor | Cases | PASS | FAIL | SKIP "
-              "| p50 | p95 | raw quality |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "| p50 | p95 | throughput (img/s) | raw quality |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for row in report["comparison"]["rows"]:
         latency = row["latency"]
         quality = row["quality"]
@@ -777,7 +824,8 @@ def render_markdown(report: dict) -> str:
         lines.append(
             f"| {row['lane']} | {row['channel']} | {row['tier_or_vendor'] or '-'} "
             f"| {row['cases']} | {row['pass']} | {row['fail']} | {row['skip']} "
-            f"| {latency['p50_ms']} | {latency['p95_ms']} | {quality_text} |")
+            f"| {latency['p50_ms']} | {latency['p95_ms']} "
+            f"| {latency['throughput_images_per_s']} | {quality_text} |")
 
     medical = report["on_device_medical"]
     lines += ["", "## On-device medical fixtures (not comparable)", "",
@@ -820,10 +868,10 @@ def write_report(report: dict, output_dir: Path | None = None) -> Path:
         # Render first: a render failure must not leave a half-written report.
         markdown = render_markdown(report)
         (output_dir / "benchmark-report.json").write_text(
-            json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
-            encoding="utf-8")
+            json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True,
+                       allow_nan=False) + "\n", encoding="utf-8")
         (output_dir / "benchmark-report.md").write_text(markdown, encoding="utf-8")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise ReportError(f"cannot write the report: {exc}") from exc
     return output_dir
 
@@ -897,7 +945,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(output)
     if args.print_json:
-        print(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True))
+        print(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True,
+                         allow_nan=False))
     return 0
 
 

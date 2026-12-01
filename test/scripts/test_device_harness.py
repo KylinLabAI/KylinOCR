@@ -250,6 +250,103 @@ class AdbProbeTests(HarnessTestCase):
         self.assertIn("--android-apk", reason)
 
 
+class SystemDriverContractTests(HarnessTestCase):
+    DATASET_VERSION = "zhixia-7396f9a6d5ae"
+    DESCRIPTOR = "system/apple-vision"
+
+    def system_bundle(self):
+        bundle = self.bundle()
+        bundle.dataset_version = self.DATASET_VERSION
+        return bundle
+
+    def payload(self, bundle=None, descriptor=None):
+        bundle = bundle or self.system_bundle()
+        return [{
+            "case": fixture.name,
+            "status": "PASS",
+            "blocks": 2,
+            "text": f"{fixture.name} text",
+            "latency_ms": 25,
+            "descriptor_id": descriptor or self.DESCRIPTOR,
+            "dataset_version": self.DATASET_VERSION,
+            "fixture_sha256": fixture.sha256,
+        } for fixture in bundle.fixtures]
+
+    def assert_field_failure(self, mutation, needle):
+        bundle = self.system_bundle()
+        payload = self.payload(bundle)
+        for item in payload:
+            mutation(item)
+        cases, failures = dh.evaluate_cases(payload, bundle, self.DESCRIPTOR)
+        self.assertEqual(len(failures), 2)
+        self.assertEqual([case["status"] for case in cases], ["FAIL", "FAIL"])
+        self.assertIn(needle, failures[0])
+
+    def test_complete_system_metadata_is_accepted(self):
+        bundle = self.system_bundle()
+        cases, failures = dh.evaluate_cases(
+            self.payload(bundle), bundle, self.DESCRIPTOR)
+        self.assertEqual(failures, [])
+        self.assertEqual([case["status"] for case in cases], ["PASS", "PASS"])
+
+    def test_each_system_metric_is_validated_independently(self):
+        cases = (
+            ("descriptor", lambda item: item.update(descriptor_id="bad"),
+             "descriptor_id"),
+            ("text", lambda item: item.update(text="  "), "OCR text"),
+            ("latency", lambda item: item.update(latency_ms=0), "latency_ms"),
+            ("nonfinite latency", lambda item: item.update(latency_ms=float("nan")),
+             "finite positive latency_ms"),
+            ("oversized latency", lambda item: item.update(latency_ms=10 ** 1000),
+             "finite positive latency_ms"),
+            ("dataset", lambda item: item.update(dataset_version="other"),
+             "dataset_version mismatch"),
+            ("fixture hash", lambda item: item.update(fixture_sha256="bad"),
+             "fixture_sha256 mismatch"),
+            ("boolean blocks", lambda item: item.update(blocks=True), "OCR blocks"),
+        )
+        for name, mutation, needle in cases:
+            with self.subTest(field=name):
+                self.assert_field_failure(mutation, needle)
+
+    def test_missing_manifest_version_fails(self):
+        bundle = self.bundle()
+        cases, failures = dh.evaluate_cases(
+            self.payload(self.system_bundle()), bundle, self.DESCRIPTOR)
+        self.assertEqual([case["status"] for case in cases], ["FAIL", "FAIL"])
+        self.assertIn("approved dataset_version", failures[0])
+
+    def test_descriptor_flag_is_applied_except_for_ohos(self):
+        args = dh.argparse.Namespace(
+            transport=["android", "ios-device"], android_apk=None,
+            ios_app=None, ios_sim_udid=None, ios_device_udid=None,
+            ios_bundle_id="tech.kylinlab.kylin.ocr.test", ohos_hap=None,
+            ohos_bundle="tech.kylinlab.kylin.ocr.test", ohos_base_hap=None,
+            ohos_unittest="OpenHarmonyTestRunner", ohos_module="entry_test",
+            descriptor_id="system/apple-vision")
+        transports = dh.build_transports(args, dh.CommandRunner())
+        self.assertEqual([t.descriptor_id for t in transports],
+                         ["system/apple-vision", "system/apple-vision"])
+        args.transport = ["ohos"]
+        with self.assertRaises(SystemExit):
+            dh.build_transports(args, dh.CommandRunner())
+        args.transport = ["android"]
+        args.descriptor_id = "localAi/ppocr-v6-tiny"
+        with self.assertRaisesRegex(SystemExit, "must be one of"):
+            dh.build_transports(args, dh.CommandRunner())
+
+    def test_malformed_manifest_is_a_fixture_error(self):
+        (self.fixtures_dir / "dataset.manifest.json").write_bytes(b"\xff\xfe")
+        with self.assertRaises(dh.FixtureBundleError):
+            dh.scan_fixtures(self.fixtures_dir)
+
+    def test_non_finite_json_constants_are_rejected(self):
+        raw = ('{"cases":[{"case":"alpha","status":"PASS",'
+               '"blocks":1,"latency_ms":Infinity}]}')
+        with self.assertRaises(dh.TransportError):
+            dh._load_case_results(raw, self.bundle())
+
+
 class CliTests(HarnessTestCase):
     def run_cli(self, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -277,6 +374,26 @@ class CliTests(HarnessTestCase):
         self.assertEqual(report["results"][0]["status"], dh.STATUS_SKIP)
         self.assertEqual([item["name"] for item in report["fixtures"]], ["alpha", "beta"])
         self.assertEqual(list(output_dir.glob("kylin-*")), [])
+
+    def test_system_skip_artifacts_name_descriptor_and_missing_driver(self):
+        cases = (
+            ("android", "system/android-auto", "--android-apk"),
+            ("ios-sim", "system/apple-vision", "--ios-app"),
+            ("ios-device", "system/apple-vision", "--ios-app"),
+        )
+        for transport, descriptor, missing_input in cases:
+            with self.subTest(transport=transport):
+                output_dir = self.tmp / f"system-{transport}-out"
+                code, _, _ = self.run_cli(
+                    ["--transport", transport, "--descriptor-id", descriptor,
+                     "--cases", "ALL", "--fixtures", str(self.fixtures_dir),
+                     "--output-dir", str(output_dir)])
+                self.assertEqual(code, 0)
+                artifact = json.loads(
+                    (output_dir / f"{transport}.json").read_text(encoding="utf-8"))
+                self.assertEqual(artifact["status"], dh.STATUS_SKIP)
+                self.assertEqual(artifact["descriptor_id"], descriptor)
+                self.assertIn(missing_input, artifact["reason"])
 
     def test_ohos_skip_artifact_is_reason_bearing(self):
         (self.fixtures_dir / "original.pdf").write_bytes(b"%PDF-1.4")
