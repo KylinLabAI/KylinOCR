@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import shutil
@@ -51,6 +52,7 @@ MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 STATUS_PASS = "PASS"
 STATUS_FAIL = "FAIL"
 STATUS_SKIP = "SKIP"
+LOCALAI_TINY_DESCRIPTOR = "localAi/ppocr-v6-tiny"
 
 
 class FixtureBundleError(RuntimeError):
@@ -74,6 +76,7 @@ class Fixture:
 class FixtureBundle:
     fixtures: list[Fixture] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
+    dataset_version: str | None = None
 
     @property
     def names(self) -> list[str]:
@@ -146,6 +149,18 @@ def scan_fixtures(
     if not testfiles.is_dir():
         raise FixtureBundleError(f"fixture directory not found: {testfiles}")
 
+    manifest = testfiles / "dataset.manifest.json"
+    dataset_version: str | None = None
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise FixtureBundleError(f"cannot read {manifest.name}: {exc}") from exc
+        version = data.get("dataset_version") if isinstance(data, dict) else None
+        if not isinstance(version, str) or not version.strip():
+            raise FixtureBundleError(f"{manifest.name} has no dataset_version")
+        dataset_version = version
+
     available = _read_image_names(testfiles)
     expected = _case_list(cases, available)
     if expected is None:
@@ -156,7 +171,7 @@ def scan_fixtures(
         if missing:
             raise FixtureBundleError(f"case list {cases!r} names missing images: {missing}")
 
-    bundle = FixtureBundle()
+    bundle = FixtureBundle(dataset_version=dataset_version)
     for name in selected:
         image = next(
             (
@@ -277,10 +292,32 @@ class Transport:
         return []
 
 
+def _reject_json_constant(name: str):
+    raise ValueError(f"non-finite JSON constant {name} is not a measurement")
+
+
+def _finite_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+def _failed_case(item: dict, reason: str) -> dict:
+    failed = dict(item)
+    if not _finite_number(failed.get("latency_ms")):
+        failed["latency_ms"] = None
+    failed["status"] = STATUS_FAIL
+    failed["reason"] = reason
+    return failed
+
+
 def _load_case_results(raw: str, bundle: FixtureBundle) -> list[dict]:
     try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
+        payload = json.loads(raw, parse_constant=_reject_json_constant)
+    except (json.JSONDecodeError, ValueError) as exc:
         raise TransportError(f"driver output is not JSON: {exc}") from exc
     cases = payload.get("cases") if isinstance(payload, dict) else payload
     if not isinstance(cases, list):
@@ -288,7 +325,32 @@ def _load_case_results(raw: str, bundle: FixtureBundle) -> list[dict]:
     return cases
 
 
-def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle) -> tuple[list[dict], list[str]]:
+def _localai_metadata_errors(item: dict, fixture: Fixture,
+                             descriptor_id: str,
+                             expected_dataset_version: str | None) -> list[str]:
+    errors: list[str] = []
+    if item.get("descriptor_id") != descriptor_id:
+        errors.append(f"descriptor_id is not {descriptor_id}")
+    text = item.get("text")
+    if not isinstance(text, str) or not text.strip():
+        errors.append("missing OCR text")
+    latency = item.get("latency_ms")
+    if not _finite_number(latency) or latency <= 0:
+        errors.append("missing finite positive latency_ms")
+    dataset_version = item.get("dataset_version")
+    if not isinstance(dataset_version, str) or not dataset_version.strip():
+        errors.append("missing dataset_version")
+    elif not expected_dataset_version:
+        errors.append("no approved dataset_version in the fixture manifest")
+    elif dataset_version != expected_dataset_version:
+        errors.append(f"dataset_version mismatch: expected {expected_dataset_version}")
+    if item.get("fixture_sha256") != fixture.sha256:
+        errors.append("fixture_sha256 mismatch")
+    return errors
+
+
+def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle,
+                   descriptor_id: str | None = None) -> tuple[list[dict], list[str]]:
     """Normalise driver output; PASS requires a real, non-empty OCR payload."""
     by_name = {str(item.get("case")): item for item in results if isinstance(item, dict)}
     normalised: list[dict] = []
@@ -304,15 +366,22 @@ def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle) -> tuple[list
         blocks = item.get("blocks")
         reason = item.get("reason")
         if status != STATUS_PASS:
-            failures.append(f"{fixture.name}: driver reported {status or 'no status'}")
-            normalised.append({**item, "status": STATUS_FAIL,
-                               "reason": reason or f"driver reported {status or 'no status'}"})
+            detail = reason or f"driver reported {status or 'no status'}"
+            failures.append(f"{fixture.name}: {detail}")
+            normalised.append(_failed_case(item, detail))
             continue
-        if not isinstance(blocks, int) or blocks <= 0:
+        if isinstance(blocks, bool) or not isinstance(blocks, int) or blocks <= 0:
             failures.append(f"{fixture.name}: PASS without OCR blocks")
-            normalised.append({**item, "status": STATUS_FAIL,
-                               "reason": "PASS without OCR blocks"})
+            normalised.append(_failed_case(item, "PASS without OCR blocks"))
             continue
+        if descriptor_id == LOCALAI_TINY_DESCRIPTOR:
+            errors = _localai_metadata_errors(
+                item, fixture, descriptor_id, bundle.dataset_version)
+            if errors:
+                detail = "; ".join(errors)
+                failures.append(f"{fixture.name}: {detail}")
+                normalised.append(_failed_case(item, detail))
+                continue
         normalised.append({**item, "case": fixture.name, "status": STATUS_PASS})
     return normalised, failures
 
@@ -326,6 +395,7 @@ class DeviceResult:
     residue: list[str] = field(default_factory=list)
     fixture_skips: list[dict] = field(default_factory=list)
     descriptor_id: str | None = None
+    dataset_version: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -336,6 +406,7 @@ class DeviceResult:
             "residue": self.residue,
             "fixture_skips": self.fixture_skips,
             "descriptor_id": self.descriptor_id,
+            "dataset_version": self.dataset_version,
         }
 
 
@@ -354,6 +425,7 @@ def run_transport(
             reason=f"SKIP-with-reason: {reason}",
             fixture_skips=bundle.skipped,
             descriptor_id=transport.descriptor_id,
+            dataset_version=bundle.dataset_version,
         )
 
     result = DeviceResult(
@@ -361,6 +433,7 @@ def run_transport(
         status=STATUS_PASS,
         fixture_skips=bundle.skipped,
         descriptor_id=transport.descriptor_id,
+        dataset_version=bundle.dataset_version,
     )
     staging = work_dir / f"stage-{transport.name}"
     raw_cases: list[dict] = []
@@ -389,7 +462,7 @@ def run_transport(
             result.residue.append(f"staging cleanup failed: {exc}")
 
     if result.status == STATUS_PASS:
-        normalised, failures = evaluate_cases(raw_cases, bundle)
+        normalised, failures = evaluate_cases(raw_cases, bundle, transport.descriptor_id)
         result.cases = normalised
         if failures:
             result.status = STATUS_FAIL
@@ -413,6 +486,7 @@ ANDROID_DEVICE_ROOT = "/data/local/tmp/kylin_ocr_harness"
 
 class AdbTransport(Transport):
     name = "android"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
 
     def __init__(self, commands: CommandRunner, apk: Path | None, package: str = ANDROID_PACKAGE):
         super().__init__(commands)
@@ -539,6 +613,7 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
 
 class SimctlTransport(Transport):
     name = "ios-sim"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):
@@ -618,6 +693,7 @@ class SimctlTransport(Transport):
 
 class DevicectlTransport(Transport):
     name = "ios-device"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):
@@ -890,7 +966,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     result.residue.append(f"local work dir survived cleanup: {work_dir}")
             results.append(result)
             (output_dir / f"{transport.name}.json").write_text(
-                json.dumps(result.as_dict(), indent=2, ensure_ascii=False) + "\n",
+                json.dumps(result.as_dict(), indent=2, ensure_ascii=False,
+                           allow_nan=False) + "\n",
                 encoding="utf-8",
             )
             print(f"{transport.name}: {result.status}"
@@ -904,7 +981,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "results": [r.as_dict() for r in results],
         }
         (output_dir / "device_harness.json").write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(report, indent=2, ensure_ascii=False,
+                       allow_nan=False) + "\n", encoding="utf-8"
         )
 
     failed = [r for r in results if r.status == STATUS_FAIL]

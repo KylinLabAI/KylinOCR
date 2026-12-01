@@ -250,6 +250,102 @@ class AdbProbeTests(HarnessTestCase):
         self.assertIn("--android-apk", reason)
 
 
+class LocalAiDriverContractTests(HarnessTestCase):
+    DATASET_VERSION = "zhixia-7396f9a6d5ae"
+
+    def localai_bundle(self):
+        bundle = self.bundle()
+        bundle.dataset_version = self.DATASET_VERSION
+        return bundle
+
+    def payload(self, bundle=None):
+        bundle = bundle or self.localai_bundle()
+        return [{
+            "case": fixture.name,
+            "status": "PASS",
+            "blocks": 2,
+            "text": f"{fixture.name} text",
+            "latency_ms": 25,
+            "descriptor_id": dh.LOCALAI_TINY_DESCRIPTOR,
+            "dataset_version": self.DATASET_VERSION,
+            "fixture_sha256": fixture.sha256,
+        } for fixture in bundle.fixtures]
+
+    def assert_field_failure(self, mutation, needle):
+        bundle = self.localai_bundle()
+        payload = self.payload(bundle)
+        for item in payload:
+            mutation(item)
+        cases, failures = dh.evaluate_cases(
+            payload, bundle, dh.LOCALAI_TINY_DESCRIPTOR)
+        self.assertEqual(len(failures), 2)
+        self.assertEqual([case["status"] for case in cases], ["FAIL", "FAIL"])
+        self.assertIn(needle, failures[0])
+
+    def test_complete_metadata_is_accepted(self):
+        bundle = self.localai_bundle()
+        cases, failures = dh.evaluate_cases(
+            self.payload(bundle), bundle, dh.LOCALAI_TINY_DESCRIPTOR)
+        self.assertEqual(failures, [])
+        self.assertEqual([case["status"] for case in cases], ["PASS", "PASS"])
+
+    def test_each_required_metric_is_validated_independently(self):
+        cases = (
+            ("descriptor", lambda item: item.update(descriptor_id="bad"),
+             "descriptor_id"),
+            ("text", lambda item: item.update(text="  "), "OCR text"),
+            ("latency", lambda item: item.update(latency_ms=0), "latency_ms"),
+            ("nonfinite latency", lambda item: item.update(latency_ms=float("nan")),
+             "finite positive latency_ms"),
+            ("oversized latency", lambda item: item.update(latency_ms=10 ** 1000),
+             "finite positive latency_ms"),
+            ("dataset", lambda item: item.update(dataset_version="other"),
+             "dataset_version mismatch"),
+            ("fixture hash", lambda item: item.update(fixture_sha256="bad"),
+             "fixture_sha256 mismatch"),
+            ("boolean blocks", lambda item: item.update(blocks=True), "OCR blocks"),
+        )
+        for name, mutation, needle in cases:
+            with self.subTest(field=name):
+                self.assert_field_failure(mutation, needle)
+
+    def test_missing_approved_dataset_version_fails(self):
+        bundle = self.bundle()
+        cases, failures = dh.evaluate_cases(
+            self.payload(self.localai_bundle()), bundle, dh.LOCALAI_TINY_DESCRIPTOR)
+        self.assertEqual([case["status"] for case in cases], ["FAIL", "FAIL"])
+        self.assertIn("approved dataset_version", failures[0])
+
+    def test_scan_fixtures_reads_the_approved_dataset_version(self):
+        manifest = self.fixtures_dir / "dataset.manifest.json"
+        manifest.write_text(json.dumps({"schema_version": "1.0",
+                                        "dataset_version": self.DATASET_VERSION}),
+                            encoding="utf-8")
+        bundle = dh.scan_fixtures(self.fixtures_dir)
+        self.assertEqual(bundle.dataset_version, self.DATASET_VERSION)
+
+    def test_non_finite_json_constants_are_rejected_as_transport_errors(self):
+        raw = ('{"cases":[{"case":"alpha","status":"PASS",'
+               '"blocks":1,"latency_ms":NaN}]}')
+        with self.assertRaises(dh.TransportError):
+            dh._load_case_results(raw, self.bundle())
+
+    def test_mobile_transports_publish_the_tiny_descriptor(self):
+        runner = dh.CommandRunner(exec_fn=lambda argv, timeout: None)
+        apk = self.tmp / "driver.apk"
+        apk.write_bytes(b"apk")
+        app = self.tmp / "Driver.app"
+        app.mkdir()
+        transports = [
+            dh.AdbTransport(runner, apk),
+            dh.SimctlTransport(runner, app, None, "tech.kylinlab.kylin.ocr.test"),
+            dh.DevicectlTransport(runner, app, None, "tech.kylinlab.kylin.ocr.test"),
+        ]
+        self.assertEqual(
+            [transport.descriptor_id for transport in transports],
+            [dh.LOCALAI_TINY_DESCRIPTOR] * 3)
+
+
 class CliTests(HarnessTestCase):
     def run_cli(self, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -277,6 +373,23 @@ class CliTests(HarnessTestCase):
         self.assertEqual(report["results"][0]["status"], dh.STATUS_SKIP)
         self.assertEqual([item["name"] for item in report["fixtures"]], ["alpha", "beta"])
         self.assertEqual(list(output_dir.glob("kylin-*")), [])
+
+    def test_mobile_skip_artifacts_name_missing_driver_and_descriptor(self):
+        for transport, missing_input in (("android", "--android-apk"),
+                                         ("ios-device", "--ios-app")):
+            with self.subTest(transport=transport):
+                output_dir = self.tmp / f"{transport}-out"
+                code, _, _ = self.run_cli(
+                    ["--transport", transport, "--cases", "ALL",
+                     "--fixtures", str(self.fixtures_dir),
+                     "--output-dir", str(output_dir)])
+                self.assertEqual(code, 0)
+                artifact = json.loads(
+                    (output_dir / f"{transport}.json").read_text(encoding="utf-8"))
+                self.assertEqual(artifact["status"], dh.STATUS_SKIP)
+                self.assertEqual(artifact["descriptor_id"], dh.LOCALAI_TINY_DESCRIPTOR)
+                self.assertIn(missing_input, artifact["reason"])
+                self.assertEqual(artifact["cases"], [])
 
     def test_ohos_skip_artifact_is_reason_bearing(self):
         (self.fixtures_dir / "original.pdf").write_bytes(b"%PDF-1.4")
