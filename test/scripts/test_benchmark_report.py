@@ -213,6 +213,35 @@ class BuildTests(unittest.TestCase):
             path.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(selection.load_report(path)["run_id"], report["run_id"])
 
+    def test_measured_ohos_device_row_fills_catalog_comparison_row(self):
+        dev = device([{"case": "alpha", "status": "PASS", "blocks": 3,
+                       "latency_ms": 500}], transport="ohos")
+        dev["results"][0]["descriptor_id"] = "system/ohos-core-vision"
+        report = self.build(dev=dev)
+        row = next(row for row in report["comparison"]["rows"]
+                   if (row["channel"], row["tier_or_vendor"]) ==
+                   ("system", "ohos-core-vision"))
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["source"], "measured")
+        self.assertEqual(row["lane"], "on-device")
+        self.assertEqual(row["descriptor_id"], "system/ohos-core-vision")
+        self.assertEqual(row["cases"], 1)
+        self.assertEqual(row["latency"]["p50_ms"], 500)
+        self.assertEqual(row["reason"], "")
+
+    def test_skipped_ohos_device_row_keeps_reason_in_comparison(self):
+        dev = device([], transport="ohos", status="SKIP")
+        dev["results"][0]["descriptor_id"] = "system/ohos-core-vision"
+        dev["results"][0]["reason"] = "SKIP-with-reason: no ohos device connected"
+        report = self.build(dev=dev)
+        row = next(row for row in report["comparison"]["rows"]
+                   if (row["channel"], row["tier_or_vendor"]) ==
+                   ("system", "ohos-core-vision"))
+        self.assertEqual(row["status"], "SKIP")
+        self.assertEqual(row["source"], "measured")
+        self.assertIn("no ohos device connected", row["reason"])
+        self.assertNotEqual(row["reason"], "not run in this report")
+
     def test_v4_row_is_explicit(self):
         report = self.build(conf=conformance([cell()]))
         row = {r["tier_or_vendor"]: r for r in report["comparison"]["rows"]}[
@@ -239,13 +268,6 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(agg["latency"]["throughput_images_per_s"], 40.0)
         self.assertEqual(agg["fail"], 1)
 
-    def test_oversized_latency_is_na_instead_of_crashing(self):
-        report = self.build(conf=conformance([cell(latency=10 ** 1000)]))
-        latency = report["aggregates"]["host|system|default"]["latency"]
-        self.assertEqual(latency["p50_ms"], "n/a (no PASS latency samples)")
-        self.assertEqual(latency["throughput_images_per_s"],
-                         "n/a (no PASS latency samples)")
-
     def test_quality_uses_raw_only(self):
         score = {"summary": {"raw": {"cer": 0.2, "accuracy": 0.8},
                              "normalized": {"cer": 0.0}},
@@ -267,6 +289,27 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(latency["p50_ms"], "n/a (no PASS latency samples)")
         self.assertEqual(latency["throughput_images_per_s"],
                          "n/a (no PASS latency samples)")
+
+    def test_case_level_failure_keeps_measured_pass_rows(self):
+        dev = device([
+            {"case": "alpha", "status": "PASS", "blocks": 2,
+             "latency_ms": 100, "text": "kept measurement",
+             "dataset_version": "ds-1", "fixture_sha256": SHA_A},
+            {"case": "beta", "status": "FAIL", "reason": "no text recognized"},
+        ], transport="ios-device")
+        dev["results"][0]["case_failures"] = True
+        report = self.build(dev=dev)
+        rows = [r for r in report["results"] if r["lane"] == "on-device"]
+        statuses = {r["case"]: r["status"] for r in rows}
+        self.assertEqual(statuses["alpha"], "PASS")
+        self.assertEqual(statuses["beta"], "FAIL")
+        self.assertEqual(rows[0]["latency_ms"], 100)
+        lane = next(r for r in report["comparison"]["rows"]
+                    if r["channel"] == "device:ios-device")
+        self.assertEqual(lane["status"], "FAIL")
+        self.assertEqual(lane["pass"], 1)
+        self.assertEqual(lane["fail"], 1)
+        self.assertEqual(lane["latency"]["p50_ms"], 100)
 
     def test_transport_failure_overrides_case_pass(self):
         dev = device([{"case": "alpha", "status": "PASS", "blocks": 2,
@@ -324,6 +367,19 @@ class BuildTests(unittest.TestCase):
         score = {"summary": {"raw": {"cer": 0.1}}, "dataset_version": "ds-1"}
         with self.assertRaisesRegex(br.ReportError, "no PASS rows"):
             self.build(dev=dev, scores={"device:android": score})
+
+    def test_non_finite_score_is_a_clean_error(self):
+        score = {"summary": {"raw": {"cer": float("inf")}},
+                 "dataset_version": "ds-1"}
+        with self.assertRaisesRegex(br.ReportError, "non-finite numeric value"):
+            self.build(conf=conformance([cell()]), scores={"system": score})
+
+    def test_oversized_latency_is_na_instead_of_crashing(self):
+        report = self.build(conf=conformance([cell(latency=10 ** 1000)]))
+        latency = report["aggregates"]["host|system|default"]["latency"]
+        self.assertEqual(latency["p50_ms"], "n/a (no PASS latency samples)")
+        self.assertEqual(latency["throughput_images_per_s"],
+                         "n/a (no PASS latency samples)")
 
     def test_per_result_contract_fields(self):
         report = self.build(conf=conformance([cell(status="FAIL", reason="boom")]))

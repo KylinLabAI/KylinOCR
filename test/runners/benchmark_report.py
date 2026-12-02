@@ -141,6 +141,27 @@ def _reject_json_constant(name: str):
     raise ValueError(f"non-finite JSON constant {name} is not a measurement")
 
 
+def _parse_json_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite JSON number {text} is not a measurement")
+    return value
+
+
+def _assert_finite_numbers(value, label: str) -> None:
+    if isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        if not _finite_number(value):
+            raise ReportError(f"{label} contains a non-finite numeric value")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _assert_finite_numbers(item, f"{label}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _assert_finite_numbers(item, f"{label}[{index}]")
+
+
 def _finite_number(value) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -156,7 +177,8 @@ def _read_json(path: Path, label: str) -> dict:
         raise ReportError(f"{label} not found: {path}")
     try:
         data = json.loads(path.read_text(encoding="utf-8"),
-                          parse_constant=_reject_json_constant)
+                          parse_constant=_reject_json_constant,
+                          parse_float=_parse_json_float)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ReportError(f"{label} is unreadable: {exc}") from exc
     if not isinstance(data, dict):
@@ -170,7 +192,8 @@ def _read_catalog_json(path: Path) -> list[dict]:
         raise ReportError(f"facade catalog not found: {path}")
     try:
         data = json.loads(path.read_text(encoding="utf-8"),
-                          parse_constant=_reject_json_constant)
+                          parse_constant=_reject_json_constant,
+                          parse_float=_parse_json_float)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ReportError(f"facade catalog is unreadable: {exc}") from exc
     if not isinstance(data, list):
@@ -360,9 +383,14 @@ def _device_rows(report: dict | None) -> list[dict]:
                 raise ReportError("device cases must be objects")
             status = str(case.get("status", "")) or "FAIL"
             reason = case.get("reason") or transport_reason
-            if transport_status == "FAIL":
-                # A teardown/residue failure fails the transport even when a
-                # case reported PASS: never let a failed lane look green.
+            run_level_failure = (transport_status == "FAIL"
+                                 and not result.get("case_failures"))
+            if run_level_failure or result.get("residue"):
+                # A teardown/residue or run-level failure fails the transport
+                # even when a case reported PASS: never let a failed lane look
+                # green. A case-level failure keeps the per-case rows (and
+                # their measured samples) visible; the lane still reports
+                # FAIL via its fail count.
                 status = "FAIL"
                 reason = (f"transport {transport} failed: "
                           f"{transport_reason or 'no reason recorded'}")
@@ -418,6 +446,10 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
         counts = {status: sum(1 for row in group if row["status"] == status)
                   for status in STATUSES}
         key = f"{lane}|{channel}|{tier}"
+        descriptors = {row.get("descriptor_id") for row in group
+                       if row.get("descriptor_id")}
+        descriptor_id = descriptors.pop() if len(descriptors) == 1 else None
+        reason = next((row.get("reason") for row in group if row.get("reason")), "")
         score = None
         score_key = (f"{channel}:{tier}" if f"{channel}:{tier}" in scores
                      else channel if channel in scores else None)
@@ -435,6 +467,7 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
                 raise ReportError(
                     f"score for {channel}:{tier} has no summary.raw "
                     "(normalized is not consumed)")
+            _assert_finite_numbers(raw, f"score {score_key}.summary.raw")
             quality = {"profile": "raw",
                        "dataset_version": score.get("dataset_version"),
                        **raw}
@@ -444,6 +477,8 @@ def _aggregates(rows: list[dict], scores: dict) -> dict:
             "lane": lane,
             "channel": channel,
             "tier_or_vendor": tier,
+            "descriptor_id": descriptor_id,
+            "reason": reason,
             "cases": len(group),
             "pass": counts["PASS"],
             "fail": counts["FAIL"],
@@ -463,13 +498,20 @@ def _comparison(aggregates: dict,
     rows: list[dict] = []
     seen: set[tuple] = set()
     for channel, tier in required_rows:
+        descriptor = f"{channel}/{tier}"
         key = f"host|{channel}|{tier}"
-        if key in aggregates:
+        if key not in aggregates:
+            key = next((candidate for candidate, entry in sorted(aggregates.items())
+                        if entry.get("descriptor_id") == descriptor), None)
+        if key is not None:
             entry = dict(aggregates[key], source="measured")
+            entry["channel"] = channel
+            entry["tier_or_vendor"] = tier
             entry["status"] = ("FAIL" if entry["fail"] else
                                "PASS" if entry["pass"] else "SKIP")
             entry["reason"] = ("" if entry["status"] != "SKIP"
-                               else "every row is SKIP-with-reason")
+                               else entry.get("reason")
+                               or "every row is SKIP-with-reason")
             rows.append(entry)
             seen.add(key)
         else:
@@ -497,7 +539,8 @@ def _comparison(aggregates: dict,
             measured["status"] = ("FAIL" if measured["fail"] else
                                   "PASS" if measured["pass"] else "SKIP")
             measured["reason"] = ("" if measured["status"] != "SKIP"
-                                  else "every row is SKIP-with-reason")
+                                  else entry.get("reason")
+                                  or "every row is SKIP-with-reason")
             rows.append(measured)
     return {"rows": rows}
 
@@ -847,7 +890,7 @@ def write_report(report: dict, output_dir: Path | None = None) -> Path:
             json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True,
                        allow_nan=False) + "\n", encoding="utf-8")
         (output_dir / "benchmark-report.md").write_text(markdown, encoding="utf-8")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise ReportError(f"cannot write the report: {exc}") from exc
     return output_dir
 

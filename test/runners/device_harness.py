@@ -52,6 +52,7 @@ MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 STATUS_PASS = "PASS"
 STATUS_FAIL = "FAIL"
 STATUS_SKIP = "SKIP"
+SYSTEM_DESCRIPTORS = {"system/apple-vision", "system/android-auto"}
 LOCALAI_TINY_DESCRIPTOR = "localAi/ppocr-v6-tiny"
 
 
@@ -154,7 +155,7 @@ def scan_fixtures(
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise FixtureBundleError(f"cannot read {manifest.name}: {exc}") from exc
         version = data.get("dataset_version") if isinstance(data, dict) else None
         if not isinstance(version, str) or not version.strip():
@@ -325,6 +326,30 @@ def _load_case_results(raw: str, bundle: FixtureBundle) -> list[dict]:
     return cases
 
 
+def _system_metadata_errors(item: dict, fixture: Fixture,
+                            descriptor_id: str,
+                            expected_dataset_version: str | None) -> list[str]:
+    errors: list[str] = []
+    if item.get("descriptor_id") != descriptor_id:
+        errors.append(f"descriptor_id is not {descriptor_id}")
+    text = item.get("text")
+    if not isinstance(text, str) or not text.strip():
+        errors.append("missing OCR text")
+    latency = item.get("latency_ms")
+    if not _finite_number(latency) or latency <= 0:
+        errors.append("missing finite positive latency_ms")
+    dataset_version = item.get("dataset_version")
+    if not isinstance(dataset_version, str) or not dataset_version.strip():
+        errors.append("missing dataset_version")
+    elif not expected_dataset_version:
+        errors.append("no approved dataset_version in the fixture manifest")
+    elif dataset_version != expected_dataset_version:
+        errors.append(f"dataset_version mismatch: expected {expected_dataset_version}")
+    if item.get("fixture_sha256") != fixture.sha256:
+        errors.append("fixture_sha256 mismatch")
+    return errors
+
+
 def _localai_metadata_errors(item: dict, fixture: Fixture,
                              descriptor_id: str,
                              expected_dataset_version: str | None) -> list[str]:
@@ -374,6 +399,14 @@ def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle,
             failures.append(f"{fixture.name}: PASS without OCR blocks")
             normalised.append(_failed_case(item, "PASS without OCR blocks"))
             continue
+        if descriptor_id in SYSTEM_DESCRIPTORS:
+            errors = _system_metadata_errors(
+                item, fixture, descriptor_id, bundle.dataset_version)
+            if errors:
+                detail = "; ".join(errors)
+                failures.append(f"{fixture.name}: {detail}")
+                normalised.append(_failed_case(item, detail))
+                continue
         if descriptor_id == LOCALAI_TINY_DESCRIPTOR:
             errors = _localai_metadata_errors(
                 item, fixture, descriptor_id, bundle.dataset_version)
@@ -396,6 +429,7 @@ class DeviceResult:
     fixture_skips: list[dict] = field(default_factory=list)
     descriptor_id: str | None = None
     dataset_version: str | None = None
+    case_failures: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -407,6 +441,7 @@ class DeviceResult:
             "fixture_skips": self.fixture_skips,
             "descriptor_id": self.descriptor_id,
             "dataset_version": self.dataset_version,
+            "case_failures": self.case_failures,
         }
 
 
@@ -472,6 +507,11 @@ def run_transport(
         normalised, failures = evaluate_cases(raw_cases, bundle, transport.descriptor_id)
         result.cases = normalised
         if failures:
+            # Case-level failures fail the run (strict gate), but the per-case
+            # measurements stay visible: the store report keeps PASS rows and
+            # marks the lane FAIL via the fail count, instead of erasing every
+            # measured sample because one unrelated case produced no text.
+            result.case_failures = True
             result.status = STATUS_FAIL
             result.reason = "; ".join(failures)
     else:
@@ -537,8 +577,16 @@ class AdbTransport(Transport):
                 "adb", "shell", "am", "instrument", "-w",
                 "-e", "cases", ",".join(bundle.names),
                 "-e", "input", self.device_root,
-                "-e", "descriptor_id", self.descriptor_id or "",
-                "-e", "dataset_version", bundle.dataset_version or "",
+                *(
+                    []
+                    if not self.descriptor_id and not bundle.dataset_version
+                    else (
+                        (["-e", "descriptor_id", self.descriptor_id]
+                         if self.descriptor_id else [])
+                        + (["-e", "dataset_version", bundle.dataset_version]
+                           if bundle.dataset_version else [])
+                    )
+                ),
                 f"{self.package}/androidx.test.runner.AndroidJUnitRunner",
             ],
             timeout=timeout_s,
@@ -623,6 +671,9 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
 class SimctlTransport(Transport):
     name = "ios-sim"
     descriptor_id = LOCALAI_TINY_DESCRIPTOR
+    # The .app bundle must carry the staged fixtures BEFORE install (the
+    # host mutates the on-disk bundle during push; the OHOS/Android
+    # transports install first and push after).
     push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
@@ -753,7 +804,9 @@ class DevicectlTransport(Transport):
     def run_cases(self, bundle: FixtureBundle, timeout_s: int = 900) -> list[dict]:
         raw = self.commands.ok(
             ["xcrun", "devicectl", "device", "process", "launch",
-             "--device", self.udid, "--console", self.bundle_id],
+             "--device", self.udid, "--console", self.bundle_id,
+             "-descriptor_id", self.descriptor_id or "",
+             "-dataset_version", bundle.dataset_version or ""],
             timeout=timeout_s,
         )
         return _read_stdout_results(raw, bundle)
@@ -914,6 +967,16 @@ def build_transports(args: argparse.Namespace, commands: CommandRunner) -> list[
                 module_name=args.ohos_module))
         else:
             raise SystemExit(f"unknown transport {token!r}")
+    descriptor_id = getattr(args, "descriptor_id", None)
+    if descriptor_id and descriptor_id not in SYSTEM_DESCRIPTORS:
+        choices = ", ".join(sorted(SYSTEM_DESCRIPTORS))
+        raise SystemExit(f"--descriptor-id must be one of: {choices}")
+    if descriptor_id:
+        for transport in transports:
+            if transport.name == "ohos" and descriptor_id != transport.descriptor_id:
+                raise SystemExit(
+                    f"--descriptor-id cannot override ohos descriptor {transport.descriptor_id}")
+            transport.descriptor_id = descriptor_id
     return transports
 
 
@@ -927,6 +990,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_TESTFILES)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--timeout", type=int, default=900, help="per-transport seconds")
+    parser.add_argument("--descriptor-id", default=None,
+                        help="descriptor id for this mobile system round")
     parser.add_argument("--list", action="store_true", help="probe transports only")
     parser.add_argument("--android-apk", type=Path)
     parser.add_argument("--ios-app", type=Path)
@@ -989,6 +1054,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = {
             "run_id": output_dir.name,
             "cases": args.cases,
+            "dataset_version": bundle.dataset_version,
             "fixtures": [{"name": f.name, "sha256": f.sha256} for f in bundle.fixtures],
             "performance_only": bundle.performance_only,
             "results": [r.as_dict() for r in results],
