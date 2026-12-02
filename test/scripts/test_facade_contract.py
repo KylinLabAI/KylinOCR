@@ -149,13 +149,14 @@ class FacadeContractTest(unittest.TestCase):
     def test_version_and_catalog(self):
         self.assertEqual(self.lib.kylin_ocr_facade_version(), 1)
         count = self.lib.kylin_ocr_catalog_count()
-        self.assertGreaterEqual(count, 11)
+        self.assertGreaterEqual(count, 10)  # v4 retired: 10 descriptors
         ids = []
         for index in range(count):
             descriptor = Descriptor()
             self.assertEqual(self.lib.kylin_ocr_catalog_describe(index, ctypes.byref(descriptor)), OK)
             ids.append(descriptor.id.decode("utf-8"))
-        self.assertIn("localAi/ppocr-v4", ids)
+        self.assertIn("localAi/ppocr-v6-small", ids)
+        self.assertNotIn("localAi/ppocr-v4", ids)
         self.assertIn("cloud/qwen", ids)
         self.assertIn("system/apple-vision", ids)
 
@@ -168,13 +169,19 @@ class FacadeContractTest(unittest.TestCase):
             self.assertEqual(descriptor.available, 1)
             self.assertEqual(descriptor.skip_reason.decode("utf-8"), "")
 
+        # TODO-037: channel-policy gating removed — cloud engines create with
+        # a NULL policy; the flags stay defined but are advisory only.
         engine = ctypes.c_void_p()
         self.lib.kylin_ocr_engine_reset_last_error()
-        self.assertEqual(self.lib.kylin_ocr_engine_create(b"cloud", b"deepseek", None,
-                                                          ctypes.byref(engine)), POLICY_DENIED)
-        self.assertIsNone(engine.value)
-        self.assertNotEqual(self.lib.kylin_ocr_engine_last_error_code(), OK)
-        self.assertTrue(self.lib.kylin_ocr_engine_last_error_message())
+        # TODO-037: the policy gate is gone — the cloud provider's own
+        # credential/profile validation decides (CONFIG/AUTH here, never
+        # POLICY_DENIED for channel selection).
+        rc = self.lib.kylin_ocr_engine_create(b"cloud", b"deepseek", None,
+                                              ctypes.byref(engine))
+        # The provider's own credential/profile validation decides the outcome
+        # (CONFIG/AUTH without a profile) — never POLICY_DENIED for channels.
+        self.assertNotEqual(rc, POLICY_DENIED)
+        self.lib.kylin_ocr_engine_destroy(engine)
         self.lib.kylin_ocr_engine_reset_last_error()
         self.assertEqual(self.lib.kylin_ocr_engine_last_error_code(), OK)
 
@@ -182,7 +189,7 @@ class FacadeContractTest(unittest.TestCase):
         policy = Policy(struct_size=ctypes.sizeof(Policy), flags=0,
                         max_image_bytes=0, max_image_side_px=0)
         engine = ctypes.c_void_p()
-        rc = self.lib.kylin_ocr_engine_create(b"localAi", b"ppocr-v4",
+        rc = self.lib.kylin_ocr_engine_create(b"localAi", b"ppocr-v6-tiny",
                                               ctypes.byref(policy), ctypes.byref(engine))
         self.assertEqual(rc, OK, self.lib.kylin_ocr_engine_last_error_message())
         try:

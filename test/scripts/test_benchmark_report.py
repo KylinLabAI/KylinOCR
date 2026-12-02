@@ -242,13 +242,6 @@ class BuildTests(unittest.TestCase):
         self.assertIn("no ohos device connected", row["reason"])
         self.assertNotEqual(row["reason"], "not run in this report")
 
-    def test_v4_row_is_explicit(self):
-        report = self.build(conf=conformance([cell()]))
-        row = {r["tier_or_vendor"]: r for r in report["comparison"]["rows"]}[
-            "ppocr-v4"]
-        self.assertEqual(row["status"], "SKIP")
-        self.assertEqual(row["source"], "matrix")
-
     def test_skip_never_counts_as_pass(self):
         report = self.build(conf=conformance([
             cell(status="SKIP", reason="SKIP-with-reason: no model", latency=None,
@@ -577,7 +570,7 @@ class MarkdownTests(unittest.TestCase):
 
     def test_comparison_table_lists_all_tiers(self):
         text = br.render_markdown(self.report)
-        for tier in ("apple-vision", "ppocr-v4", "ppocr-v6-small", "deepseek",
+        for tier in ("apple-vision", "ppocr-v6-small", "deepseek",
                      "glm", "qwen"):
             self.assertIn(tier, text)
 

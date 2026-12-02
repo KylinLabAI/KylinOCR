@@ -1,258 +1,280 @@
 {
-  "schema_version": "2.0",
-  "owner": "KylinOCR",
-  "contract": "native model plugin registry (TODO-019); no C ABI change",
-  "selection": {
-    "key": "KYLIN_NATIVE_MODEL_PLUGIN",
-    "default": "ppocr-v4",
-    "runtime_switching": false,
-    "registered_plugins": [
-      "ppocr-v4",
-      "ppocr-v6-tiny",
-      "ppocr-v6-small",
-      "ppocr-v6-medium",
-      "example-non-ppocr"
-    ]
-  },
-  "plugins": {
-    "ppocr-v4": {
-      "generation": "PP-OCRv4",
-      "pp_ocr_major": 4,
-      "status": "available",
-      "role": "read-only migration baseline; never a silent fallback",
-      "platform_families": ["desktop", "mobile"],
-      "decoder": "ctc-greedy",
-      "dictionary": "ppocr_keys_v1.txt",
-      "char_count": 6623,
-      "payload_bytes": 16146104,
-      "constants_status": "verified-against-core",
-      "capabilities": {
-        "hasBbox": true,
-        "hasConfidence": true,
-        "hasReadingOrder": false,
-        "supportsTables": false,
-        "supportsPdf": false,
-        "orientationModes": ["0", "180"],
-        "isOffline": true,
-        "vendorModelId": "ppocr-v4"
-      },
-      "stages": {
-        "det": {
-          "filename": "det/ch_PP-OCRv4_det_infer.onnx",
-          "sha256": "69ce850fec741a2a4568c7c924bb025c9d4f1129e5f96ab428c799ccc5ef2275",
-          "bytes": 4729474
-        },
-        "rec": {
-          "filename": "rec/ch_PP-OCRv4_rec_infer.onnx",
-          "sha256": "ad7dd55f6759fa02333bff6eb179a4f51be5b89cbe6f710249c95f47d0211350",
-          "bytes": 10812334
-        },
-        "cls": {
-          "filename": "cls/ch_ppocr_mobile_v2.0_cls.onnx",
-          "sha256": "e263cad54b85e6dd6ce5aed66154785682a221be2216300ce321e58a9d022296",
-          "bytes": 571423
-        },
-        "dict": {
-          "filename": "rec/ppocr_keys_v1.txt",
-          "sha256": "a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492",
-          "bytes": 26250
-        }
-      }
+ "schema_version": "2.0",
+ "owner": "KylinOCR",
+ "contract": "native model plugin registry (TODO-019); no C ABI change",
+ "selection": {
+  "key": "KYLIN_NATIVE_MODEL_PLUGIN",
+  "default": "ppocr-v6-small",
+  "runtime_switching": false,
+  "registered_plugins": [
+   "ppocr-v6-tiny",
+   "ppocr-v6-small",
+   "ppocr-v6-medium",
+   "example-non-ppocr"
+  ]
+ },
+ "plugins": {
+  "ppocr-v4": {
+   "generation": "PP-OCRv4",
+   "pp_ocr_major": 4,
+   "status": "retired",
+   "role": "retired 2026-12-02 (TODO-037): excluded from every SDK package; weights stay in-repo only for the legacy dart sample E2E goldens",
+   "platform_families": [
+    "desktop",
+    "mobile"
+   ],
+   "decoder": "ctc-greedy",
+   "dictionary": "ppocr_keys_v1.txt",
+   "char_count": 6623,
+   "payload_bytes": 16146104,
+   "constants_status": "verified-against-core",
+   "capabilities": {
+    "hasBbox": true,
+    "hasConfidence": true,
+    "hasReadingOrder": false,
+    "supportsTables": false,
+    "supportsPdf": false,
+    "orientationModes": [
+     "0",
+     "180"
+    ],
+    "isOffline": true,
+    "vendorModelId": "ppocr-v4"
+   },
+   "stages": {
+    "det": {
+     "filename": "det/ch_PP-OCRv4_det_infer.onnx",
+     "sha256": "69ce850fec741a2a4568c7c924bb025c9d4f1129e5f96ab428c799ccc5ef2275",
+     "bytes": 4729474
     },
-    "ppocr-v6-tiny": {
-      "generation": "PP-OCRv6",
-      "pp_ocr_major": 6,
-      "status": "available",
-      "tier": "v6Tiny",
-      "platform_families": ["desktop", "mobile", "ios", "android", "ohos"],
-      "mobile_bundle": {
-        "root": "models/v6/tiny",
-        "stages": ["det", "rec", "dict"],
-        "payload_bytes": 6270385
-      },
-      "decoder": "CTCHead",
-      "dictionary": "ppocr_keys_v6.txt",
-      "char_count": 6904,
-      "language_coverage": "49 languages (no Japanese)",
-      "payload_bytes": 6270385,
-      "constants_status": "verified-against-official-config",
-      "source": {
-        "license": "apache-2.0",
-        "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx",
-        "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx",
-        "provenance": "core/local/models/v6/tiny/README.md"
-      },
-      "capabilities": {
-        "hasBbox": true,
-        "hasConfidence": true,
-        "hasReadingOrder": false,
-        "supportsTables": false,
-        "supportsPdf": false,
-        "orientationModes": [],
-        "isOffline": true,
-        "vendorModelId": "pp-ocr-v6"
-      },
-      "stages": {
-        "det": {
-          "filename": "v6/tiny/det.onnx",
-          "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
-          "bytes": 1780590
-        },
-        "rec": {
-          "filename": "v6/tiny/rec.onnx",
-          "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
-          "bytes": 4462639
-        },
-        "dict": {
-          "filename": "v6/tiny/ppocr_keys_v6.txt",
-          "sha256": "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
-          "bytes": 27156
-        }
-      }
+    "rec": {
+     "filename": "rec/ch_PP-OCRv4_rec_infer.onnx",
+     "sha256": "ad7dd55f6759fa02333bff6eb179a4f51be5b89cbe6f710249c95f47d0211350",
+     "bytes": 10812334
     },
-    "ppocr-v6-small": {
-      "generation": "PP-OCRv6",
-      "pp_ocr_major": 6,
-      "status": "available",
-      "tier": "v6Small",
-      "platform_families": ["desktop"],
-      "decoder": "CTCHead",
-      "dictionary": "ppocr_keys_v6.txt",
-      "char_count": 18708,
-      "language_coverage": "50 languages",
-      "payload_bytes": 31133545,
-      "constants_status": "verified-against-official-config",
-      "source": {
-        "license": "apache-2.0",
-        "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx",
-        "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx",
-        "provenance": "core/local/models/v6/small/README.md"
-      },
-      "capabilities": {
-        "hasBbox": true,
-        "hasConfidence": true,
-        "hasReadingOrder": false,
-        "supportsTables": false,
-        "supportsPdf": false,
-        "orientationModes": [],
-        "isOffline": true,
-        "vendorModelId": "pp-ocr-v6"
-      },
-      "stages": {
-        "det": {
-          "filename": "v6/small/det.onnx",
-          "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
-          "bytes": 9880512
-        },
-        "rec": {
-          "filename": "v6/small/rec.onnx",
-          "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
-          "bytes": 21159378
-        },
-        "dict": {
-          "filename": "v6/small/ppocr_keys_v6.txt",
-          "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
-          "bytes": 74947
-        }
-      }
+    "cls": {
+     "filename": "cls/ch_ppocr_mobile_v2.0_cls.onnx",
+     "sha256": "e263cad54b85e6dd6ce5aed66154785682a221be2216300ce321e58a9d022296",
+     "bytes": 571423
     },
-    "ppocr-v6-medium": {
-      "generation": "PP-OCRv6",
-      "pp_ocr_major": 6,
-      "status": "available",
-      "tier": "v6Medium",
-      "platform_families": ["desktop"],
-      "decoder": "CTCHead",
-      "dictionary": "ppocr_keys_v6.txt",
-      "char_count": 18708,
-      "language_coverage": "50 languages",
-      "payload_bytes": 138662763,
-      "constants_status": "verified-against-official-config",
-      "source": {
-        "license": "apache-2.0",
-        "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx",
-        "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx",
-        "provenance": "core/local/models/v6/medium/README.md"
-      },
-      "capabilities": {
-        "hasBbox": true,
-        "hasConfidence": true,
-        "hasReadingOrder": false,
-        "supportsTables": false,
-        "supportsPdf": false,
-        "orientationModes": [],
-        "isOffline": true,
-        "vendorModelId": "pp-ocr-v6"
-      },
-      "stages": {
-        "det": {
-          "filename": "v6/medium/det.onnx",
-          "sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
-          "bytes": 62032837
-        },
-        "rec": {
-          "filename": "v6/medium/rec.onnx",
-          "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
-          "bytes": 76554979
-        },
-        "dict": {
-          "filename": "v6/medium/ppocr_keys_v6.txt",
-          "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
-          "bytes": 74947
-        }
-      }
-    },
-    "example-non-ppocr": {
-      "generation": "example",
-      "pp_ocr_major": 0,
-      "status": "example-only",
-      "platform_families": ["desktop", "mobile"],
-      "decoder": "none",
-      "constants_status": "notDerived",
-      "capabilities": {
-        "hasBbox": false,
-        "hasConfidence": false,
-        "hasReadingOrder": false,
-        "supportsTables": false,
-        "supportsPdf": false,
-        "orientationModes": [],
-        "isOffline": true,
-        "vendorModelId": "example"
-      },
-      "stages": {}
+    "dict": {
+     "filename": "rec/ppocr_keys_v1.txt",
+     "sha256": "a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492",
+     "bytes": 26250
     }
+   }
   },
-  "profiles": {
-    "ppocr-v4": {
-      "status": "ready",
-      "det": "det/ch_PP-OCRv4_det_infer.onnx",
-      "rec": "rec/ch_PP-OCRv4_rec_infer.onnx",
-      "dict": "rec/ppocr_keys_v1.txt"
+  "ppocr-v6-tiny": {
+   "generation": "PP-OCRv6",
+   "pp_ocr_major": 6,
+   "status": "available",
+   "tier": "v6Tiny",
+   "platform_families": [
+    "desktop",
+    "mobile",
+    "ios",
+    "android",
+    "ohos"
+   ],
+   "mobile_bundle": {
+    "root": "models/v6/tiny",
+    "stages": [
+     "det",
+     "rec",
+     "dict"
+    ],
+    "payload_bytes": 6270385
+   },
+   "decoder": "CTCHead",
+   "dictionary": "ppocr_keys_v6.txt",
+   "char_count": 6904,
+   "language_coverage": "49 languages (no Japanese)",
+   "payload_bytes": 6270385,
+   "constants_status": "verified-against-official-config",
+   "source": {
+    "license": "apache-2.0",
+    "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx",
+    "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx",
+    "provenance": "core/local/models/v6/tiny/README.md"
+   },
+   "capabilities": {
+    "hasBbox": true,
+    "hasConfidence": true,
+    "hasReadingOrder": false,
+    "supportsTables": false,
+    "supportsPdf": false,
+    "orientationModes": [],
+    "isOffline": true,
+    "vendorModelId": "pp-ocr-v6"
+   },
+   "stages": {
+    "det": {
+     "filename": "v6/tiny/det.onnx",
+     "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+     "bytes": 1780590
     },
-    "v6Tiny": {
-      "status": "ready",
-      "det": "v6/tiny/det.onnx",
-      "rec": "v6/tiny/rec.onnx",
-      "dict": "v6/tiny/ppocr_keys_v6.txt"
+    "rec": {
+     "filename": "v6/tiny/rec.onnx",
+     "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+     "bytes": 4462639
     },
-    "v6Small": {
-      "status": "ready",
-      "det": "v6/small/det.onnx",
-      "rec": "v6/small/rec.onnx",
-      "dict": "v6/small/ppocr_keys_v6.txt"
-    },
-    "v6Medium": {
-      "status": "ready",
-      "det": "v6/medium/det.onnx",
-      "rec": "v6/medium/rec.onnx",
-      "dict": "v6/medium/ppocr_keys_v6.txt"
-    },
-    "example-non-ppocr": {
-      "status": "example-only",
-      "reason": "SKIP-with-reason: registration example only: no inference backend and no pinned assets",
-      "det": null,
-      "rec": null,
-      "dict": null
+    "dict": {
+     "filename": "v6/tiny/ppocr_keys_v6.txt",
+     "sha256": "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
+     "bytes": 27156
     }
+   }
+  },
+  "ppocr-v6-small": {
+   "generation": "PP-OCRv6",
+   "pp_ocr_major": 6,
+   "status": "available",
+   "tier": "v6Small",
+   "platform_families": [
+    "desktop"
+   ],
+   "decoder": "CTCHead",
+   "dictionary": "ppocr_keys_v6.txt",
+   "char_count": 18708,
+   "language_coverage": "50 languages",
+   "payload_bytes": 31133545,
+   "constants_status": "verified-against-official-config",
+   "source": {
+    "license": "apache-2.0",
+    "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx",
+    "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx",
+    "provenance": "core/local/models/v6/small/README.md"
+   },
+   "capabilities": {
+    "hasBbox": true,
+    "hasConfidence": true,
+    "hasReadingOrder": false,
+    "supportsTables": false,
+    "supportsPdf": false,
+    "orientationModes": [],
+    "isOffline": true,
+    "vendorModelId": "pp-ocr-v6"
+   },
+   "stages": {
+    "det": {
+     "filename": "v6/small/det.onnx",
+     "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+     "bytes": 9880512
+    },
+    "rec": {
+     "filename": "v6/small/rec.onnx",
+     "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+     "bytes": 21159378
+    },
+    "dict": {
+     "filename": "v6/small/ppocr_keys_v6.txt",
+     "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+     "bytes": 74947
+    }
+   }
+  },
+  "ppocr-v6-medium": {
+   "generation": "PP-OCRv6",
+   "pp_ocr_major": 6,
+   "status": "available",
+   "tier": "v6Medium",
+   "platform_families": [
+    "desktop"
+   ],
+   "decoder": "CTCHead",
+   "dictionary": "ppocr_keys_v6.txt",
+   "char_count": 18708,
+   "language_coverage": "50 languages",
+   "payload_bytes": 138662763,
+   "constants_status": "verified-against-official-config",
+   "source": {
+    "license": "apache-2.0",
+    "det": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx",
+    "rec": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+    "provenance": "core/local/models/v6/medium/README.md"
+   },
+   "capabilities": {
+    "hasBbox": true,
+    "hasConfidence": true,
+    "hasReadingOrder": false,
+    "supportsTables": false,
+    "supportsPdf": false,
+    "orientationModes": [],
+    "isOffline": true,
+    "vendorModelId": "pp-ocr-v6"
+   },
+   "stages": {
+    "det": {
+     "filename": "v6/medium/det.onnx",
+     "sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+     "bytes": 62032837
+    },
+    "rec": {
+     "filename": "v6/medium/rec.onnx",
+     "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+     "bytes": 76554979
+    },
+    "dict": {
+     "filename": "v6/medium/ppocr_keys_v6.txt",
+     "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+     "bytes": 74947
+    }
+   }
+  },
+  "example-non-ppocr": {
+   "generation": "example",
+   "pp_ocr_major": 0,
+   "status": "example-only",
+   "platform_families": [
+    "desktop",
+    "mobile"
+   ],
+   "decoder": "none",
+   "constants_status": "notDerived",
+   "capabilities": {
+    "hasBbox": false,
+    "hasConfidence": false,
+    "hasReadingOrder": false,
+    "supportsTables": false,
+    "supportsPdf": false,
+    "orientationModes": [],
+    "isOffline": true,
+    "vendorModelId": "example"
+   },
+   "stages": {}
   }
+ },
+ "profiles": {
+  "ppocr-v4": {
+   "status": "retired",
+   "det": "det/ch_PP-OCRv4_det_infer.onnx",
+   "rec": "rec/ch_PP-OCRv4_rec_infer.onnx",
+   "dict": "rec/ppocr_keys_v1.txt"
+  },
+  "v6Tiny": {
+   "status": "ready",
+   "det": "v6/tiny/det.onnx",
+   "rec": "v6/tiny/rec.onnx",
+   "dict": "v6/tiny/ppocr_keys_v6.txt"
+  },
+  "v6Small": {
+   "status": "ready",
+   "det": "v6/small/det.onnx",
+   "rec": "v6/small/rec.onnx",
+   "dict": "v6/small/ppocr_keys_v6.txt"
+  },
+  "v6Medium": {
+   "status": "ready",
+   "det": "v6/medium/det.onnx",
+   "rec": "v6/medium/rec.onnx",
+   "dict": "v6/medium/ppocr_keys_v6.txt"
+  },
+  "example-non-ppocr": {
+   "status": "example-only",
+   "reason": "SKIP-with-reason: registration example only: no inference backend and no pinned assets",
+   "det": null,
+   "rec": null,
+   "dict": null
+  }
+ }
 }

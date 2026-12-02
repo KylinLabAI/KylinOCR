@@ -133,15 +133,15 @@ def codes(report: dict) -> set[str]:
 class PolicyTests(unittest.TestCase):
     def test_shipped_policy_is_the_approved_record(self):
         policy = shipped_policy()
-        self.assertEqual(policy["policy_version"], "2026-12-01.1")
+        self.assertEqual(policy["policy_version"], "2026-12-02.1")
         self.assertEqual(policy["status"], "approved")
-        self.assertEqual(policy["effective_date"], "2026-12-01")
+        self.assertEqual(policy["effective_date"], "2026-12-02")
         by_name = {profile["profile"]: profile for profile in policy["profiles"]}
         expected = {
             "offline-medical": ("localAi", "ppocr-v6-small"),
             "complex-table-formula": ("localAi", "ppocr-v6-small"),
             "low-end-device": ("localAi", "ppocr-v6-tiny"),
-            "cost-sensitive-batch": ("localAi", "ppocr-v4"),
+            "cost-sensitive-batch": ("localAi", "ppocr-v6-tiny"),
         }
         for name, (channel, tier) in expected.items():
             profile = by_name[name]

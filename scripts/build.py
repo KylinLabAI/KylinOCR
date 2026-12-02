@@ -1753,7 +1753,15 @@ def assemble_data_package(root, version, models_src=None):
     stage = Path(tempfile.mkdtemp(prefix="kylinocr-data-"))
     try:
         shutil.copytree(str(models_src), str(stage / "models"), dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns(".DS_Store"))
+                        ignore=shutil.ignore_patterns(
+                            ".DS_Store",
+                            # TODO-037: ppocr-v4 is retired — the SDK ships the
+                            # ppocr-v6 lineup only; the v4 weights stay in-repo
+                            # solely for the legacy dart sample E2E goldens.
+                            "ch_PP-OCRv4_det_infer.onnx",
+                            "ch_PP-OCRv4_rec_infer.onnx",
+                            "ppocr_keys_v1.txt",
+                            "ch_ppocr_mobile_v2.0_cls.onnx"))
         entries = []
         for path in sorted((stage / "models").rglob("*")):
             if path.is_file():

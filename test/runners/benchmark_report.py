@@ -91,7 +91,6 @@ DEFAULT_CATALOG_IDS = (
     "system/android-auto",
     "system/windows-auto",
     "system/ohos-core-vision",
-    "localAi/ppocr-v4",
     "localAi/ppocr-v6-tiny",
     "localAi/ppocr-v6-small",
     "localAi/ppocr-v6-medium",

@@ -44,5 +44,4 @@ export 'src/facade.dart';
 export 'src/model_profile.dart';
 export 'src/mobile_model_assets.dart';
 export 'src/model_profiles/example_plugin.dart';
-export 'src/model_profiles/v4_baseline.dart';
 export 'src/model_profiles/v6_desktop.dart';

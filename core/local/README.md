@@ -182,11 +182,11 @@ carries a stable id, `pp_ocr_major`, per-stage asset names plus SHA-256 pins,
 preprocessing constants, a decoder and explicit capability flags; the registry
 resolves exactly one plugin for the whole build. Selection is fixed by the
 `KYLIN_NATIVE_MODEL_PLUGIN` Dart environment constant (`--dart-define`), default
-`ppocr-v4`. There is no runtime engine switching and no C ABI change:
+`ppocr-v6-small`. There is no runtime engine switching and no C ABI change:
 `kylin_*_create` still takes caller-supplied paths and `kylin_ocr_recognize` is
 unchanged.
 
-- `ppocr-v4` — read-only compatibility baseline; committed assets and constants
+- ~~`ppocr-v4`~~ — retired 2026-12-02 (TODO-037): weights excluded from every SDK package and dropped from the facade catalog; the in-repo assets remain only for the legacy dart sample E2E goldens
   verified against the C++ sources; available on desktop and mobile.
 - `ppocr-v6-small` — first enabled desktop tier. Official PaddlePaddle ONNX
   assets, Apache-2.0 source, SHA-256 pins and constants derived from the
@@ -210,7 +210,7 @@ the C ABI stay untouched.
 
 | Parameter | Value |
 |-----------|-------|
-| Model | ch_ppocr_mobile_v2.0_cls.onnx |
+| Model | ch_ppocr_mobile_v2.0_cls.onnx（retired 2026-12-02: the ppocr-v6 pipeline uses no cls model; weights stay in-repo for the legacy sample E2E only） |
 | Input shape | [1, 3, 48, 192] |
 | Output shape | [1, 2] |
 | Normalization mean | [0.5, 0.5, 0.5] |

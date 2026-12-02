@@ -31,14 +31,18 @@ class PythonFacadeBindingTest(unittest.TestCase):
         self.assertEqual(facade.facade_version(), 1)
         descriptors = facade.catalog()
         ids = {descriptor.id for descriptor in descriptors}
-        self.assertIn("localAi/ppocr-v4", ids)
+        self.assertIn("localAi/ppocr-v6-small", ids)
+        self.assertNotIn("localAi/ppocr-v4", ids)
         self.assertIn("cloud/qwen", ids)
         tiny = facade.find("localAi/ppocr-v6-tiny")
         self.assertEqual(tiny.available, 1)
         self.assertEqual(tiny.skip_reason, "")
+        # TODO-037: channel gating removed — a zero-flag policy no longer
+        # yields POLICY_DENIED; the provider's own credential validation
+        # decides the outcome.
         with self.assertRaises(facade.OcrError) as caught:
             facade.create("cloud", "deepseek")
-        self.assertEqual(caught.exception.code, facade.OcrError.POLICY_DENIED)
+        self.assertNotEqual(caught.exception.code, facade.OcrError.POLICY_DENIED)
 
 
 class FakeLib:
