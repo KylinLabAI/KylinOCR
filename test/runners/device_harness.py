@@ -53,6 +53,7 @@ STATUS_PASS = "PASS"
 STATUS_FAIL = "FAIL"
 STATUS_SKIP = "SKIP"
 SYSTEM_DESCRIPTORS = {"system/apple-vision", "system/android-auto"}
+LOCALAI_TINY_DESCRIPTOR = "localAi/ppocr-v6-tiny"
 
 
 class FixtureBundleError(RuntimeError):
@@ -349,6 +350,30 @@ def _system_metadata_errors(item: dict, fixture: Fixture,
     return errors
 
 
+def _localai_metadata_errors(item: dict, fixture: Fixture,
+                             descriptor_id: str,
+                             expected_dataset_version: str | None) -> list[str]:
+    errors: list[str] = []
+    if item.get("descriptor_id") != descriptor_id:
+        errors.append(f"descriptor_id is not {descriptor_id}")
+    text = item.get("text")
+    if not isinstance(text, str) or not text.strip():
+        errors.append("missing OCR text")
+    latency = item.get("latency_ms")
+    if not _finite_number(latency) or latency <= 0:
+        errors.append("missing finite positive latency_ms")
+    dataset_version = item.get("dataset_version")
+    if not isinstance(dataset_version, str) or not dataset_version.strip():
+        errors.append("missing dataset_version")
+    elif not expected_dataset_version:
+        errors.append("no approved dataset_version in the fixture manifest")
+    elif dataset_version != expected_dataset_version:
+        errors.append(f"dataset_version mismatch: expected {expected_dataset_version}")
+    if item.get("fixture_sha256") != fixture.sha256:
+        errors.append("fixture_sha256 mismatch")
+    return errors
+
+
 def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle,
                    descriptor_id: str | None = None) -> tuple[list[dict], list[str]]:
     """Normalise driver output; PASS requires a real, non-empty OCR payload."""
@@ -376,6 +401,14 @@ def evaluate_cases(results: Iterable[dict], bundle: FixtureBundle,
             continue
         if descriptor_id in SYSTEM_DESCRIPTORS:
             errors = _system_metadata_errors(
+                item, fixture, descriptor_id, bundle.dataset_version)
+            if errors:
+                detail = "; ".join(errors)
+                failures.append(f"{fixture.name}: {detail}")
+                normalised.append(_failed_case(item, detail))
+                continue
+        if descriptor_id == LOCALAI_TINY_DESCRIPTOR:
+            errors = _localai_metadata_errors(
                 item, fixture, descriptor_id, bundle.dataset_version)
             if errors:
                 detail = "; ".join(errors)
@@ -500,6 +533,7 @@ ANDROID_DEVICE_ROOT = "/data/local/tmp/kylin_ocr_harness"
 
 class AdbTransport(Transport):
     name = "android"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
 
     def __init__(self, commands: CommandRunner, apk: Path | None, package: str = ANDROID_PACKAGE):
         super().__init__(commands)
@@ -636,6 +670,7 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
 
 class SimctlTransport(Transport):
     name = "ios-sim"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
     # The .app bundle must carry the staged fixtures BEFORE install (the
     # host mutates the on-disk bundle during push; the OHOS/Android
     # transports install first and push after).
@@ -721,6 +756,7 @@ class SimctlTransport(Transport):
 
 class DevicectlTransport(Transport):
     name = "ios-device"
+    descriptor_id = LOCALAI_TINY_DESCRIPTOR
     push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,

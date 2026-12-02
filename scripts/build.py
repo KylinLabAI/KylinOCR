@@ -382,7 +382,12 @@ HOST_MATRIX = {
 # per-consumer wrappers under core/native/{ios,android,ohos}); OHOS is Windows-agent
 # gated (its SDK is only provisioned on the fleet Windows runner).
 PRODUCIBLE_MATRIX = {
-    "darwin": ("darwin-arm64", "darwin-x64", "ios-arm64", "android-arm64"),
+    # ios-sim slugs: the darwin host ships the iphonesimulator sysroot and
+    # cpp_mobile_toolchain() fully implements both sim ABIs (device evidence
+    # rounds, TODO-032/TODO-036, build a fresh stage here instead of relying
+    # on stale out-of-tree artifacts).
+    "darwin": ("darwin-arm64", "darwin-x64", "ios-arm64",
+               "ios-sim-arm64", "ios-sim-x64", "android-arm64"),
     "windows": ("windows-x64", "ohos-arm64"),
     "linux": ("linux-x64",),
 }

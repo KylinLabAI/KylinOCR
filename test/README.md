@@ -209,3 +209,30 @@ valid measurements) keeps those rows visible via `case_failures`; the lane
 still reports FAIL through its fail count. Skipped, `n/a (...)`,
 `not comparable`, failed and `regressed` rows are distinct states: none of them
 implies a correctness verdict.
+
+### iOS and Android localAi evidence capture
+
+`device_harness.py --transport android --android-apk <driver.apk>` and
+`--transport ios-device --ios-app <Driver.app> --ios-device-udid <udid>` drive the
+`localAi/ppocr-v6-tiny` descriptor. The driver app is an external input and is
+never committed. Android must install a test APK exposing
+`tech.kylinlab.kylin.ocr.test/androidx.test.runner.AndroidJUnitRunner`, read
+fixtures from `/data/local/tmp/kylin_ocr_harness/`, and write
+`results.json` there. Physical iOS must install a development-signed
+driver bundle with bundle id `tech.kylinlab.kylin.ocr.test`; the host stages the
+fixtures into the `.app` before install and reads JSON from the launch console.
+`--transport ios-sim` uses the same app/bundle-id contract with
+`--ios-sim-udid`.
+
+Every PASS case must contain `case`, `status`, `blocks` (positive integer, not a
+boolean), `text`, `latency_ms` (finite positive number), `descriptor_id`
+(`localAi/ppocr-v6-tiny`), `dataset_version`, and `fixture_sha256` matching the
+harness fixture hash. The version must match `dataset.manifest.json` beside the
+fixtures; a missing, mismatched, non-finite or malformed field is a `FAIL`, never
+a measured row. Artifacts are strict JSON: `NaN` and `Infinity` are rejected at
+parse time and never written. Feed the emitted `device_harness.json` plus the corresponding
+`score_ocr.py` JSON (`summary.raw` only) into `benchmark_report.py`; the report
+carries per-case text, fixture hash and dataset version, derives throughput from
+PASS latency samples, and rejects a score attached to a SKIP-only lane. SKIP
+cases remain reason-bearing placeholders. Without an APK/app or an online device
+the run emits a SKIP artifact naming the missing input, never a PASS.
