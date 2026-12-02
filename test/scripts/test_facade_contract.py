@@ -173,13 +173,11 @@ class FacadeContractTest(unittest.TestCase):
         # a NULL policy; the flags stay defined but are advisory only.
         engine = ctypes.c_void_p()
         self.lib.kylin_ocr_engine_reset_last_error()
-        # TODO-037: the policy gate is gone — the cloud provider's own
-        # credential/profile validation decides (CONFIG/AUTH here, never
-        # POLICY_DENIED for channel selection).
+        # TODO-037: the policy gate is gone — the provider's own credential
+        # and profile validation decides the outcome (CONFIG/AUTH without a
+        # profile here), never POLICY_DENIED for channel selection.
         rc = self.lib.kylin_ocr_engine_create(b"cloud", b"deepseek", None,
                                               ctypes.byref(engine))
-        # The provider's own credential/profile validation decides the outcome
-        # (CONFIG/AUTH without a profile) — never POLICY_DENIED for channels.
         self.assertNotEqual(rc, POLICY_DENIED)
         self.lib.kylin_ocr_engine_destroy(engine)
         self.lib.kylin_ocr_engine_reset_last_error()

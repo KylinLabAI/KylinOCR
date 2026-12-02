@@ -46,7 +46,7 @@ class ManifestContractTests(unittest.TestCase):
         entry = self.payload["plugins"]["ppocr-v4"]
         self.assertEqual(entry["status"], "retired")
         self.assertIn("excluded from every SDK package", entry["role"])
-        self.assertNotIn(entry["id"] if "id" in entry else "ppocr-v4",
+        self.assertNotIn("ppocr-v4",
                          self.payload["selection"]["registered_plugins"])
         self.assertEqual(self.payload["selection"]["default"], "ppocr-v6-small")
 
