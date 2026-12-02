@@ -145,6 +145,19 @@ class MatrixTests(BaseCase):
         self.assertGreater(observation.latency_ms, 0)
         self.assertFalse(observation.fallback_used)
 
+    def test_system_bridge_without_text_is_not_a_measured_cell(self):
+        bridge = self.tmp / "empty-bridge.py"
+        bridge.write_text(
+            'import json\nprint(json.dumps({"blocks": []}))\n', encoding="utf-8")
+        command = f'"{sys.executable}" "{bridge}"'
+        fixture = conf.device_harness.Fixture(
+            name="alpha", image=self.fixtures / "alpha.jpg", label=None,
+            sha256="", size_bytes=1)
+        runner = conf.SystemRunner()
+        with mock.patch.dict(os.environ, {"KYLIN_SYSTEM_OCR_CMD": command}):
+            with self.assertRaisesRegex(RuntimeError, "no text blocks"):
+                runner.run("windows-auto", fixture)
+
     def test_all_cells_reported_and_skips_never_pass(self):
         runners = [
             FakeRunner("system", probe_ok=False, probe_reason="no host bridge"),

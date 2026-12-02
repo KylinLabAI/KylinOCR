@@ -161,10 +161,12 @@ the TODO-023 handoff.
 `release_performance.py` stays facade-only: no test-only command bridge is
 registered as a facade provider. Host system OCR evidence comes from
 `conformance.py` with `KYLIN_SYSTEM_OCR_CMD` returning
-`{"blocks":[{"text":...}]}` (a measured `system/windows-auto` cell with latency
-and text, or a reason-bearing SKIP). OHOS evidence comes from
-`device_harness.py --transport ohos` (`system/ohos-core-vision`, or a SKIP that
-names the missing device/hap). Feed both reports into `benchmark_report.py`
+`{"blocks":[{"text":...}]}` (a measured macOS `system/apple-vision` or Windows
+`system/windows-auto` cell with latency and text, or a reason-bearing SKIP that
+names the missing bridge). The command takes one image path as its final
+argument. OHOS evidence comes from `device_harness.py --transport ohos`
+(`system/ohos-core-vision`, or a SKIP that names the missing device/hap). Feed
+these reports into `benchmark_report.py`
 together with the approved scores; the resulting `benchmark-report.json`
 contains `host` and `on-device` lanes and is consumed by `selection_loop.py`.
 `benchmark_report.py` derives required comparison rows from the facade catalog
@@ -183,5 +185,27 @@ either input the run is `SKIP-with-reason` and the descriptor id is
 a placeholder; it is never converted into a measured PASS or a merged
 `hosts.ohos-arm64` record.
 
-Skipped, `n/a (...)`, `not comparable`, failed and `regressed` rows are distinct
-states: none of them implies a correctness verdict.
+### macOS host, iOS, and Android system evidence capture
+
+On macOS, run `conformance.py --cases benchmark` without a bridge only to record
+the explicit SKIP naming `KYLIN_SYSTEM_OCR_CMD`. With a bridge configured, its
+JSON must contain at least one `blocks[].text`; the runner records latency,
+text, descriptor `system/apple-vision`, fixture hash, and the approved dataset
+version in every cell.
+
+For mobile system rounds, pass `--descriptor-id system/apple-vision` with
+`--transport ios-sim` or `ios-device`, and `--descriptor-id system/android-auto`
+with `--transport android`. The `--descriptor-id` flag cannot override the
+fixed OHOS descriptor. Each PASS case must contain `case`, `status`, `blocks`
+(positive integer, not boolean), `text`, finite positive `latency_ms`, the
+selected `descriptor_id`, the approved `dataset_version`, and `fixture_sha256`
+matching the harness fixture hash. Artifacts are strict JSON. Without the
+external APK/app/device the run emits a SKIP naming the missing input; no SKIP
+is converted into a measured row.
+
+A transport-level FAIL erases per-case rows in the store report, but a
+case-level FAIL (the strict run gate trips while individual cases still carry
+valid measurements) keeps those rows visible via `case_failures`; the lane
+still reports FAIL through its fail count. Skipped, `n/a (...)`,
+`not comparable`, failed and `regressed` rows are distinct states: none of them
+implies a correctness verdict.
