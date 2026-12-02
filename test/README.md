@@ -210,6 +210,20 @@ still reports FAIL through its fail count. Skipped, `n/a (...)`,
 `not comparable`, failed and `regressed` rows are distinct states: none of them
 implies a correctness verdict.
 
+### Store review bundle generator (TODO-033)
+
+`generate_review_bundle.py --evidence-dir <dir> --output-dir <dir>` turns a
+caller-collected evidence directory into the reviewed store bundle
+(`benchmark-report.json`, `benchmark-report.md`, `review-summary.md`) in one
+command. Evidence contract: `conformance.json` and/or `device_harness.json`
+(at least one), one or more `score--<KEY>.json` files (`<KEY>` is the report
+key passed verbatim, e.g. `device:ios-sim` or `system:apple-vision`), and an
+optional `pins.json` flat map of `group.name` pins. Validation is fail-closed
+before any output is written: missing/unreadable evidence, wrong shapes, mixed
+dataset versions, credential-looking values, measured descriptors absent from
+the catalog, and a run with no measured rows at all stop the run. Output goes only to
+the caller-selected directory; human work becomes report review (TODO-034).
+
 ### iOS and Android localAi evidence capture
 
 `device_harness.py --transport android --android-apk <driver.apk>` and
