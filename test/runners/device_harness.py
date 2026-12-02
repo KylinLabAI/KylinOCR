@@ -438,8 +438,15 @@ def run_transport(
     staging = work_dir / f"stage-{transport.name}"
     raw_cases: list[dict] = []
     try:
-        transport.install()
-        transport.push(bundle, staging)
+        # iOS transports mutate the on-disk .app bundle during push (the
+        # fixtures ride inside the bundle), so push MUST happen before the
+        # install; every other transport installs first and pushes after.
+        if getattr(transport, "push_before_install", False):
+            transport.push(bundle, staging)
+            transport.install()
+        else:
+            transport.install()
+            transport.push(bundle, staging)
         raw_cases = transport.run_cases(bundle, timeout_s=timeout_s)
     except Exception as exc:  # noqa: BLE001 - every failure becomes a FAIL result
         result.status = STATUS_FAIL
@@ -530,6 +537,8 @@ class AdbTransport(Transport):
                 "adb", "shell", "am", "instrument", "-w",
                 "-e", "cases", ",".join(bundle.names),
                 "-e", "input", self.device_root,
+                "-e", "descriptor_id", self.descriptor_id or "",
+                "-e", "dataset_version", bundle.dataset_version or "",
                 f"{self.package}/androidx.test.runner.AndroidJUnitRunner",
             ],
             timeout=timeout_s,
@@ -614,6 +623,7 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
 class SimctlTransport(Transport):
     name = "ios-sim"
     descriptor_id = LOCALAI_TINY_DESCRIPTOR
+    push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):
@@ -658,7 +668,9 @@ class SimctlTransport(Transport):
         if results_path.exists():
             results_path.unlink()
         self.commands.ok(
-            ["xcrun", "simctl", "launch", "--console", self.udid, self.bundle_id],
+            ["xcrun", "simctl", "launch", "--console", self.udid, self.bundle_id,
+             "-descriptor_id", self.descriptor_id or "",
+             "-dataset_version", bundle.dataset_version or ""],
             timeout=timeout_s,
         )
         if not results_path.is_file():
@@ -694,6 +706,7 @@ class SimctlTransport(Transport):
 class DevicectlTransport(Transport):
     name = "ios-device"
     descriptor_id = LOCALAI_TINY_DESCRIPTOR
+    push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):

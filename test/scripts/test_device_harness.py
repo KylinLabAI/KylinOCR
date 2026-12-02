@@ -165,6 +165,13 @@ class LifecycleTests(HarnessTestCase):
         self.assertIn("residue", transport.calls)
         self.assertIn("driver crashed", result.reason)
 
+    def test_ios_transports_push_fixtures_before_install(self):
+        for cls in (dh.SimctlTransport, dh.DevicectlTransport):
+            with self.subTest(transport=cls.name):
+                self.assertTrue(cls.push_before_install)
+        self.assertFalse(getattr(dh.AdbTransport, "push_before_install", False))
+        self.assertFalse(getattr(dh.HdcTransport, "push_before_install", False))
+
     def test_residue_after_success_fails_the_run(self):
         transport = FakeTransport(results=self.payload(),
                                   residue_items=["/data/local/tmp still holds files"])

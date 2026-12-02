@@ -193,7 +193,14 @@ set(COMMON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/common/src/kylin_log.cpp)
 # is absent the target is not built and wrappers report an unavailable core
 # library instead of falling back to a language-level HTTP client.
 set(CLOUD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../cloud)
-find_package(CURL QUIET)
+# Android cross-builds: find_package(CURL) leaks the host's archive
+# (e.g. /opt/local/lib/libcurl.a is neither ET_REL nor NDK bitcode) and no
+# Android curl slice is provisioned, so the cloud module stays unbuilt there
+# instead of linking a host ABI library into a mobile target (the same
+# never-link-a-sibling-slice rule build.py enforces for KylinMask).
+if(NOT ANDROID)
+    find_package(CURL QUIET)
+endif()
 if(CURL_FOUND)
     add_library(kylin_cloud ${KYLIN_CORE_LIB_TYPE}
         ${CLOUD_DIR}/src/kylin_cloud.cpp
