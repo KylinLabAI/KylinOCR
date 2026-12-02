@@ -18,5 +18,87 @@
         "text": "N\n0\u00b70\u5e74\nC\nS\n\u54c1\u7cfb\u6599\u570b\u6642\u5c0f\u7530\n3\n6\n0\n\u5927"
       }
     }
+  },
+  "system": {
+    "hospital-invoice_0001.01": {
+      "blocks": 50,
+      "text": "#**ET\nJE ($7)\nI\u0413A\u041a\u0420\n*1EA4L-62060125\nRICXI-NAIMKA: 330105**\n******0026\nCRx: IN M4\n0\u0423E/ *LL\n2425 10\nP AL2N M02384+7\nD\u0410\u0418\u041a\u0410\u041a\u0415 (180)\n1.0\n1. 0\nsit ()\n67.88\n6.00\n28.20\n94%0\n30 949: 0044289853\nH.GA:\nd65769\nF 5 0N: 2025-07-17\n83/ 10. (0 (\u0441)\nS2 Hl Xi 1x4+7\nNhA \u0110 HHAF C\u00c0 XG TI H2 3E\nI. 0\n1.0\n4.12\n29.56\nBNA\u041dIKA\u0423M\u0423\u041bG\u041b\u041d\u041e3\n1. 3 . * 4 : NZ202507170623552063 \u0413115 * : 2507171016\nA\u0430\u041b\u0438M\u0410S:\u041a\u0410\u0412A\nE \u0416 A 1 : 00\n1 BAGLNW*H:0.00\nG Ma#: 67.88\n*\u1ea3: XWBM:340302\n*1cSMt: 0.00\n1\u043b\u0430*:67.88\n()+4) 67.88\nE 8 84 %:\nAAIEP EMt: 0.00\n*\u0416\u0410\u0416\u041d:0\n\u0412\u0421\u0456) E \u041c\u041b: 20250717\nHM: *\nMNELHt:67.88\n(k.1c 4-12 (1)\nBHLORSORNARER)\n00%-40\n1LIKA: DH633\nICICA: DH633"
+    },
+    "medical-record_0001.01": {
+      "blocks": 10,
+      "text": "#7:0X\n[ 1*#*11\n\u2122 \u2022\u00a3\u201e\u00eb\u201e\u201e\u201e\nW:1311\nHJ:2026-02-21 09:27:44\n#**\u00c6:\u0416\u0416, \u0416*, \u00a3\u0416\u0434\u2022\u2014\u0416#\u042f#\u2022 f\u0153*#R\u01535\u0416\u00c9M,\u0429\u0429\u0416m\u017a\u2026\u2122*.\u2026\n2 DA0 BE \u20140 t t de N ** t: Bki: Bk32\n5N: 170cm; 14#: 55kg; BMI : 19.03kg/m2;\n\u00a3#\u0439\u215b\u010e:\u044e*\u00be\u2122\u0425\u00aeA\u0152E#*\nE+*7: 1418"
+    },
+    "medical-record_0002.01": {
+      "blocks": 27,
+      "text": "*EZ: E\nM:5: t\n#L2EJ:2026-04-0810:43\n96uE509:00\n1h:200000420\n4F#4: 12%2 H\n1128:0\n**74:#044\nIZHi:\n\u0432HATA \u041c\u0435\u0419\u0422 \u0416E, \u043b\u0435\u0416 , #\u0442\u0430\u0410*2, **-DT\nBEEt T*WRA, MaxmA, Ane, tst, tt*t. tlmt,\nw#*:titt\nHkt: t\n49 HX: *E4, A/\n1***F:\n0/2*/mmlg, tiicm 1kg BMIm*\nH\u0428, SXIASEHE\nHBKA4R:\n(S09.904) EP#15\nKTDM:\n2WF/JK0U(XXE\n3. FIGA (XX10)\n1AXCT7\n3\u0435ZE HS: C\u0410BATERENUE X\u0410\u0425\u0434\u0412 *K\u043bE\nM#\u00b79#*A\u0417\u0429X\u0424R\u0422\u00b7A*E\u042f\u0416\u042f,\u00e6x#AK*\u0439*X#\n#0#2**\u041b4NX49*##.F: t#500HZ, *HE*.\n\u0412E: 3\u0425"
+    },
+    "medical-record_0003.01": {
+      "blocks": 21,
+      "text": "ER|S: 80800177\n**7: M XX\n#\u00ec: \u0141\u0141G7\u0416W4\u00c6\nHA T *:\nHE 1E $:\ni* It:\n1$*7K7:\n*\u0414****E\nTTTTE\nLA!\n4\u0110P011415\n##:1$#**\u2122*X** #*9: A3288865X\n*\u0436\u00a3:4:#\u00c8\u0416*;\u00f9\u0429\u00b7:\u0152#:\u041bBJ:#\u00ed;\ni HT:\n1**# (26), d4 it (27)\n1.26##A\u017d+\u215b\u0164+\u00d1\u0141\u0141;27\u041b\u2265\u0152\u0422\u0152#A\u0414\u0158X#\u0164: 2.\u00b7\u20a9\u00c1\n\u1ee0: 32$\u201e \u04275$\u00b7\u201e\u00bd\u0444\u201e\u042a*\n# #antipulp*#*\n#*!kk, molar*.\n(1) Fi\nmis0k9: 10239837"
+    },
+    "medicine_0001.01": {
+      "blocks": 4,
+      "text": "VIATRIS\nAT Z 1\u00ae\n4mg\n10H/m"
+    },
+    "medicine_0001.03": {
+      "blocks": 9,
+      "text": "VIATRIS\nDoxazosin Mesylate\nExtended Release Tablets\n4mg\nSymptomatic treatment of\nbenign prostatic\nhyperplasia & Hypertension\n10Tabs/Carton\n6 958703 500157"
+    },
+    "medicine_0001.04": {
+      "blocks": 4,
+      "text": "##20170175\nEmif\u041b: Viatris Pharma GmbH\nE*1EYk: Viatris Pharmaceuticals LLC\nF 400910 8830"
+    },
+    "medicine_0001.05": {
+      "blocks": 8,
+      "text": "NH\n2\n40B\n2\nB\n2\n807\n2"
+    },
+    "medicine_0002.01": {
+      "blocks": 9,
+      "text": "ITREN\nIe #H\n#t\u0142: Z####&*\u0416\u2026\u2122\u201eX\u2122\u2122\nBBIX3AT9: 655000\n#1400-0177850\n0874-8998506\n175 0874-8963666\nDX]11E: www.ynxt.com\n6924245 123697"
+    },
+    "medicine_0002.02": {
+      "blocks": 4,
+      "text": "[aHel\n251107\n2025F11A098\n2027*10A"
+    },
+    "medicine_0002.03": {
+      "blocks": 2,
+      "text": ": 8354840\n7919:0095290056090"
+    },
+    "medicine_0003.01": {
+      "blocks": 19,
+      "text": "UMNO\nEXE\u00ae\nefuroxime Axetil Tablets\n20174\u00f71739\nM2*7: #xx\n2023.09.11\n\u00bdZ:\u00ec\u0141\u0414##\u0152*\u2122\u00b7\u2122#\n*xE:(250mg*12F) 1\u1ea7\n4 #2:5K1*,-*=K,\n03\n02 BI:\nMEDA\n02\n$1F;\n140E;\nBREMSREKRTERA.\n0.25g\u00d712H\nA\u0416\u041652\u20ac 85267125\nIDAI SINOPHARM ZHUUN(SMENZHEN)PHARMACEUTICAL CO,LTD."
+    },
+    "medicine_0003.02": {
+      "blocks": 3,
+      "text": "]A****\u00b7 (Cefuroxime) W9 70A*\u00b7A (Cefuroxime Axetil) #K\u00c4f7E\n[\u2021#]*\u00e5*\u1eeb\u00aek#,\u00ae\u2021\u20b4k\u2264\u2026*\u20ac\u2026\n#\u041b:\u00aa8#\u2022"
+    },
+    "medicine_0003.03": {
+      "blocks": 7,
+      "text": "\u0412\u0418\u0411 \u042f\u0410\u0422\u041d\u042f\nefuroxime Axetil Tablets\n2017521739\n* #\u00a3\u0416W#&\u2021<9\u0416;\n*FE\u0416IE\u0416iEA;\n0.25g\u00d712H\nSINOPHARM ZHIJUN(SHENZHEN)PHARMACEUTICAL CO.,LTD."
+    },
+    "medicine_0003.04": {
+      "blocks": 4,
+      "text": "#\u0414#\u00aa:A\n#\u0416#Z:\n907031\n120"
+    },
+    "medicine_0003.05": {
+      "blocks": 3,
+      "text": "MEXTT-15\n8374605\n: 0599745304362"
+    },
+    "pathology-report_0001.01": {
+      "blocks": 23,
+      "text": "# # B\u00e0\nKRS: MR64092\nXE7:X\n#S:\n\u0424A: 30MMRIT#\n\u041aRA\u0414:\nF/5: 127\n***\n145: 1396773\nFEX: 483\nHAS:\n#i$9:0f6d36a903d840\nAIAM A44AA\nFz:715-f\n#A * =\u00ba 103/4 45\nR\u0148\u0118,\u1ec0\u0410*\u041b\u00ae\u0411\u0141\u0130R\u2022 M1\u2021\u1e9e\u20b4\u00c8\u00a7*\u0414\u042f\u0152\u042f#\u00b0\n2R00R*:\n2\u04143/4.4/5.5/62.\n30#\u20baA\u00c6\u011f\u00a3\u00ba\nFE\u0152J\u0444: tE/Z##\n#*E\u0444:\u0161*#\n******LR#\u0418\u0414\u0414\u00be\u00c0E***, \u0422*\u0415EA\u00c6******\n#*HJ: 2024-10-21 13:59:17"
+    },
+    "pathology-report_0002.01": {
+      "blocks": 27,
+      "text": "#X\u0424\u0415***#*RR\n\u0110T VI 1\u00c0 ST 1K BE B3\n2tZ:\n\u041fS: A1734323X\n1\u00c85t 5:\n$\u00b7:\nFX:\nF:127\n***\nx\u1e9eI\u2021\u0410\u1ebe\u0416,\u00ae##\u0416,#\u0416\nEKHiE:\n#3: 1, H120.2cm.\n5: 5 F#: 503\n51/17\n55:\n#9: 2026-04833\n**KL#f:\n*K:\n2026-05-08\n\u0436\u0435F\u041b:\n\u041d\u0415\u0416@ 10X4\nT HIIi2NT:\n(F*) B#RN#*** HP-\u2022\n1 /E:\nVFEN: #X5\npA 21,\n2026-05-13"
+    },
+    "pathology-report_0003.01": {
+      "blocks": 90,
+      "text": "*\u0416\u0147\u2264\u1e9e& (\u00ae\u0416W\u041bR\u041a\u1e9e) \u0416K\u2021#*\n1129: 250717***\nt*#N: I#\nKLKHE\n1 #*\u00c94*\n2 ##\u00b70\n4 ##HR\u0141HI\u00c9EA\n9 EHE51BAIE-SD\ntx*#K: E*\n13.0\n5.0\n142\n40.5\n81.9 \\\n14.1\n41.5\n293\n9.7\n10.4\n0.283 1\n77.5\n2025-07-17\n\u041fE\nNo: 20250717DHM0015\nKAME\n3.5~9.5\n10 9/L\n3.8~5.1\n10^12/L\n115~150\ng/L\n35.0~45.0%*\n82.0~100.0 fL\n27.0~34.0\n316~354\nPg\ng/L\n11.0~16.0\n35.0~56.0\nfL\n125~350\n10\"9/L\n6.5~12.0 fL\n9.0~17.0 fl\n0.108~0.282%\n50.0~70.0%\n#\u2021**\u2122: !\u1eeb\u011b\nEE:3400%\n7X:\n4 *\n15.3\n6.1\n1.0\n0.1\n10.10\n20\u0436@4*\n21#KM$0\n23\u00b7D**\n25CAN\n26 m\u0416\u00ec*\u00b7##A\n1.99\n0.79\n0.13\n0.01\n24\n<0. 499\n7.220\n\u00b7 20.0~40.0%\n3.0~12.0%\n0.5~5.0 %\n0.0~1.0\n12.00~7.00\n10^9/L\n0.80~4.00 10 9/L\n0.12~1.20\n10 9/L\n0.02~0.50\n10 9/L\n0.00~0.10\n10^9/L\n<2.000\nmg/L\n10.000~5.000 mg/1\nt \u00b7: aune\n*#II:2025-07-17 06:04\nT*42H1|:2025-07-17 06:06\n\u00d7\u0416##\u0425\u0425\u00bc\u0432\u04441*****\n#*-Sy\nJE##: 2025-07-17 06:08\n#AHR \u041f\u0416\u041a\u0410\u0415\u0418\u0416\u0430"
+    },
+    "pathology-report_0004.01": {
+      "blocks": 108,
+      "text": "Z:/x X\nFI:!\n\u01104: 494\n\u2122\u0414\u00f7\u0152\u0416\u0416\u2122\u201e\u00b7<\u00c9\u0439 (\u2122E) \u0416K{\u00a2\u00b7\u2026\nT:127\n*#*f*: =M\n*\u0416\u041d: 2025-11-10 14:30:09\n****S: 20251110G0040209\nAKW: RAMAE*\nV\u00c8:\n\u041f\u0456\nNo\nNE% ****\nLY% ;\nM0%\nE0% 1\nNE#\n\u0424#*\u017eH0X\u2020\nMO#.\nE0#\u011fI2*\u1ef3{\u20baX\u0142{\nBA# #\u1ec3\u0449\u0416\u1eeb4#u*\u00d7\u2020#\n*RBC A*X\n*HGB\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n23\n*\u041c\u0421\u041d\u0421\u04221\u04222\u0422\n*PLT #/|*X\u0130#X\nPCT//E/EA\nPDW 1/) t\u1ebf> h s\u00e0 l\u1eeb\n7.5\n79.7\n16.0\n3.2\n0.5\n0.6\n5.9\n1.2\n0.2\n0.03\n0.05\n4.68\n149\n0.43\n92.5\n31.9\n345\n12.5\n226\n0.19\n8.5\n16.2\n0.21\n3.5-9.5\n40.0-75.0\n20.0-50.0\n3.0-10.0\n0.4-8.0\n0.0-1.0\n1.8-6.3\n1.1-3.2\n0.1-0.6\n0.02-0.52\n0.0-0.06\n4.30-5.80\n130-175\n0.40-0.50\n82. 0-100.0\n27.0-34.0\n316-354\n11.0-16.0\n125-350\n0. 09-0.31\n6.0-12.0\n12. 0-19.1\n0-10\n10^9/L\n10'9/L\n10 9/L\n10 9/L\n10-\nrg/1\n10 9/1\n10^12/L\ng/L\nL/L\nf1\npg\ng/L\n10 9/L\nf1\nmg/L\n\"*\u00bb\u00be\u2122\u041fAK*4*10#\u00b7\u00ab#\u017dHR\"\nK*#i:\n2025-11-10 14:32:19\n85267197\n#R#0/: 2025-11-10 14:38:57\nKK#: 5kJ*\n#B#: 4t2t"
+    }
   }
 }

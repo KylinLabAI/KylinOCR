@@ -203,5 +203,9 @@ matching the harness fixture hash. Artifacts are strict JSON. Without the
 external APK/app/device the run emits a SKIP naming the missing input; no SKIP
 is converted into a measured row.
 
-Skipped, `n/a (...)`, `not comparable`, failed and `regressed` rows are distinct
-states: none of them implies a correctness verdict.
+A transport-level FAIL erases per-case rows in the store report, but a
+case-level FAIL (the strict run gate trips while individual cases still carry
+valid measurements) keeps those rows visible via `case_failures`; the lane
+still reports FAIL through its fail count. Skipped, `n/a (...)`,
+`not comparable`, failed and `regressed` rows are distinct states: none of them
+implies a correctness verdict.

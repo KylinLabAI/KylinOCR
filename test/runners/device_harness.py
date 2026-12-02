@@ -396,6 +396,7 @@ class DeviceResult:
     fixture_skips: list[dict] = field(default_factory=list)
     descriptor_id: str | None = None
     dataset_version: str | None = None
+    case_failures: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -407,6 +408,7 @@ class DeviceResult:
             "fixture_skips": self.fixture_skips,
             "descriptor_id": self.descriptor_id,
             "dataset_version": self.dataset_version,
+            "case_failures": self.case_failures,
         }
 
 
@@ -438,8 +440,15 @@ def run_transport(
     staging = work_dir / f"stage-{transport.name}"
     raw_cases: list[dict] = []
     try:
-        transport.install()
-        transport.push(bundle, staging)
+        # iOS transports mutate the on-disk .app bundle during push (the
+        # fixtures ride inside the bundle), so push MUST happen before the
+        # install; every other transport installs first and pushes after.
+        if getattr(transport, "push_before_install", False):
+            transport.push(bundle, staging)
+            transport.install()
+        else:
+            transport.install()
+            transport.push(bundle, staging)
         raw_cases = transport.run_cases(bundle, timeout_s=timeout_s)
     except Exception as exc:  # noqa: BLE001 - every failure becomes a FAIL result
         result.status = STATUS_FAIL
@@ -465,6 +474,11 @@ def run_transport(
         normalised, failures = evaluate_cases(raw_cases, bundle, transport.descriptor_id)
         result.cases = normalised
         if failures:
+            # Case-level failures fail the run (strict gate), but the per-case
+            # measurements stay visible: the store report keeps PASS rows and
+            # marks the lane FAIL via the fail count, instead of erasing every
+            # measured sample because one unrelated case produced no text.
+            result.case_failures = True
             result.status = STATUS_FAIL
             result.reason = "; ".join(failures)
     else:
@@ -529,6 +543,16 @@ class AdbTransport(Transport):
                 "adb", "shell", "am", "instrument", "-w",
                 "-e", "cases", ",".join(bundle.names),
                 "-e", "input", self.device_root,
+                *(
+                    []
+                    if not self.descriptor_id and not bundle.dataset_version
+                    else (
+                        (["-e", "descriptor_id", self.descriptor_id]
+                         if self.descriptor_id else [])
+                        + (["-e", "dataset_version", bundle.dataset_version]
+                           if bundle.dataset_version else [])
+                    )
+                ),
                 f"{self.package}/androidx.test.runner.AndroidJUnitRunner",
             ],
             timeout=timeout_s,
@@ -612,6 +636,10 @@ def _read_stdout_results(raw: str, bundle: FixtureBundle) -> list[dict]:
 
 class SimctlTransport(Transport):
     name = "ios-sim"
+    # The .app bundle must carry the staged fixtures BEFORE install (the
+    # host mutates the on-disk bundle during push; the OHOS/Android
+    # transports install first and push after).
+    push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):
@@ -656,7 +684,9 @@ class SimctlTransport(Transport):
         if results_path.exists():
             results_path.unlink()
         self.commands.ok(
-            ["xcrun", "simctl", "launch", "--console", self.udid, self.bundle_id],
+            ["xcrun", "simctl", "launch", "--console", self.udid, self.bundle_id,
+             "-descriptor_id", self.descriptor_id or "",
+             "-dataset_version", bundle.dataset_version or ""],
             timeout=timeout_s,
         )
         if not results_path.is_file():
@@ -691,6 +721,7 @@ class SimctlTransport(Transport):
 
 class DevicectlTransport(Transport):
     name = "ios-device"
+    push_before_install = True
 
     def __init__(self, commands: CommandRunner, app: Path | None, udid: str | None,
                  bundle_id: str):
@@ -737,7 +768,9 @@ class DevicectlTransport(Transport):
     def run_cases(self, bundle: FixtureBundle, timeout_s: int = 900) -> list[dict]:
         raw = self.commands.ok(
             ["xcrun", "devicectl", "device", "process", "launch",
-             "--device", self.udid, "--console", self.bundle_id],
+             "--device", self.udid, "--console", self.bundle_id,
+             "-descriptor_id", self.descriptor_id or "",
+             "-dataset_version", bundle.dataset_version or ""],
             timeout=timeout_s,
         )
         return _read_stdout_results(raw, bundle)

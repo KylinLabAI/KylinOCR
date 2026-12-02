@@ -383,9 +383,14 @@ def _device_rows(report: dict | None) -> list[dict]:
                 raise ReportError("device cases must be objects")
             status = str(case.get("status", "")) or "FAIL"
             reason = case.get("reason") or transport_reason
-            if transport_status == "FAIL":
-                # A teardown/residue failure fails the transport even when a
-                # case reported PASS: never let a failed lane look green.
+            run_level_failure = (transport_status == "FAIL"
+                                 and not result.get("case_failures"))
+            if run_level_failure or result.get("residue"):
+                # A teardown/residue or run-level failure fails the transport
+                # even when a case reported PASS: never let a failed lane look
+                # green. A case-level failure keeps the per-case rows (and
+                # their measured samples) visible; the lane still reports
+                # FAIL via its fail count.
                 status = "FAIL"
                 reason = (f"transport {transport} failed: "
                           f"{transport_reason or 'no reason recorded'}")

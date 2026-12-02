@@ -261,6 +261,27 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(latency["throughput_images_per_s"],
                          "n/a (no PASS latency samples)")
 
+    def test_case_level_failure_keeps_measured_pass_rows(self):
+        dev = device([
+            {"case": "alpha", "status": "PASS", "blocks": 2,
+             "latency_ms": 100, "text": "kept measurement",
+             "dataset_version": "ds-1", "fixture_sha256": SHA_A},
+            {"case": "beta", "status": "FAIL", "reason": "no text recognized"},
+        ], transport="ios-device")
+        dev["results"][0]["case_failures"] = True
+        report = self.build(dev=dev)
+        rows = [r for r in report["results"] if r["lane"] == "on-device"]
+        statuses = {r["case"]: r["status"] for r in rows}
+        self.assertEqual(statuses["alpha"], "PASS")
+        self.assertEqual(statuses["beta"], "FAIL")
+        self.assertEqual(rows[0]["latency_ms"], 100)
+        lane = next(r for r in report["comparison"]["rows"]
+                    if r["channel"] == "device:ios-device")
+        self.assertEqual(lane["status"], "FAIL")
+        self.assertEqual(lane["pass"], 1)
+        self.assertEqual(lane["fail"], 1)
+        self.assertEqual(lane["latency"]["p50_ms"], 100)
+
     def test_transport_failure_overrides_case_pass(self):
         dev = device([{"case": "alpha", "status": "PASS", "blocks": 2,
                        "latency_ms": 300}], status="FAIL")
