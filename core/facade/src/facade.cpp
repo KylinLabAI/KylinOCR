@@ -472,23 +472,10 @@ struct LocalState {
     KylinOcr* handle;
 };
 
-int local_create(void*, const KylinOcrPolicy*, void** out_state) {
-    if (!out_state) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
-    const std::string root = model_root();
-    std::string det = (std::filesystem::path(root) / "det" / "ch_PP-OCRv4_det_infer.onnx").string();
-    std::string rec = (std::filesystem::path(root) / "rec" / "ch_PP-OCRv4_rec_infer.onnx").string();
-    std::string dict = (std::filesystem::path(root) / "rec" / "ppocr_keys_v1.txt").string();
-    KylinOcr* handle = kylin_ocr_create(det.c_str(), rec.c_str(), dict.c_str());
-    if (!handle) return KYLIN_OCR_ERR_IO;
-    LocalState* state = new LocalState{handle};
-    *out_state = state;
-    return KYLIN_OCR_OK;
-}
-
 // The provider SPI create receives no implementation id, so each localAi
 // implementation registers its own vtable whose create resolves that
 // implementation's pinned weights from the model root. Without this, every
-// localAi descriptor would silently run the PP-OCRv4 weights.
+// localAi descriptor would silently run a sibling tier's weights.
 int local_create_v6_tier(const char* tier, void*, const KylinOcrPolicy*,
                          void** out_state) {
     if (!out_state) return KYLIN_OCR_ERR_INVALID_ARGUMENT;
@@ -571,7 +558,7 @@ KylinOcrProviderVtable local_vtable() {
     KylinOcrProviderVtable vtable{};
     vtable.struct_size = sizeof(vtable);
     vtable.spi_version = KYLIN_OCR_PROVIDER_SPI_VERSION;
-    vtable.create = local_create;
+    vtable.create = local_create_v6_tiny;
     vtable.recognize = local_recognize;
     vtable.destroy = local_destroy;
     vtable.last_error = local_last_error;
@@ -888,9 +875,6 @@ void initialize_registry() {
     // holds its own mutex, so initialize it once before any provider logs.
     kylin::log_init("kylin-ocr-facade");
     const std::string root = model_root();
-    const bool v4_ready = all_exist(root, "det/ch_PP-OCRv4_det_infer.onnx") &&
-                          all_exist(root, "rec/ch_PP-OCRv4_rec_infer.onnx") &&
-                          all_exist(root, "rec/ppocr_keys_v1.txt");
     const bool v6_tiny_ready = all_exist(root, "v6/tiny/det.onnx") &&
                                all_exist(root, "v6/tiny/rec.onnx") &&
                                all_exist(root, "v6/tiny/ppocr_keys_v6.txt");
@@ -903,14 +887,6 @@ void initialize_registry() {
     const uint32_t desktop = KYLIN_OCR_PLATFORM_MACOS | KYLIN_OCR_PLATFORM_WINDOWS |
                              KYLIN_OCR_PLATFORM_LINUX | KYLIN_OCR_PLATFORM_IOS |
                              KYLIN_OCR_PLATFORM_ANDROID | KYLIN_OCR_PLATFORM_OHOS;
-
-    KylinOcrProviderVtable local = local_vtable();
-
-    KylinOcrDescriptor v4 = make_descriptor("localAi/ppocr-v4", "localAi",
-        "PP-OCRv4 on-device", desktop, "ppocr-v4");
-    if (v4_ready) v4.available = 1;
-    else set_unavailable(v4, "pinned PP-OCRv4 assets not provisioned");
-    register_builtin(v4, local);
 
     KylinOcrDescriptor tiny = make_descriptor("localAi/ppocr-v6-tiny", "localAi",
         "PP-OCRv6 tiny on-device", desktop, "pp-ocr-v6");
@@ -1002,21 +978,12 @@ bool is_valid_id(const char* id) {
 }
 
 bool policy_valid(const KylinOcrPolicy* policy, const KylinOcrDescriptor& descriptor) {
-    const uint32_t flags = policy ? policy->flags : 0;
-    if ((flags & KYLIN_OCR_POLICY_ALLOW_CLOUD) &&
-        (flags & KYLIN_OCR_POLICY_REQUIRE_OFFLINE)) {
-        set_error(KYLIN_OCR_ERR_INVALID_ARGUMENT, "ALLOW_CLOUD and REQUIRE_OFFLINE conflict");
-        return false;
-    }
-    if (std::strcmp(descriptor.type, "cloud") == 0 &&
-        !(flags & KYLIN_OCR_POLICY_ALLOW_CLOUD)) {
-        set_error(KYLIN_OCR_ERR_POLICY_DENIED, "cloud requires KYLIN_OCR_POLICY_ALLOW_CLOUD");
-        return false;
-    }
-    if ((flags & KYLIN_OCR_POLICY_REQUIRE_OFFLINE) && !descriptor.capabilities.is_offline) {
-        set_error(KYLIN_OCR_ERR_POLICY_DENIED, "descriptor is not offline");
-        return false;
-    }
+    // TODO-037: the SDK supports all three channels (localAi / system / cloud)
+    // and the end user simply configures which OCR to use at init. The policy
+    // flag constants stay defined for ABI compatibility (frozen v1 struct) but
+    // are advisory only — no channel is gated here anymore.
+    (void)policy;
+    (void)descriptor;
     return true;
 }
 

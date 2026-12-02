@@ -33,6 +33,11 @@ extern "C" {
 #define KYLIN_OCR_ORIENT_180        (1u << 1)
 #define KYLIN_OCR_ORIENT_270        (1u << 2)
 
+/* TODO-037: both flags are ADVISORY ONLY since the channel-policy gating was
+ * removed — the SDK supports all three channels (localAi / system / cloud) and
+ * the end user configures which OCR to use at init. The constants and the
+ * `flags` field stay for frozen-ABI (v1) struct compatibility; engines ignore
+ * them. */
 #define KYLIN_OCR_POLICY_ALLOW_CLOUD     (1u << 0)
 #define KYLIN_OCR_POLICY_REQUIRE_OFFLINE (1u << 1)
 

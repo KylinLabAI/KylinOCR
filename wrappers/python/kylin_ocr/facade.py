@@ -60,6 +60,9 @@ for _name, _code in (
     OcrError._TYPES[_code] = type(_name, (OcrError,), {})
 
 
+# TODO-037: both policy flags are advisory only — the SDK supports all three
+# channels and the end user configures which OCR to use at init. They stay
+# exported for frozen-ABI compatibility; engines ignore them.
 ALLOW_CLOUD = 1 << 0
 REQUIRE_OFFLINE = 1 << 1
 

@@ -229,7 +229,7 @@ class ModelResolution {
 /// consumer-facing interface and no C ABI change.
 class NativeModelRegistry {
   static const String buildTimeSelectionKey = 'KYLIN_NATIVE_MODEL_PLUGIN';
-  static const String defaultPluginId = 'ppocr-v4';
+  static const String defaultPluginId = 'ppocr-v6-small';
 
   final Map<String, NativeModelPlugin> _plugins;
   final String selectedId;

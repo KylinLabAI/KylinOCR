@@ -3,7 +3,6 @@ import 'package:kylin_ocr/kylin_ocr.dart';
 
 NativeModelRegistry buildRegistry({String? selectedId}) {
   return NativeModelRegistry(<NativeModelPlugin>[
-    ppocrV4Baseline(),
     ...ppocrV6DesktopPlugins(),
     exampleNonPpocrPlugin(),
   ], selectedId: selectedId);
@@ -16,7 +15,6 @@ void main() {
       expect(
         registry.plugins.map((NativeModelPlugin p) => p.id).toList(),
         <String>[
-          'ppocr-v4',
           'ppocr-v6-tiny',
           'ppocr-v6-small',
           'ppocr-v6-medium',
@@ -26,42 +24,25 @@ void main() {
       expect(registry.find('ppocr-v6-small'), isNotNull);
     });
 
-    test('build-time default selects the v4 baseline without a runtime call', () {
+    test('build-time default selects the v6-small tier without a runtime call',
+        () {
       expect(
         const String.fromEnvironment(
           NativeModelRegistry.buildTimeSelectionKey,
           defaultValue: NativeModelRegistry.defaultPluginId,
         ),
-        'ppocr-v4',
+        'ppocr-v6-small',
       );
       final ModelResolution resolution = buildRegistry().resolveSelected(
         modelRoot: '/models',
         platformFamily: 'desktop',
       );
-      expect(resolution.pluginId, 'ppocr-v4');
+      expect(resolution.pluginId, 'ppocr-v6-small');
       expect(resolution.available, isTrue);
-      expect(resolution.assetPaths['det'],
-          '/models/det/ch_PP-OCRv4_det_infer.onnx');
-      expect(resolution.assetPaths['dict'], '/models/rec/ppocr_keys_v1.txt');
-      expect(resolution.assetPaths.length, 4);
-    });
-
-    test('v4 baseline stays available on mobile and keeps current capabilities', () {
-      final ModelResolution resolution = buildRegistry().resolve(
-        'ppocr-v4',
-        modelRoot: '/models',
-        platformFamily: 'mobile',
-      );
-      expect(resolution.available, isTrue);
-      expect(resolution.capabilities!.orientationModes, <String>['0', '180']);
-      expect(resolution.capabilities!.hasBbox, isTrue);
-      expect(resolution.capabilities!.hasConfidence, isTrue);
-      expect(resolution.capabilities!.isOffline, isTrue);
-      expect(ppocrV4Baseline().preprocess.isDerived, isTrue);
-      expect(
-        ppocrV4Baseline().assets.every((ModelStageAsset a) => a.isPinned),
-        isTrue,
-      );
+      expect(resolution.assetPaths['det'], '/models/v6/small/det.onnx');
+      expect(resolution.assetPaths['dict'],
+          '/models/v6/small/ppocr_keys_v6.txt');
+      expect(resolution.assetPaths.length, 3);
     });
 
     test('new v6 tiers resolve from pinned official assets', () {
@@ -201,7 +182,7 @@ void main() {
         modelRoot: '/models',
         platformFamily: 'desktop',
       );
-      expect(resolution.pluginId, 'ppocr-v4');
+      expect(resolution.pluginId, 'ppocr-v6-small');
 
       final NativeModelRegistry broken = buildRegistry(selectedId: 'not-registered');
       final ModelResolution unknown = broken.resolveSelected(

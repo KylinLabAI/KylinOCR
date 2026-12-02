@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "policy_version": "2026-12-01.1",
-  "effective_date": "2026-12-01",
+  "policy_version": "2026-12-02.1",
+  "effective_date": "2026-12-02",
   "owner": "KylinOCR maintainers",
   "status": "approved",
   "evidence": {
@@ -24,7 +24,12 @@
   "profiles": [
     {
       "profile": "offline-medical",
-      "hard_gates": ["privacy", "offline", "platform", "capability"],
+      "hard_gates": [
+        "privacy",
+        "offline",
+        "platform",
+        "capability"
+      ],
       "selected": {
         "channel_id": "localAi",
         "provider_id": "localAi",
@@ -37,7 +42,11 @@
     },
     {
       "profile": "complex-table-formula",
-      "hard_gates": ["privacy", "capability", "orientation"],
+      "hard_gates": [
+        "privacy",
+        "capability",
+        "orientation"
+      ],
       "selected": {
         "channel_id": "localAi",
         "provider_id": "localAi",
@@ -50,7 +59,12 @@
     },
     {
       "profile": "low-end-device",
-      "hard_gates": ["privacy", "offline", "resource", "capability"],
+      "hard_gates": [
+        "privacy",
+        "offline",
+        "resource",
+        "capability"
+      ],
       "selected": {
         "channel_id": "localAi",
         "provider_id": "localAi",
@@ -63,16 +77,20 @@
     },
     {
       "profile": "cost-sensitive-batch",
-      "hard_gates": ["cost", "capability", "orientation"],
+      "hard_gates": [
+        "cost",
+        "capability",
+        "orientation"
+      ],
       "selected": {
         "channel_id": "localAi",
         "provider_id": "localAi",
-        "tier": "ppocr-v4",
-        "model_profile": "ppocr-v4"
+        "tier": "ppocr-v6-tiny",
+        "model_profile": "ppocr-v6-tiny"
       },
       "candidate": null,
       "status": "approved",
-      "rationale": "ppocr-v4 is the fastest measured offline descriptor (p50 1363 / 1179 ms; p95 3495 / 2600 ms on mac/win) with raw CER 0.8481 and no vendor usage cost; cloud providers are now creatable but no credentialed cost run exists, so cloud stays disabled and privacy-first"
+      "rationale": "ppocr-v4 retired (TODO-037): cost-sensitive now takes the smallest pinned v6 tier \u2014 ppocr-v6-tiny is the fastest measured offline descriptor on the archived baseline (p50 629 / p95 977 ms on windows-x64) at 6.3 MB payload; cloud stays disabled and privacy-first"
     }
   ],
   "rollback": {

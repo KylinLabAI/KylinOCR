@@ -42,14 +42,13 @@ class ManifestContractTests(unittest.TestCase):
         with MANIFEST.open(encoding="utf-8") as handle:
             cls.payload = json.load(handle)
 
-    def test_v4_pins_match_the_tracked_assets(self) -> None:
-        stages = self.payload["plugins"]["ppocr-v4"]["stages"]
-        self.assertEqual(set(stages), {"det", "rec", "cls", "dict"})
-        for stage, pin in stages.items():
-            asset = MODELS / pin["filename"]
-            self.assertTrue(asset.is_file(), f"missing pinned asset {asset}")
-            self.assertEqual(sha256(asset), pin["sha256"], f"{stage} digest drift")
-            self.assertEqual(asset.stat().st_size, pin["bytes"], f"{stage} size drift")
+    def test_v4_is_retired_and_excluded_from_packages(self) -> None:
+        entry = self.payload["plugins"]["ppocr-v4"]
+        self.assertEqual(entry["status"], "retired")
+        self.assertIn("excluded from every SDK package", entry["role"])
+        self.assertNotIn("ppocr-v4",
+                         self.payload["selection"]["registered_plugins"])
+        self.assertEqual(self.payload["selection"]["default"], "ppocr-v6-small")
 
     def test_new_v6_tiers_are_pinned_to_official_assets(self) -> None:
         tiers = self.payload["plugins"]
@@ -134,9 +133,9 @@ class ManifestContractTests(unittest.TestCase):
         selection = self.payload["selection"]
         self.assertFalse(selection["runtime_switching"])
         self.assertEqual(selection["key"], "KYLIN_NATIVE_MODEL_PLUGIN")
-        self.assertEqual(selection["default"], "ppocr-v4")
+        self.assertEqual(selection["default"], "ppocr-v6-small")
         self.assertEqual(selection["registered_plugins"], [
-            "ppocr-v4", "ppocr-v6-tiny", "ppocr-v6-small",
+            "ppocr-v6-tiny", "ppocr-v6-small",
             "ppocr-v6-medium", "example-non-ppocr",
         ])
 
@@ -155,45 +154,21 @@ class ManifestContractTests(unittest.TestCase):
 
     def test_dart_descriptors_match_the_manifest(self) -> None:
         contract = (DART_ROOT / "model_profile.dart").read_text(encoding="utf-8")
-        v4 = (DART_ROOT / "model_profiles" / "v4_baseline.dart").read_text(
-            encoding="utf-8")
         v6 = (DART_ROOT / "model_profiles" / "v6_desktop.dart").read_text(
             encoding="utf-8")
+        self.assertFalse(
+            (DART_ROOT / "model_profiles" / "v4_baseline.dart").exists(),
+            "the v4 dart profile must be retired with the plugin")
         example = (DART_ROOT / "model_profiles" / "example_plugin.dart").read_text(
             encoding="utf-8")
         self.assertIn("KYLIN_NATIVE_MODEL_PLUGIN", contract)
-        self.assertIn("defaultPluginId = 'ppocr-v4'", contract)
-        for pin in self.payload["plugins"]["ppocr-v4"]["stages"].values():
-            self.assertIn(pin["sha256"], v4)
+        self.assertIn("defaultPluginId = 'ppocr-v6-small'", contract)
         for plugin_id in ("ppocr-v6-tiny", "ppocr-v6-small", "ppocr-v6-medium"):
             for pin in self.payload["plugins"][plugin_id]["stages"].values():
                 self.assertIn(pin["sha256"], v6)
             self.assertIn(plugin_id, v6)
         self.assertIn("example-non-ppocr", example)
-        self.assertNotIn("kylin_ocr_recognize", v4 + v6 + example)
-
-    def test_v4_constants_match_the_native_core(self) -> None:
-        det = (SDK_ROOT / "core" / "local" / "OCR" / "PaddleOCR" / "det"
-               / "src" / "kylin_det.cpp").read_text(encoding="utf-8")
-        rec = (SDK_ROOT / "core" / "local" / "OCR" / "PaddleOCR" / "rec"
-               / "src" / "kylin_rec.cpp").read_text(encoding="utf-8")
-        cls = (SDK_ROOT / "core" / "local" / "RotationDetect" / "PaddleDetect"
-               / "cls" / "src" / "kylin_cls.cpp").read_text(encoding="utf-8")
-        self.assertIsNotNone(re.search(r"DET_THRESHOLD\s*=\s*0\.3f", det))
-        self.assertIsNotNone(re.search(r"DET_MAX_SIDE\s*=\s*960", det))
-        self.assertIsNotNone(re.search(r"DET_MIN_AREA\s*=\s*16", det))
-        self.assertIsNotNone(re.search(r"DET_UNCLIP_RATIO\s*=\s*1\.6f", det))
-        self.assertIsNotNone(re.search(r"DET_BOX_MIN_SCORE\s*=\s*0\.5f", det))
-        self.assertIsNotNone(re.search(r"REC_HEIGHT\s*=\s*48", rec))
-        self.assertIsNotNone(re.search(r"REC_MAX_WIDTH\s*=\s*1600", rec))
-        self.assertIsNotNone(re.search(r"CLS_HEIGHT\s*=\s*48", cls))
-        self.assertIsNotNone(re.search(r"CLS_WIDTH\s*=\s*192", cls))
-        v4 = (DART_ROOT / "model_profiles" / "v4_baseline.dart").read_text(
-            encoding="utf-8")
-        self.assertIn("'det.threshold': 0.3", v4)
-        self.assertIn("'rec.maxWidth': 1600", v4)
-        self.assertIn("'cls.width': 192", v4)
-
+        self.assertNotIn("kylin_ocr_recognize", v6 + example)
 
 class ConformanceLaneTests(unittest.TestCase):
     def test_provisioned_tiers_are_probeable_and_example_stays_skip(self) -> None:
@@ -212,7 +187,7 @@ class ConformanceLaneTests(unittest.TestCase):
                     asset.parent.mkdir(parents=True, exist_ok=True)
                     asset.write_bytes(b"probe-only")
             runner = CONF.LocalAiRunner(root, root)
-            self.assertEqual(runner.probe("ppocr-v4"), (True, ""))
+            self.assertEqual(runner.probe("ppocr-v6-tiny"), (True, ""))
             for tier in ("v6Tiny", "v6Small", "v6Medium"):
                 self.assertEqual(runner.probe(tier), (True, ""))
             # Part 4: a non-PP-OCR registrant is exercised through the same

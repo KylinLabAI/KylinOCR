@@ -25,8 +25,6 @@ import test_facade_contract as base  # noqa: E402
 OK = base.OK
 UNAVAILABLE = base.UNAVAILABLE
 AUTH = 8
-POLICY_DENIED = base.POLICY_DENIED
-ALLOW_CLOUD = 1
 VENDORS = ("deepseek", "glm", "qwen")
 
 
@@ -141,7 +139,7 @@ class FacadeChannelProvidersTest(unittest.TestCase):
 
     def test_descriptor_provider_contract(self):
         count = self.lib.kylin_ocr_catalog_count()
-        self.assertGreaterEqual(count, 11)
+        self.assertGreaterEqual(count, 10)  # v4 retired: 10 descriptors
         for index in range(count):
             descriptor = base.Descriptor()
             self.assertEqual(self.lib.kylin_ocr_catalog_describe(
@@ -152,7 +150,9 @@ class FacadeChannelProvidersTest(unittest.TestCase):
                 self.assertTrue(reason.startswith("SKIP-with-reason: "),
                                 f"{descriptor_id}: {reason}")
                 continue
-            flags = ALLOW_CLOUD if descriptor.type == b"cloud" else 0
+            # TODO-037: no channel gating — every engine creates with a
+            # zero-flag policy.
+            flags = 0
             if descriptor.type == b"cloud":
                 self.set_cloud_profile(descriptor_id.split("/", 1)[1])
             rc, engine = self.create(descriptor_id, flags)
@@ -182,7 +182,7 @@ class FacadeChannelProvidersTest(unittest.TestCase):
     def test_cloud_fail_closed_without_credentials(self):
         saved = os.environ.pop("KYLIN_TEST_CLOUD_KEY")
         try:
-            rc, engine = self.create("cloud/deepseek", ALLOW_CLOUD)
+            rc, engine = self.create("cloud/deepseek", 0)
             self.assertEqual(rc, AUTH)
             self.assertIsNone(engine.value)
         finally:
@@ -207,7 +207,7 @@ class FacadeChannelProvidersTest(unittest.TestCase):
                         "allowList": [str(self.fixture)],
                         "credentialEnvVar": "KYLIN_TEST_CLOUD_KEY",
                     })
-                    rc, engine = self.create("cloud/" + vendor, ALLOW_CLOUD)
+                    rc, engine = self.create("cloud/" + vendor, 0)
                     self.assertEqual(rc, OK,
                                      self.lib.kylin_ocr_engine_last_error_message())
                     try:
@@ -223,10 +223,15 @@ class FacadeChannelProvidersTest(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
-    def test_cloud_requires_opt_in(self):
+    def test_cloud_creates_without_opt_in(self):
+        # TODO-037: the policy flags are advisory only — cloud engines create
+        # with a zero-flag policy (credential checks still apply at create).
         rc, engine = self.create("cloud/qwen", 0)
-        self.assertEqual(rc, POLICY_DENIED)
-        self.assertIsNone(engine.value)
+        # No profile configured here: the provider fails on its own terms
+        # (IO/CONFIG/AUTH) — the channel gate is what must stay gone.
+        self.assertNotEqual(rc, base.POLICY_DENIED)
+        if rc == OK:
+            self.lib.kylin_ocr_engine_destroy(engine)
 
 
 if __name__ == "__main__":
