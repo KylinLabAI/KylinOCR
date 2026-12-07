@@ -2514,25 +2514,38 @@ def kotlin_ort_root():
     return root_dir, None
 
 
-def _ohos_ort_so(ort_root):
-    """Return the first OHOS ORT slice matching the CMake's accepted layouts."""
-    return next((path for path in (
-        ort_root / "lib" / "libonnxruntime.so",
+def _ohos_ort_candidates(ort_root):
+    """Candidate order MUST match core/native/ohos CMake's ONNXRUNTIME_LIB search."""
+    return (
         ort_root / "libs" / "arm64-v8a" / "libonnxruntime.so",
-        ort_root / "lib" / "arm64-v8a" / "libonnxruntime.so") if path.is_file()), None)
+        ort_root / "lib" / "arm64-v8a" / "libonnxruntime.so",
+        ort_root / "lib" / "ohos-arm64" / "libonnxruntime.so",
+        ort_root / "lib" / "libonnxruntime.so",
+    )
+
+
+def _ohos_ort_so(ort_root):
+    """Return the slice CMake will actually link, or None when none exists."""
+    return next((path for path in _ohos_ort_candidates(ort_root)
+                 if path.is_file()), None)
 
 
 def _verify_ohos_ort_digest(ort_root):
-    """Verify the OHOS ORT pin before the slice is linked or packaged."""
-    source = _ohos_ort_so(ort_root)
-    if source is None:
+    """Verify every present OHOS ORT slice before it is linked or packaged.
+
+    Checking all candidates closes the multi-layout loophole: a tampered copy
+    that CMake does not select today must not survive into a later build.
+    """
+    present = [path for path in _ohos_ort_candidates(ort_root) if path.is_file()]
+    if not present:
         return None
-    try:
-        module_contract.verify_expected_digest(
-            "onnxruntime", "ohos-arm64", source)
-    except (OSError, ValueError) as exc:
-        fail("ohos-arm64: %s" % exc)
-    return source
+    for source in present:
+        try:
+            module_contract.verify_expected_digest(
+                "onnxruntime", "ohos-arm64", source)
+        except (OSError, ValueError) as exc:
+            fail("ohos-arm64: %s" % exc)
+    return present[0]
 
 
 def ohos_ort_root():

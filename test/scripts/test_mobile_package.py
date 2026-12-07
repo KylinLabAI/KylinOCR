@@ -502,6 +502,50 @@ class TestArktsHarGuards(MobileFixtureMixin):
                     build.ohos_ort_root()
         self.assertIn("digest mismatch", self._stderr.getvalue())
 
+    def _ort_root_with_two_layouts(self, first, second):
+        root = self.tmp / "ort-ohos-multi"
+        (root / "libs" / "arm64-v8a").mkdir(parents=True, exist_ok=True)
+        (root / "lib").mkdir(parents=True, exist_ok=True)
+        (root / "libs" / "arm64-v8a" / "libonnxruntime.so").write_bytes(first)
+        (root / "lib" / "libonnxruntime.so").write_bytes(second)
+        return root
+
+    @staticmethod
+    def _pinned_ort_module(digest):
+        real_module_by_id = build.module_contract.module_by_id
+
+        def pinned(module_id, path=None):
+            item = real_module_by_id(module_id, path)
+            if module_id == "onnxruntime":
+                item = dict(item)
+                item["expected_sha256"] = {
+                    "ohos-arm64": {"libonnxruntime.so": digest}}
+            return item
+
+        return pinned
+
+    def test_ohos_ort_prefers_the_same_candidate_as_cmake(self):
+        payload = b"pinned"
+        root = self._ort_root_with_two_layouts(payload, payload)
+        with unittest.mock.patch.object(
+                build.module_contract, "module_by_id",
+                side_effect=self._pinned_ort_module(
+                    hashlib.sha256(payload).hexdigest())):
+            selected = build._verify_ohos_ort_digest(root)
+        self.assertEqual(selected,
+                         root / "libs" / "arm64-v8a" / "libonnxruntime.so")
+
+    def test_tampered_cmake_first_candidate_fails_closed(self):
+        root = self._ort_root_with_two_layouts(b"tampered", b"pinned")
+        with _stripped_mobile_env(ONNXRUNTIME_OHOS_DIR=str(root)), self._quiet():
+            with unittest.mock.patch.object(
+                    build.module_contract, "module_by_id",
+                    side_effect=self._pinned_ort_module(
+                        hashlib.sha256(b"pinned").hexdigest())):
+                with self.assertRaises(SystemExit):
+                    build.ohos_ort_root()
+        self.assertIn("digest mismatch", self._stderr.getvalue())
+
     def test_missing_kylinmask_ohos_fails_closed(self):
         root = self._har_inputs()
         with self._ohos_env(without_mask=True), self._quiet():

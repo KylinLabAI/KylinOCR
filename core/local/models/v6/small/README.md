@@ -72,13 +72,13 @@ constants caller-configurable per plugin remains a follow-up.
   `UNMEASURED` until it is re-captured (`conformance.py --write-golden --cases regression`).
 
 Host note (Windows): a system-wide `C:\Windows\System32\onnxruntime.dll` (1.17.1)
-can be picked before PATH by a Python-hosted conformance process. When running
-`test/runners/conformance.py` from Python on such a host, preload the pinned
-1.28.0 DLL first (e.g. `ctypes.WinDLL(<ORT 1.28 lib>\onnxruntime.dll)`) so the
-native core sees the ABI version it was built against. The compiled C++
-sample is unaffected because its own folder carries the 1.28.0 DLL.
-`release_performance.py` and `generate_hypotheses.py` now do this preload
-themselves from the canonical pinned 1.28.0 install under
-`~/dev-tools/onnxruntime-win-x64-1.28.0/lib`. `KYLIN_OCR_ORT_LIBDIR` (or the
-build-time alias `ONNXRUNTIME_LIBDIR`) overrides that directory. A missing DLL
-stops those runners with a named error before engine creation.
+can be picked before an app-local DLL by a Python-hosted process. Pass an
+app-owned stage directory with `--lib-dir` when running
+`test/runners/conformance.py` from Python on such a host, so the native core
+sees the ABI version it was built against. The compiled C++ sample is unaffected
+because its own folder carries the pinned DLL. `release_performance.py` and
+`generate_hypotheses.py` preload that DLL from the same app-owned bundle used by
+the facade — the staged `build/<platform>/<config>/stage/lib` or an installed
+wrapper's `lib` directory — and register it with `os.add_dll_directory` before
+engine creation. No module-location variable or host dev-tools default is
+consulted; a missing DLL stops the runner with a named error.

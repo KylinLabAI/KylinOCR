@@ -252,6 +252,24 @@ class ModuleContractTests(unittest.TestCase):
                         break
         self.assertEqual(offenders, [], "\n".join(offenders))
 
+    def test_editable_docs_do_not_keep_retired_module_env_contract(self):
+        checked = (
+            (ROOT / "AGENTS.md",
+             "PART 2 — REPO-SPECIFIC GUIDELINES",
+             ("KYLINMASK_DIR", "KYLIN_OCR_LIB_DIR")),
+            (ROOT / "core" / "local" / "models" / "v6" / "small" / "README.md",
+             None,
+             ("KYLIN_OCR_ORT_LIBDIR", "~/dev-tools/onnxruntime")),
+        )
+        for path, part2_marker, stale in checked:
+            text = path.read_text(encoding="utf-8")
+            if part2_marker:
+                self.assertIn(part2_marker, text)
+                text = text.split(part2_marker, 1)[1]
+            for needle in stale:
+                self.assertNotIn(needle, text, "%s still documents %s" % (
+                    path.relative_to(ROOT), needle))
+
 
 if __name__ == "__main__":
     unittest.main()
