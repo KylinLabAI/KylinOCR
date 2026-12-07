@@ -6,7 +6,7 @@ setlocal
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (
-  echo sampleWebJsLiteTest: node is not on PATH. Install Node 22 or set NODE_PATH. 1>&2
+  echo sampleWebJsLiteTest: node is not on PATH. Install Node 22 and put it on PATH. 1>&2
   exit /b 2
 )
 node main.js %*

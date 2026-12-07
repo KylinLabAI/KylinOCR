@@ -98,16 +98,17 @@ mkdir build && cd build
 cmake .. \
   -DONNXRUNTIME_LIBDIR=/path/to/onnxruntime/lib \
   -DONNXRUNTIME_INCLUDE_DIR=/path/to/onnxruntime/include \
-  -DKYLINMASK_DIR=/path/to/kylinmask-sdk
+  -DKYLINMASK_ROOT=/path/to/kylinmask-sdk
 cmake --build . --config Release
 ```
 
-`KYLINMASK_DIR` points at a KylinMask C SDK root with `include/kylinmask.h` +
-`include/kylinmask.hpp` and `lib/` containing the kylinmask library. Fetch the
-published artifact from KylinArtifacts instead of building a sibling KylinMask
-checkout (sha256-verified by `kyart` against the store manifest). The package root
-holds `include/kylinmask.h` + `include/kylinmask.hpp` and the library under `lib/`,
-in this build's layout `lib/<os>-<arch>/` (e.g. `lib/darwin-x64/libkylinmask.dylib`):
+`KYLINMASK_ROOT` is a CMake cache variable pointing at a KylinMask C SDK root
+with `include/kylinmask.h` + `include/kylinmask.hpp` and `lib/` containing the
+kylinmask library. Fetch the published artifact from KylinArtifacts instead of
+building a sibling KylinMask checkout (sha256-verified by `kyart` against the
+store manifest). The package root holds `include/kylinmask.h` +
+`include/kylinmask.hpp` and the library under `lib/`, in this build's layout
+`lib/<os>-<arch>/` (e.g. `lib/darwin-x64/libkylinmask.dylib`):
 
 ```bash
 python3 scripts/pull-kylinmask.py    # -> vendor/kylinmask/ (no version field in
@@ -115,9 +116,10 @@ python3 scripts/pull-kylinmask.py    # -> vendor/kylinmask/ (no version field in
                                     #    resolved by kyart and recorded in the lock)
 ```
 
-then pass `-DKYLINMASK_DIR=<repo>/vendor/kylinmask` (or just export
-`KYLINMASK_DIR`, which `scripts/build.py` forwards to CMake as `-DKYLINMASK_DIR=`).
-KylinMask is the only external dependency of the C++ core.
+then pass `--kylinmask-dir <repo>/vendor/kylinmask` to `scripts/build.py` (or
+use the default `vendor/kylinmask` link). The script forwards the resolved
+root to CMake as `-DKYLINMASK_ROOT=`; no module-location environment variable
+is consulted. KylinMask is the only external Kylin dependency of the C++ core.
 The store is private, so the pull itself needs credentials: the tooling reads
 `GITHUB_TOKEN` (GitHub-mirror release assets) and `GITEE_TOKEN` (Gitee primary manifest);
 the workflows map their declared `GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN` onto those
@@ -126,7 +128,7 @@ names in the step that runs the pull.
 The logger redaction can be tested standalone (no ONNX Runtime needed):
 
 ```bash
-cmake -S core/local/common/tests -B build/redact-test -DKYLINMASK_DIR=/path/to/kylinmask-sdk
+cmake -S core/local/common/tests -B build/redact-test -DKYLINMASK_ROOT=/path/to/kylinmask-sdk
 cmake --build build/redact-test --config Release
 cd build/redact-test && ctest -C Release
 ```

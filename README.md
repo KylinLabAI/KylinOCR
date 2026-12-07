@@ -54,7 +54,7 @@ wrappers are just convenience bindings over it.
 |----------------------------------------------------|--------------------------------|-------------------------------------------------------|
 | Control the platform, want zero runtime deps      | `core/` C ABI / prebuilt lib    | Full cls/det/rec/ocr control, no wrapper, staged `build/<platform>/<config>/stage` |
 | Use Dart/Flutter                                  | `wrappers/dart` (`package:kylin_ocr`) | Thin FFI binding (type conversion, handle lifecycle, error mapping only) |
-| Use Python                                        | `wrappers/python` (import `kylin_ocr`) | Thin `ctypes` binding; point `KYLIN_OCR_LIB_DIR` at a core asset |
+| Use Python                                        | `wrappers/python` (import `kylin_ocr`) | Thin `ctypes` binding; resolves the core from the package or app-owned stage |
 | Are interop-only from another language            | `wrappers/<lang>/`              | Thin channel + delegation layer, headers included     |
 | Don't want on-device inference at all            | `core/cloud` C ABI (optional)   | Core-owned DeepSeek/GLM/Qwen adapters; wrappers only bind `kylin_cloud_*` |
 

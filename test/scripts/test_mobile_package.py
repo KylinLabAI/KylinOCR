@@ -82,13 +82,12 @@ def _load_build_module():
 
 build = _load_build_module()
 
-# The env vars the two mobile paths consume. Fixtures import their values, so
-# a host's own exports (ANDROID_NDK, a real KYLINMASK_DIR, …) must never bleed
-# into a guard verdict: every build-side test strips these first.
+# Toolchain env vars the two mobile paths consume. Module roots are injected
+# through build.py's explicit resolver, so a host's own exports (ANDROID_NDK, …)
+# must never bleed into a guard verdict: every build-side test strips these.
 _MOBILE_ENV_KEYS = (
     "ONNXRUNTIME_LIBDIR", "ONNXRUNTIME_INCLUDE_DIR", "ONNXRUNTIME_OHOS_DIR",
-    "KYLINMASK_DIR", "ANDROID_NDK", "ANDROID_NDK_HOME",
-    "ANDROID_HOME", "ANDROID_SDK_ROOT",
+    "ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
 )
 
 
@@ -252,9 +251,12 @@ class MobileFixtureMixin(unittest.TestCase):
         if not without_ort:
             values["ONNXRUNTIME_LIBDIR"] = ort / "jni" / "arm64-v8a"
             values["ONNXRUNTIME_INCLUDE_DIR"] = ort / "headers"
-        if not without_mask:
-            values["KYLINMASK_DIR"] = self.tmp / "kylinmask-android"
-        return _stripped_mobile_env(**values)
+        stack = contextlib.ExitStack()
+        stack.enter_context(_stripped_mobile_env(**values))
+        stack.enter_context(unittest.mock.patch.object(
+            build, "KYLINMASK_ROOT_OVERRIDE",
+            None if without_mask else self.tmp / "kylinmask-android"))
+        return stack
 
     # -- arkts (ohos-arm64) --
 
@@ -280,9 +282,17 @@ class MobileFixtureMixin(unittest.TestCase):
         values = {}
         if not without_ort:
             values["ONNXRUNTIME_OHOS_DIR"] = self.tmp / "ort-ohos"
-        if not without_mask:
-            values["KYLINMASK_DIR"] = self.tmp / "kylinmask-ohos"
-        return _stripped_mobile_env(**values)
+        stack = contextlib.ExitStack()
+        stack.enter_context(_stripped_mobile_env(**values))
+        stack.enter_context(unittest.mock.patch.object(
+            build, "KYLINMASK_ROOT_OVERRIDE",
+            None if without_mask else self.tmp / "kylinmask-ohos"))
+        # Byte stubs stand in for the pinned native slice; digest enforcement is
+        # tested separately with the real contract pin.
+        stack.enter_context(unittest.mock.patch.object(
+            build.module_contract, "verify_expected_digest",
+            return_value="fixture-digest"))
+        return stack
 
 
 class TestMobileTinyAssetStaging(MobileFixtureMixin):
@@ -469,6 +479,28 @@ class TestArktsHarGuards(MobileFixtureMixin):
         with self._ohos_env(), self._quiet():
             with self.assertRaises(SystemExit):
                 build.assemble_arkts_har(root, "release", VERSION, False)
+
+    def test_tampered_onnxruntime_ohos_fails_closed(self):
+        root = self._har_inputs()
+        real_verify = build.module_contract.verify_expected_digest
+        with self._ohos_env(), self._quiet():
+            with unittest.mock.patch.object(
+                    build.module_contract, "verify_expected_digest",
+                    side_effect=real_verify):
+                with self.assertRaises(SystemExit):
+                    build.assemble_arkts_har(root, "release", VERSION, False)
+        self.assertIn("digest mismatch", self._stderr.getvalue())
+
+    def test_ohos_ort_root_verifies_the_pin(self):
+        self._har_inputs()
+        real_verify = build.module_contract.verify_expected_digest
+        with self._ohos_env(), self._quiet():
+            with unittest.mock.patch.object(
+                    build.module_contract, "verify_expected_digest",
+                    side_effect=real_verify):
+                with self.assertRaises(SystemExit):
+                    build.ohos_ort_root()
+        self.assertIn("digest mismatch", self._stderr.getvalue())
 
     def test_missing_kylinmask_ohos_fails_closed(self):
         root = self._har_inputs()
@@ -760,7 +792,7 @@ class TestMobileDeclarationContract(unittest.TestCase):
 class TestKylinmaskSliceScoping(unittest.TestCase):
     """A platform-addressed KylinMask package must yield the TARGET's slice.
 
-    Regression: the core CMake globs `${KYLINMASK_DIR}/lib/*`, so handing it the
+    Regression: the core CMake globs `${KYLINMASK_ROOT}/lib/*`, so handing it the
     multi-slice vendor root let find_library resolve whichever slug listed
     first — on this host it linked `lib/android-arm64/libkylinmask.so` into the
     darwin-x64 core and ld rejected it ("unknown file type"). The scope helper

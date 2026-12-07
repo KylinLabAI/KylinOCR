@@ -59,9 +59,9 @@ function resolveLibrary(dir, base) {
 
 /**
  * Windows 11 ships its own onnxruntime.dll (Windows ML, API 17) in System32 and
- * the loader prefers System32 over PATH, while the core targets a newer ONNX
- * Runtime. Register the user directories that actually hold the runtime so they
- * are searched first — the same fix the Python / Go / Rust samples carry.
+ * the loader prefers System32, while the core targets a newer ONNX Runtime.
+ * Register the app-owned --lib-dir that holds the staged runtime so it is
+ * searched first. PATH is never scanned as a module locator.
  */
 function registerLoaderDirs(libDir) {
   if (process.platform !== 'win32') {
@@ -76,24 +76,10 @@ function registerLoaderDirs(libDir) {
   );
   setDefaultDllDirectories(0x00001000); // LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
 
-  const seen = new Set();
-  const entries = [libDir, ...(process.env.PATH || '').split(path.delimiter)];
-  for (const entry of entries) {
-    if (!entry) {
-      continue;
-    }
-    const key = entry.toLowerCase();
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    if (/[\\/]windows[\\/](system32|syswow64)$/.test(key)) {
-      continue;
-    }
-    if (fs.existsSync(path.join(entry, 'onnxruntime.dll'))) {
-      addDllDirectory(entry);
-    }
+  if (!libDir || !fs.existsSync(path.join(libDir, 'onnxruntime.dll'))) {
+    return;
   }
+  addDllDirectory(libDir);
 }
 
 function checkImage(rgb, width, height) {

@@ -21,13 +21,11 @@ What is pinned (the fixed golden expectations):
    `destroy(NULL)` is a safe no-op; `kylin_image_rotate180` with invalid
    arguments is the documented silent no-op.
 
-The suite needs a staged core (`build/<platform>/<config>/stage/lib/`, or set
-`KYLIN_OCR_LIB_DIR` to a directory holding the four libraries). Without one it
-skips loudly rather than failing — a toolchain-less agent still runs the rest
-of the gate. The probe runs in a subprocess with the same loader environment
-the E2E samples get (a bundled darwin stage resolves through @loader_path on
-its own; other platforms need the runtime directory on the loader path).
-Stdlib only.
+The suite needs a staged core at `build/<platform>/<config>/stage/lib/`.
+Without one it skips loudly rather than failing — a toolchain-less agent
+still runs the rest of the gate. The probe runs in a subprocess and registers
+that app-owned bundle with the platform loader; no module-location variable
+or PATH entry is involved. Stdlib only.
 
     python3 test/scripts/test_abi_contract.py
 """
@@ -81,11 +79,16 @@ TOTAL_SYMBOLS = sum(len(symbols) for symbols, _ in MODULES.values())
 _DRIVER = r"""
 import ctypes
 import json
+import os
 import sys
 from pathlib import Path
 
 MODULES = %(modules)s
 EXPECTED_ABI_MAJOR = %(major)d
+
+# Keep the handles alive for the whole probe: closing them removes the
+# directory from the loader search set again.
+_DLL_DIRECTORY_HANDLES = []
 
 
 def file_name(module):
@@ -103,6 +106,8 @@ def fail(reason):
 
 def main():
     lib_dir = Path(sys.argv[1])
+    if sys.platform == "win32" and lib_dir.is_dir():
+        _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(str(lib_dir)))
     observations = {"symbols": 0, "abiVersions": {}, "reset": {},
                     "nullOperate": {}, "nullMessages": {}}
     libs = {}
@@ -221,9 +226,8 @@ def _lib_file_name(module):
 
 
 def _find_stage_lib_dir():
-    """Locate a staged core: $KYLIN_OCR_LIB_DIR, else any build stage with all four libs."""
-    explicit = os.environ.get("KYLIN_OCR_LIB_DIR")
-    candidates = [Path(explicit)] if explicit else sorted(
+    """Locate a staged core only under the app-owned build tree."""
+    candidates = sorted(
         path for path in STAGE_ROOT.glob("*/*/stage/lib") if path.is_dir())
     for candidate in candidates:
         if all((candidate / _lib_file_name(module)).is_file() for module in MODULES):
@@ -231,32 +235,11 @@ def _find_stage_lib_dir():
     return None
 
 
-def _loader_dirs(lib_dir):
-    """Loader-path candidates: the stage lib dir plus the ONNX Runtime dir.
-
-    A darwin stage bundles its dependencies next to the core (F-04 fix), so
-    the lib dir alone is enough there; the extra candidate keeps Linux
-    (LD_LIBRARY_PATH) and Windows (PATH) probes working the same way.
-    """
-    directories = [str(lib_dir)]
-    onnx_libdir = os.environ.get("ONNXRUNTIME_LIBDIR")
-    if onnx_libdir:
-        directories.append(str(Path(onnx_libdir)))
-    return directories
-
-
 def _run_probe(lib_dir):
     """Run the probe driver once; return (observations dict, failure string)."""
-    # Same environment merge the harness applies for its samples: the loader
-    # path is prepended so the core's runtime dependencies resolve.
     env = dict(os.environ)
-    value = os.pathsep.join(_loader_dirs(lib_dir))
-    if sys.platform == "win32":
-        env["PATH"] = value + os.pathsep + env.get("PATH", "")
-    elif sys.platform == "darwin":
-        env["DYLD_LIBRARY_PATH"] = value + os.pathsep + env.get("DYLD_LIBRARY_PATH", "")
-    else:
-        env["LD_LIBRARY_PATH"] = value + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+    for key in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):
+        env.pop(key, None)
     completed = subprocess.run(
         [sys.executable, "-c", _DRIVER, str(lib_dir)],
         env=env, cwd=str(REPO_ROOT), check=False, capture_output=True, text=True,
@@ -279,9 +262,8 @@ if _LIB_DIR is not None:
     _VERDICT, _PROBE_ERROR = _run_probe(_LIB_DIR)
 
 
-@unittest.skipUnless(_LIB_DIR, "no staged core found (build --lang cpp first, "
-                               "or set KYLIN_OCR_LIB_DIR); the ABI contract is "
-                               "unverified in this run")
+@unittest.skipUnless(_LIB_DIR, "no staged core found (build --lang cpp first); "
+                               "the ABI contract is unverified in this run")
 class TestAbiContract(unittest.TestCase):
     """The frozen C ABI contract, exercised offline against the staged core."""
 

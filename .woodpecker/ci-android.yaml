@@ -89,8 +89,7 @@ steps:
             if os.path.isfile(path):
                 shutil.move(path, os.path.join(target, name))
         PY
-      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
-      - export KYLINMASK_ANDROID_DIR="$PWD/vendor-kylinmask-android/pkg"
+      - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-android/pkg/. vendor/kylinmask/
       - 'test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR: kylinmask android-arm64 slice not normalized"; exit 1; }'
       - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" test --platform android-arm64 --lang cpp --e2e-langs kotlin,dart --version "$TAG" --allow-cross --strict

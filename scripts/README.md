@@ -217,9 +217,9 @@ segment) is copied **verbatim**; only un-named files are renamed to the App form
 > - A **`-any` language asset** ships the wrapper source and never a core lib (enforced by the
 >   [thin-wrapper gate](#thin-wrapper-gate--enforced-not-merely-documented)). Consumers
 >   materialize the core with `kyart install`, which puts it at `<version>/lib/<os>-<arch>/`; the
->   Dart loader resolves exactly that directory (with the legacy in-package
->   `<pkg>/lib/<os>/<arch>/` fallback retained for older trees) and the Python loader reads
->   `KYLIN_OCR_LIB_DIR`.
+>   Dart and Python loaders resolve exactly that directory (with package-relative and
+>   app-owned `build/<slug>/<config>/stage/lib` fallbacks). No module-location
+>   environment variable is required.
 > - The **ONNX models have exactly one owner**: `kylinocr-<version>-data-any.tar.gz`, holding
 >   `models/` + the in-package `manifest.json` + `checksums.txt` (a `data` package uses those
 >   instead of `<product>.json`, §6.3). They are never copied into a language package —
@@ -446,8 +446,8 @@ bare scaffold). The KylinOCR-specific behaviour:
   the host has it, else CMake's platform default — forcing Ninja made the core unbuildable on a host
   without it, which `--strict` turns into a hard failure). Requires two external deps that are **not** in
   this repo — **ONNX Runtime** (via `ONNXRUNTIME_INCLUDE_DIR` / `ONNXRUNTIME_LIBDIR`) and the
-  **KylinMask SDK** (via `KYLINMASK_DIR`, the consume-kylin-sdk contract name, else the vendored
-  `vendor/kylinmask` link materialized by `scripts/pull-kylinmask.py`). When it is absent the step
+  **KylinMask SDK** (the app-owned `vendor/kylinmask` link materialized by
+  `scripts/pull-kylinmask.py`, or an explicit `--kylinmask-dir` build argument). When it is absent the step
   **skips locally and fails under
   `--strict`** (`_missing_core_dep()`): the core is a declared deliverable, so CI must not go green
   without it while a developer keeps the convenience skip. On a provisioned machine it produces
@@ -471,12 +471,11 @@ bare scaffold). The KylinOCR-specific behaviour:
   (`build/<p>/<c>/pkg/kylinocr-<version>-python-any.tar.gz`) from `wrappers/python/`, validated with
   `py_compile` + a module import against the STAGED copy. No models (same single-owner rule).
   It is a **pure-Python** binding — no compiled
-  extension — so the native libs are not bundled; consumers unpack the tarball and point
-  `KYLIN_OCR_LIB_DIR` at a per-platform
-  core asset (the same source-only contract as `dart-any`, see the adopted contract above). `test`
+  extension — so the native libs are not bundled; consumers unpack the per-platform
+  core asset next to the package or under `<version>/lib/<os>-<arch>/` (the same
+  source-only contract as `dart-any`, see the adopted contract above). `test`
   always runs the structural compile + import, and additionally runs an ABI smoke when
-  `KYLIN_OCR_LIB_DIR` holds a `libkylin_ocr.*` (an existing-but-empty directory stays on the
-  structural tier; libs present but unloadable fail the step).
+  the app-owned stage holds a `libkylin_ocr.*` (libs present but unloadable fail the step).
 - **`swift`.** Assembles the thin SwiftPM **source** package
   (`build/<p>/<c>/pkg/kylinocr-<version>-swift-any.tar.gz`) from `wrappers/swift/`, validated on the
   STAGED copy with `swift package dump-package` (manifest
@@ -523,9 +522,9 @@ python3 scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock
 
 `kyart install` resolves the CLI itself (`--kylinartifacts-dir` > `KYLINARTIFACTS_DIR` >
 `$KYLIN_OPC_DIR/KylinArtifacts` > a one-off clone into `build/.cache/kylinartifacts`), sha256-verifies
-the package and links it at the gitignored `vendor/kylinmask/`; `build.py` then finds it through
-**`KYLINMASK_DIR`** (the consume-kylin-sdk contract name) — this wins over the vendor link. Do **not** clone the
-KylinArtifacts git repo or hand-copy a binary.
+the package and links it at the gitignored `vendor/kylinmask/`; `build.py` resolves that
+app-owned link directly. Multi-slice CI rows may pass `--kylinmask-dir <root>` explicitly.
+Do **not** clone the KylinArtifacts git repo or hand-copy a binary.
 
 **The store is private, so the pull needs credentials — and that is a CI contract, not an
 afterthought.** The tooling reads `GITHUB_TOKEN` (GitHub-mirror release assets, via `gh`) and

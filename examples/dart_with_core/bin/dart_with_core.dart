@@ -156,8 +156,8 @@ Future<int> _run(List<String> args) async {
     lib = DynamicLibrary.open(libPath);
   } catch (e) {
     stderr.writeln('error: failed to load $libPath ($e). '
-        'Check the runtime library lookup note in README.md '
-        '(DYLD_LIBRARY_PATH if the ONNX Runtime dependency is unresolved).');
+        'Check the runtime library lookup note in README.md; the staged bundle '
+        'must carry its private dependencies beside the core.');
     return _exitError;
   }
 

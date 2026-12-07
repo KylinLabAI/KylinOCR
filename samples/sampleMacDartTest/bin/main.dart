@@ -65,22 +65,17 @@ class _OcrAggregate {
 // ---------------------------------------------------------------- loader
 
 // The Dart VM's `DynamicLibrary.open` uses a restricted Windows DLL search
-// order, so a dependency such as `onnxruntime.dll` that only lives on PATH is
-// not resolved for the core DLL. Pre-loading it by its full path registers the
-// module in the process, after which the core's import resolves normally.
+// order, so a dependency such as `onnxruntime.dll` beside the core is not
+// resolved for the core DLL. Pre-loading it from the app-owned --lib-dir by
+// full path registers the module in the process, after which the core's import
+// resolves normally. PATH is never scanned as a module locator.
 final List<DynamicLibrary> _preloaded = <DynamicLibrary>[];
 
 void _preloadRuntimeDependencies(String libDir) {
   if (!Platform.isWindows) return;
   // 1) ONNX Runtime: the core DLLs import it by bare name, and the Dart VM
-  // does not search PATH for such imports.
+  // does not search the app-owned stage for such imports.
   final candidates = <String>[if (libDir.isNotEmpty) _joinPath(libDir, 'onnxruntime.dll')];
-  final path = Platform.environment['PATH'] ?? '';
-  for (final directory in path.split(';')) {
-    if (directory.isNotEmpty) {
-      candidates.add(_joinPath(directory, 'onnxruntime.dll'));
-    }
-  }
   for (final candidate in candidates) {
     if (!File(candidate).existsSync()) continue;
     try {

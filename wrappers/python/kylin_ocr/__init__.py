@@ -9,16 +9,18 @@ marshals native types and bridges lifecycle over ``libkylin_ocr`` /
 ``core/local/RotationDetect/PaddleDetect/cls/include/kylin_cls.h``.
 
 The native libraries are platform-specific and published as separate
-per-platform assets (``kylinocr-<ver>-<os>-<arch>.tar.gz``). Set
-``KYLIN_OCR_LIB_DIR`` to the directory holding ``libkylin_ocr.{so,dylib,dll}``,
-``libkylin_cls.{so,dylib,dll}``, ``libkylin_det.{so,dylib,dll}`` and
-``libkylin_rec.{so,dylib,dll}`` before calling the API, or drop the libs
-next to this package / under a ``lib/`` subdir.
+per-platform assets (``kylinocr-<ver>-<os>-<arch>.tar.gz``). This binding
+resolves them from the application package (``<version>/lib/<os>-<arch>/``),
+the package directory, or the in-repo app-owned stage
+(``build/<os>-<arch>/<config>/stage/lib``). Use ``set_lib_dir()`` for an
+explicit in-process override; no module-location environment variable is
+required.
 """
 
 import ctypes
 import os
 import platform
+from pathlib import Path
 
 __all__ = [
     "KylinOcr", "KylinCls", "KylinDet", "KylinRec",
@@ -27,7 +29,7 @@ __all__ = [
     "set_lib_dir", "KylinCloud", "last_cloud_error", "cloud_available",
 ]
 
-_LIB_DIR = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
+_LIB_DIR = ""
 _libs = {"kylin_ocr": None, "kylin_cls": None,
          "kylin_det": None, "kylin_rec": None, "kylin_cloud": None}
 
@@ -78,6 +80,14 @@ def _store_slug():
     return "linux-" + arch
 
 
+def _repo_stage_dirs():
+    """App-owned build stage candidates used by in-repo tests and samples."""
+    repo = Path(__file__).resolve().parent.parents[2]
+    slug = _store_slug()
+    configs = ("release", "debug", "relwithdebinfo", "minsizerel", "asan", "tsan")
+    return [repo / "build" / slug / config / "stage" / "lib" for config in configs]
+
+
 def _find_lib(name):
     names = [n.format(name=name) for n in _LIB_NAMES]
     bases = []
@@ -89,6 +99,7 @@ def _find_lib(name):
     # <version>/lib/<slug>/ — i.e. ../../lib/<slug> from the package directory.
     bases.append(os.path.normpath(
         os.path.join(here, "..", "..", "lib", _store_slug())))
+    bases.extend(str(directory) for directory in _repo_stage_dirs())
     bases.append(here)
     bases.append(os.path.join(here, "lib"))
     for base in bases:
@@ -96,9 +107,9 @@ def _find_lib(name):
             path = os.path.join(base, filename)
             if os.path.exists(path):
                 return path
-    # Nothing on disk: hand the system loader a bare name so it can search
-    # DYLD_LIBRARY_PATH / LD_LIBRARY_PATH / PATH — `os.path.exists` cannot see
-    # that path. `_load` turns a failure into our own message.
+    # Nothing on disk: hand the platform loader a bare name so it can use its
+    # standard search path (`os.path.exists` cannot see that path). `_load`
+    # turns a failure into our own message.
     return names[0]
 
 
@@ -109,8 +120,8 @@ def _load(name):
             _libs[name] = ctypes.CDLL(path)
         except OSError as exc:
             raise RuntimeError(
-                "cannot load lib%s (%s) — set KYLIN_OCR_LIB_DIR to the directory "
-                "holding lib%s: %s" % (name, path, name, exc))
+                "cannot load lib%s (%s) — install the core slice beside the package "
+                "or build it into the app-owned stage: %s" % (name, path, exc))
     return _libs[name]
 
 

@@ -65,7 +65,7 @@ class GeneratorTestCase(unittest.TestCase):
                 "residue": [], "fixture_skips": [],
             }],
         })
-        self.write("score--device:ios-sim.json", {
+        self.write("score--device%3Aios-sim.json", {
             "summary": {"raw": {"cer": 0.2}}, "dataset_version": "ds-1"})
         self.write("pins.json", {"platform.os": "darwin",
                                  "device.id": "iphone-17"})
@@ -145,10 +145,10 @@ class FailClosedTests(GeneratorTestCase):
     def test_mixed_dataset_versions_are_rejected(self):
         self.valid_evidence()
         payload = json.loads(
-            (self.evidence / "score--device:ios-sim.json")
+            (self.evidence / "score--device%3Aios-sim.json")
             .read_text(encoding="utf-8"))
         payload["dataset_version"] = "ds-2"
-        self.write("score--device:ios-sim.json", payload)
+        self.write("score--device%3Aios-sim.json", payload)
         code, _, err = self.run_cli()
         self.assertEqual(code, 1)
         self.assertIn("mixes dataset versions", err)

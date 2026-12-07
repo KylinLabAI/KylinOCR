@@ -45,12 +45,38 @@ const Summary = koffi.struct('KylinOcrSummary', {
   struct_size: 'uint32_t', fields: 'uint32_t', usage_tokens: 'int64_t',
 });
 
-function resolve(libDir, base) {
-  const names = process.platform === 'win32'
+function libraryNames(base) {
+  return process.platform === 'win32'
     ? [`${base}.dll`, `lib${base}.dll`]
     : process.platform === 'darwin'
       ? [`lib${base}.dylib`, `${base}.dylib`]
       : [`lib${base}.so`, `${base}.so`];
+}
+
+function platformSlug() {
+  const os = process.platform === 'win32' ? 'windows'
+    : process.platform === 'darwin' ? 'darwin' : 'linux';
+  const arch = process.arch === 'arm64' || process.arch === 'aarch64' ? 'arm64' : 'x64';
+  return `${os}-${arch}`;
+}
+
+function defaultLibDir() {
+  // Package-owned native slice first, then the in-repo app-owned build stage.
+  const assembled = path.join(__dirname, '..', '..', 'lib', platformSlug());
+  if (fs.existsSync(assembled)) return assembled;
+  const repo = path.join(__dirname, '..', '..', '..');
+  const buildRoot = path.join(repo, 'build', platformSlug());
+  for (const config of ['release', 'debug', 'relwithdebinfo', 'minsizerel', 'asan', 'tsan']) {
+    const staged = path.join(buildRoot, config, 'stage', 'lib');
+    if (fs.existsSync(staged)) return staged;
+  }
+  const local = path.join(__dirname, 'lib');
+  return fs.existsSync(local) ? local : '';
+}
+
+function resolve(libDir, base) {
+  const names = libraryNames(base);
+  if (!libDir) return names[0];
   for (const name of names) {
     const candidate = path.join(libDir, name);
     if (fs.existsSync(candidate)) return candidate;
@@ -66,7 +92,7 @@ class OcrError extends Error {
 }
 
 /** Load the facade and return the generic surface. */
-function createFacade(libDir = process.env.KYLIN_OCR_LIB_DIR || '') {
+function createFacade(libDir = defaultLibDir()) {
   const lib = koffi.load(resolve(libDir, 'kylin_ocr_facade'));
   const count = lib.func('int kylin_ocr_catalog_count()');
   const describe = lib.func('int kylin_ocr_catalog_describe(int, _Out_ KylinOcrDescriptor*)');

@@ -152,9 +152,13 @@ class CaseListTests(unittest.TestCase):
                             "approved_count": 1},
                 "dataset_coverage": {"covered": 1, "selected": 1},
             }), encoding="utf-8")
+            catalog = tmp / "catalog.json"
+            catalog.write_text(json.dumps(benchmark_report.DEFAULT_CATALOG),
+                               encoding="utf-8")
             out = tmp / "run"
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 code = benchmark_report.main(["--conformance", str(conformance),
+                                              "--catalog", str(catalog),
                                               "--output-dir", str(out)])
             self.assertEqual(code, 0)
             report_path = next(out.rglob("benchmark-report.json"))
@@ -592,12 +596,12 @@ class TierBNodeDesktopCellTest(unittest.TestCase):
         native = _github_jobs(self._read(".github/workflows/release.yml"))["build-native"]
         commands = _fold_commands(native)
         # `--strict` turns "koffi is not installed" into a hard failure, so a row
-        # that claims node must install it (and export where it lives) first — and
-        # before the gate runs, or the install is useless.
+        # that claims node must install it into the wrapper's own node_modules
+        # first — and before the gate runs, or the install is useless.
         self.assertRegex(commands, r"""npm\s+(?:ci|install)\b[^\n]*koffi""",
                          "the node cell needs koffi installed")
-        self.assertIn("NODE_PATH=$DEPS/node_modules", commands,
-                      "the installed koffi must be resolvable from the wrapper")
+        self.assertIn("wrappers/node", commands,
+                      "koffi must be installed where the wrapper resolves it")
         self.assertLess(commands.index("koffi"), commands.index("build.py test"),
                         "koffi must be provisioned before the E2E gate runs")
         # Only node rows may pay for (and depend on) the npm step: an unconditional
@@ -769,40 +773,33 @@ class TierBJavaDesktopCellTest(unittest.TestCase):
         self.assertTrue((sample / "run.sh").is_file(), "%s/run.sh" % sample)
         self.assertTrue((sample / "run.cmd").is_file(), "%s/run.cmd" % sample)
 
-    def test_runners_bind_the_declared_runtime(self):
-        # The harness names the ONNX Runtime the sample must bind; without it the
-        # Windows loader answers with System32's Windows-ML build (API 1..17).
+    def test_runners_bind_the_declared_runtime_from_stage(self):
+        # No module-location variable may decide which ONNX Runtime the JVM
+        # binds. The harness supplies --lib-dir; the wrapper resolves from it.
         build = self._read("scripts/build.py")
-        self.assertIn('if lang == "java"', build)
-        self.assertIn('env["KYLIN_ORT_LIBDIR"] = str(onnx_opt[0])', build)
+        self.assertNotIn("KYLIN_ORT_LIBDIR", build)
 
         sample = SDK_ROOT / "samples" / self._sample_dir()
         cmd = (sample / "run.cmd").read_text(encoding="utf-8")
         sh = (sample / "run.sh").read_text(encoding="utf-8")
         for text, name in ((cmd, "run.cmd"), (sh, "run.sh")):
-            self.assertIn("KYLIN_ORT_LIBDIR", text, name)
-            self.assertIn("-Dkylin.ocr.runtime.lib=", text, name)
+            self.assertNotIn("KYLIN_ORT_LIBDIR", text, name)
+            self.assertNotIn("kylin.ocr.runtime.lib", text, name)
             # A crash log landing in the repo tree is a hygiene violation, so the
             # runners aim the JVM's error file at the temp dir.
             self.assertIn("-XX:ErrorFile=", text, name)
-        self.assertIn("onnxruntime.dll", cmd, "run.cmd binds the Windows spelling")
-        self.assertRegex(sh, r"libonnxruntime\.dylib libonnxruntime\.so onnxruntime\.dll")
-        # `if defined A if exist B (x) else (y)` binds `else` to the INNER if: with A
-        # unset, cmd skips the whole statement and the sample "passes" running nothing.
-        # The nested `if` may only ASSIGN the flag; dispatch happens afterwards.
-        nested = [line for line in cmd.splitlines()
-                  if line.startswith("if defined KYLIN_ORT_LIBDIR if exist")]
-        self.assertEqual(len(nested), 1)
-        self.assertRegex(nested[0], r' set "PRELOAD=',
-                         "the nested `if` must only assign the flag")
-        self.assertEqual(len([line for line in cmd.splitlines()
-                              if line.startswith('java "')]), 2,
-                         "exactly one invocation per branch")
-        self.assertIn("if defined PRELOAD goto with_preload", cmd,
-                      "dispatch must not depend on a parenthesized else-block")
-        # The resolved flag must actually reach the JVM, in both runners.
-        self.assertIn('"%PRELOAD%"', cmd)
-        self.assertIn('${PRELOAD:+"$PRELOAD"}', sh)
+        self.assertIn("%*", cmd, "run.cmd passes --lib-dir through")
+        self.assertIn('"$@"', sh, "run.sh passes --lib-dir through")
+
+        wrapper = self._read(
+            "wrappers/java/src/main/java/tech/kylinlab/kylin/ocr/KylinOcr.java")
+        self.assertIn("preloadDeclaredRuntime(resolved)", wrapper)
+        self.assertIn("private static void preloadDeclaredRuntime(String libDir)",
+                      wrapper)
+        self.assertIn("runtimeFileNames()", wrapper)
+        self.assertIn('"onnxruntime.dll"', wrapper)
+        self.assertNotIn("System.getenv", wrapper,
+                         "the wrapper must not resolve modules from the environment")
 
     def test_wrapper_dispatches_the_argument_array(self):
         wrapper = self._read(
@@ -816,7 +813,7 @@ class TierBJavaDesktopCellTest(unittest.TestCase):
         self.assertIn("System.load", code)
         self.assertIn('"kylin.ocr.runtime.lib"', code)
         # The preload is useless unless it resolves BEFORE the core is loaded.
-        self.assertLess(code.index("preloadDeclaredRuntime();"),
+        self.assertLess(code.index("preloadDeclaredRuntime(resolved);"),
                         code.index('SymbolLookup.libraryLookup(findLib("kylin_ocr"'),
                         "the declared runtime must bind before the core is opened")
 

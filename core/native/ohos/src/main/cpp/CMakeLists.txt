@@ -74,9 +74,6 @@ set_target_properties(onnxruntime PROPERTIES
 )
 
 # --- KylinMask HarmonyOS NEXT (log redaction; the core's only external dep) ---
-if(NOT DEFINED KYLINMASK_OHOS_DIR AND DEFINED ENV{KYLINMASK_OHOS_DIR})
-    set(KYLINMASK_OHOS_DIR "$ENV{KYLINMASK_OHOS_DIR}")
-endif()
 if(NOT DEFINED KYLINMASK_OHOS_DIR)
     message(FATAL_ERROR
         "KYLINMASK_OHOS_DIR must point to the KylinMask HarmonyOS NEXT root "

@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Thin Python (ctypes) binding for the KylinOCR native OCR core"
 requires-python = ">=3.8"
 # Native libs (libkylin_ocr / libkylin_cls) are platform-specific assets shipped
-# separately as kylinocr-<ver>-<os>-<arch>.tar.gz; point KYLIN_OCR_LIB_DIR at them.
+# separately as kylinocr-<ver>-<os>-<arch>.tar.gz and resolved from the app-owned
+# package/stage directory; no module-location environment variable is required.
 dependencies = []
 
 [tool.setuptools]

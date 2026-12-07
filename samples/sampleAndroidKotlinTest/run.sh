@@ -9,7 +9,6 @@
 # Env:
 #   KYLIN_CORE_DIR          staged android-arm64 core (include/kylin/**, lib/*.so)
 #   KYLIN_ORT_DIR           onnxruntime-android root (headers/ + jni/arm64-v8a/)
-#   KYLIN_KYLINMASK_DIR     kylinmask android SDK (include/ + lib/arm64-v8a/)
 #   KYLIN_E2E_MODELS        model root  (default ../../core/local/models)
 #   KYLIN_E2E_FIXTURES      derived .rgb fixtures
 #   KYLIN_REPORT_DIR        where test mode copies kotlin.json (required for `test`)
@@ -44,8 +43,9 @@ ARGS=(
 if [ -n "${KYLIN_ORT_DIR:-}" ]; then
   ARGS+=("-Pkylin.ort.dir=$(cd "$KYLIN_ORT_DIR" && pwd)")
 fi
-if [ -n "${KYLIN_KYLINMASK_DIR:-}" ]; then
-  ARGS+=("-Pkylin.kylinmask.dir=$(cd "$KYLIN_KYLINMASK_DIR" && pwd)")
+MASK="../../vendor/kylinmask"
+if [ -d "$MASK" ]; then
+  ARGS+=("-Pkylin.kylinmask.dir=$(cd "$MASK" && pwd)")
 fi
 
 if [ "$MODE" = "build" ]; then

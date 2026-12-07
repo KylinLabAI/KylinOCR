@@ -401,21 +401,28 @@ class KylinOcrBindings {
   /// shape the legacy Option-B vendored layout produced) so a fat package still works,
   /// and returns null when the package root cannot be resolved (the platform
   /// loader search path is then used).
-  static Future<String?> resolveLibDir() async {
+  static Future<String?> resolveLibDir() async => resolveLibDirSync();
+
+  /// Synchronous variant for the facade constructor. Package-relative only;
+  /// no environment lookup is involved.
+  static String? resolveLibDirSync() {
     try {
-      final uri = await Isolate.resolvePackageUri(Uri.parse('package:kylin_ocr/'));
+      final uri = Isolate.resolvePackageUriSync(Uri.parse('package:kylin_ocr/'));
       if (uri == null) return null;
       final root = uri.toFilePath();
       // 1) assembled version root (A′)
       final assembled =
           p.normalize(p.join(root, '..', '..', 'lib', _storeSlug()));
       if (Directory(assembled).existsSync()) return assembled;
-      // 2) legacy Option-B staging inside the package
+      // 2) in-repo app-owned build stage
+      for (final config in const ['release', 'debug', 'relwithdebinfo', 'minsizerel', 'asan', 'tsan']) {
+        final staged = p.normalize(
+            p.join(root, '..', '..', '..', 'build', _storeSlug(), config, 'stage', 'lib'));
+        if (Directory(staged).existsSync()) return staged;
+      }
+      // 3) legacy Option-B staging inside the package
       final osKey = switch (Abi.current()) {
         Abi.macosX64 || Abi.macosArm64 || Abi.iosArm64 || Abi.iosX64 => 'macos',
-        // Both desktop Linux and Android ship .so and are staged under `linux`
-        // by the legacy Option-B staging step (Python reports "Linux" on Android), so
-        // they share the same subdirectory to keep the staged path aligned.
         Abi.linuxX64 ||
         Abi.linuxArm64 ||
         Abi.androidArm64 ||

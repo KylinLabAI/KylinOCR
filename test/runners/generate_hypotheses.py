@@ -15,13 +15,12 @@ recognized block, pages joined in label page order) for every executable
 non-cloud descriptor, ready for:
   score_ocr.py --hypothesis-dir <dir> --hypothesis-suffix .<implementation>.txt
 
-Environment: KYLIN_OCR_LIB_DIR (staged core lib), KYLIN_OCR_MODEL_DIR (model
-root for the facade's localAi descriptors) follow the release-report contract;
-explicit env values always win, and an unset KYLIN_OCR_LIB_DIR falls back to
-the host-native staged core build like release_performance.py. On Windows the
-runner preloads the pinned ORT 1.28.0 DLL from the canonical dev-tools install;
-KYLIN_OCR_ORT_LIBDIR (or the ONNXRUNTIME_LIBDIR build-time alias) overrides that
-directory when a system ORT would otherwise win the loader race.
+Environment: KYLIN_OCR_MODEL_DIR (model root for the facade's localAi
+descriptors) follows the release-report contract. The native core is resolved
+from the app-owned stage or installed package by the wrapper; no module-location
+variable is read. On Windows the runner preloads the same pinned ORT DLL from
+that app-owned bundle before the facade is imported, so a system ORT cannot win
+the loader race; a missing DLL is a named error.
 """
 import argparse
 import importlib.util
@@ -58,9 +57,13 @@ def main(argv=None):
         rp.preload_ort_runtime()
     except rp.ReportError as exc:
         raise SystemExit(f"pinned ORT preload failed: {exc}") from exc
-    os.environ.setdefault("KYLIN_OCR_LIB_DIR", str(rp._staged_lib_dir()))
     if str(SDK_ROOT / "wrappers" / "python") not in sys.path:
         sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))
+    from kylin_ocr import set_lib_dir  # noqa: PLC0415 - wrapper after sys.path setup
+    staged = rp._staged_lib_dir()
+    chosen = staged if rp._facade_lib_present(staged) else rp._installed_wrapper_lib_dir()
+    if chosen is not None:
+        set_lib_dir(str(chosen))
 
     # The same fail-closed approved-dataset gate release_performance uses.
     intake = rp._module("kylinocr_dataset_intake", HERE / "dataset_intake.py")

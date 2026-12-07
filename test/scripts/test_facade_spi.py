@@ -3,13 +3,15 @@
 
 import ctypes
 import os
+import platform
 import sys
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIB_DIR = Path(os.environ.get("KYLIN_OCR_LIB_DIR", "") or
-               REPO_ROOT / "build" / "windows-x64" / "release" / "stage" / "lib")
+_arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+_os = {"Darwin": "darwin", "Linux": "linux"}.get(platform.system(), "windows")
+LIB_DIR = REPO_ROOT / "build" / (_os + "-" + _arch) / "release" / "stage" / "lib"
 
 OK = 0
 INVALID_ARGUMENT = 1

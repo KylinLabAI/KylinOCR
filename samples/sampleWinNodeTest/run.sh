@@ -1,13 +1,12 @@
 #!/bin/sh
-# Run the Node.js consumer sample. ONE koffi install serves both the wrapper and
-# this sample: Node resolves `require('koffi')` upward from either directory, so
-# install it once at the REPO ROOT (`npm install koffi` there) and both resolve
-# it. An out-of-tree install works too via NODE_PATH. No build output is written
-# to the repo.
+# Run the Node.js consumer sample. koffi belongs to wrappers/node and the
+# sample requires that wrapper, so Node resolves it from wrappers/node_modules.
+# No NODE_PATH or other module-location export is needed; no build output is
+# written to the repo.
 set -eu
 cd "$(dirname "$0")"
-if ! node -e "require('koffi')" >/dev/null 2>&1; then
-  echo "sampleWinNodeTest: koffi is not installed. Run \`npm install\` in the REPO ROOT or set NODE_PATH." >&2
+if ! node -e "require.resolve('koffi', { paths: [require('path').resolve('../../wrappers/node')] })" >/dev/null 2>&1; then
+  echo "sampleWinNodeTest: koffi is missing. Run \`npm install --prefix wrappers/node koffi\`." >&2
   exit 2
 fi
 exec node main.js "$@"

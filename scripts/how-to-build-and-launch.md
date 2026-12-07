@@ -26,13 +26,17 @@ python3 scripts/pull-kylinmask.py
 
 This runs `kyart install` and links the verified package at the gitignored `vendor/kylinmask/`. Do not clone KylinArtifacts or copy a binary by hand.
 
-The core build resolves its external dependencies through these environment variables:
+The core build still uses build-time toolchain variables for ONNX Runtime:
 
 | Variable | Purpose | Fallback used by CMake |
 |---|---|---|
 | `ONNXRUNTIME_INCLUDE_DIR` | ONNX Runtime headers | `${ONNXRUNTIME_LIBDIR}/../include` |
 | `ONNXRUNTIME_LIBDIR` | ONNX Runtime libraries | CMake's default search path |
-| `KYLINMASK_DIR` | KylinMask SDK root (wins over `vendor/kylinmask`) | — |
+
+KylinMask is an app-owned module: `scripts/build.py` resolves the gitignored
+`vendor/kylinmask` link by default and accepts an explicit `--kylinmask-dir`
+build argument for multi-slice CI. No module-location environment variable is
+required by build, test, samples or installers.
 
 ---
 
@@ -69,7 +73,7 @@ What each language runs:
 
 - `cpp` — there is no unit-test suite; the smoke test is a successful core build.
 - `dart` — `flutter analyze` + `flutter test` in `wrappers/dart/`.
-- `python` — byte-compile plus an import smoke test; the native-library smoke tier needs `KYLIN_OCR_LIB_DIR` and is skipped when it is unset.
+- `python` — byte-compile plus an import smoke test; the native-library smoke tier runs when the app-owned `build/<platform>/release/stage/lib` holds the core.
 
 Use `--dry-run` on any subcommand to print the commands without side effects.
 
@@ -121,8 +125,8 @@ Packaged assets land in `build/dist/` and are renamed by asset name: `kylinocr-<
 - **Producible slugs:** `darwin-arm64`, `darwin-x64`, `ios-arm64`, `android-arm64`, `windows-x64`, `linux-x64`, `ohos-arm64`.
 - **Python command name:** the examples use `python3`. On Windows, substitute `python` or `py -3` if `python3` is not on `PATH`.
 - **C++ demo (macOS/Linux):** from `examples/core_only_cpp/`, compile with `g++ main.cpp -o cls_demo -I../../build/<platform>/release/stage/include/kylin/cls -I../../build/<platform>/release/stage/include/kylin/ocr -L../../build/<platform>/release/stage/lib -lkylin_ocr -lkylin_cls`, then run `./cls_demo <path-to-raw-rgb> [<cls-model.onnx>]`.
-- **C++ demo (Windows):** the repo documents no MSVC variant. Use an equivalent MSVC invocation (`cl`, `/I`, `/LIBPATH:`) against `build/<platform>/release/stage/`, and run the produced `.exe` with that `lib` directory on `PATH`.
-- **Runtime library lookup (macOS/Linux):** if the staged libraries are not on the loader path, add `-Wl,-rpath,$PWD/../../build/<platform>/release/stage/lib` when linking the C++ demo. On macOS, you can also set `DYLD_LIBRARY_PATH` to the staged `lib` directory plus the ONNX Runtime library directory when running the Dart demo.
+- **C++ demo (Windows):** the repo documents no MSVC variant. Use an equivalent MSVC invocation (`cl`, `/I`, `/LIBPATH:`) against `build/<platform>/release/stage/`, copy the staged DLLs from `lib/` beside the produced `.exe`, and run it directly. Never use `PATH` to locate the module.
+- **Runtime library lookup (macOS/Linux):** link the C++ demo with `-Wl,-rpath,$PWD/../../build/<platform>/release/stage/lib`; the published stage already carries its private dependencies with `@loader_path` (macOS) or `$ORIGIN` (Linux), so no loader-path environment variable is needed.
 - **Mobile cores:** `ios-arm64` needs Xcode, `android-arm64` needs the NDK, and `ohos-arm64` needs the HarmonyOS SDK.
 
 ---

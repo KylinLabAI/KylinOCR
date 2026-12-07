@@ -72,34 +72,23 @@ MAX_RESULTS = 256
 _DLL_DIRECTORY_HANDLES = []
 
 
-def configure_windows_loader():
-    """Make the ONNX Runtime handed over on PATH visible to the loader.
+def configure_windows_loader(lib_dir):
+    """Register the app-owned stage with the Windows loader.
 
     Windows 11 ships its own `onnxruntime.dll` in System32 (Windows ML, API 17)
-    and the loader prefers System32 over PATH, so a 1.28-built core would bind
-    the wrong runtime and every engine creation fails. `scripts/build.py` solves
-    this for the cpp sample with an app-local copy; the script runner has no
-    application directory of its own, so the DLL directories declared on PATH
-    are registered explicitly (user dirs are searched before System32).
+    and the loader prefers System32, so a 1.28-built core would bind the wrong
+    runtime. `scripts/build.py` stages the matching runtime beside the core;
+    the script runner has no application directory of its own, so it registers
+    that explicit `--lib-dir` instead of scanning PATH.
     """
-    if os.name != "nt":
+    if os.name != "nt" or not lib_dir:
         return
-    seen = set()
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        if not directory:
-            continue
-        if not os.path.isfile(os.path.join(directory, "onnxruntime.dll")):
-            continue
-        if os.path.basename(directory).lower() in ("system32", "syswow64"):
-            continue  # the Windows ML runtime, never the one the core targets
-        key = os.path.normcase(directory)
-        if key in seen:
-            continue
-        seen.add(key)
-        try:
-            _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(directory))
-        except OSError:
-            pass
+    if not os.path.isfile(os.path.join(lib_dir, "onnxruntime.dll")):
+        return
+    try:
+        _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(lib_dir))
+    except OSError:
+        pass
 
 
 
@@ -819,7 +808,7 @@ def main(argv=None):
     ctx.threads = args.threads
 
     # Must happen before ANY engine is created (the loader is cached at first use).
-    configure_windows_loader()
+    configure_windows_loader(ctx.lib_dir)
     kylin_ocr.set_lib_dir(ctx.lib_dir)
 
     names = ["upright", "det", "page", "line", "mri", "page_cw180"]

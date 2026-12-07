@@ -64,11 +64,10 @@ steps:
       - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
       # The per-platform asset is tarred FLAT (`lib/libkylinmask.so` at the root),
       # while build.py resolves a MOBILE slug from `lib/<slug>/` — normalize it
-      # into the store layout BEFORE exporting KYLINMASK_DIR.
+      # into the store layout before materializing the app-owned vendor/kylinmask root.
       - python -c "import glob, os, shutil, sys, tarfile; fs = glob.glob('vendor-kylinmask-ohos/kylinmask-*-ohos-arm64.tar.gz'); sys.exit('ohos kylinmask tarball missing') if not fs else None; d = 'vendor-kylinmask-ohos/pkg'; tarfile.open(fs[0]).extractall(d); l = os.path.join(d, 'lib'); t = os.path.join(l, 'ohos-arm64'); os.makedirs(t, exist_ok=True); [shutil.move(os.path.join(l, n), os.path.join(t, n)) for n in os.listdir(l) if os.path.isfile(os.path.join(l, n))]"
       - if not exist "vendor-kylinmask-ohos\pkg\lib\ohos-arm64\libkylinmask.so" cmd /c "echo kylinmask ohos-arm64 slice not normalized into lib\ohos-arm64 & exit /b 1"
-      - set "KYLINMASK_DIR=%CD%\vendor-kylinmask-ohos\pkg"
-      - set "KYLINMASK_OHOS_DIR=%CD%\vendor-kylinmask-ohos\pkg"
+      - python -c "import os, shutil; d='vendor/kylinmask'; (os.unlink(d) if os.path.islink(d) else shutil.rmtree(d, ignore_errors=True)); shutil.copytree('vendor-kylinmask-ohos/pkg', d, dirs_exist_ok=True)"
       # ── ONNX Runtime (OpenHarmony) — the core's other hard link dep ───────────
       # The core CMake reads ONNXRUNTIME_LIBDIR + ONNXRUNTIME_INCLUDE_DIR; the
       # NAPI bridge CMake reads ONNXRUNTIME_OHOS_DIR, so all three are exported
