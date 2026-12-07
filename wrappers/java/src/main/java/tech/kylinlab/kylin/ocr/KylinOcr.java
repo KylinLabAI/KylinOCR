@@ -107,21 +107,22 @@ public final class KylinOcr implements AutoCloseable {
     private final MethodHandle hRecDestroy;
     private final MethodHandle hRecLastError;
 
-    /** Opens the native libraries from {@code libDir} (or the loader search path). */
+    /** Opens the native libraries from {@code libDir} (or package/app-owned paths). */
     public KylinOcr(String libDir) {
-        preloadDeclaredRuntime();
+        String resolved = (libDir == null || libDir.isEmpty()) ? defaultLibDir() : libDir;
+        preloadDeclaredRuntime(resolved);
         this.arena = Arena.ofShared();
-        this.ocrLib = SymbolLookup.libraryLookup(findLib("kylin_ocr", libDir), arena);
+        this.ocrLib = SymbolLookup.libraryLookup(findLib("kylin_ocr", resolved), arena);
         SymbolLookup cls = null;
         try {
-            cls = SymbolLookup.libraryLookup(findLib("kylin_cls", libDir), arena);
+            cls = SymbolLookup.libraryLookup(findLib("kylin_cls", resolved), arena);
         } catch (RuntimeException ignore) {
             // Rotation disabled — graceful, like the other wrappers.
         }
         this.clsLib = cls;
         // det/rec are required modules: a missing library must fail loudly.
-        this.detLib = SymbolLookup.libraryLookup(findLib("kylin_det", libDir), arena);
-        this.recLib = SymbolLookup.libraryLookup(findLib("kylin_rec", libDir), arena);
+        this.detLib = SymbolLookup.libraryLookup(findLib("kylin_det", resolved), arena);
+        this.recLib = SymbolLookup.libraryLookup(findLib("kylin_rec", resolved), arena);
 
         hCreate = downcall("kylin_ocr_create",
                 FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS,
@@ -194,21 +195,36 @@ public final class KylinOcr implements AutoCloseable {
      * The core links ONNX Runtime as a load-time dependency, so the OS loader picks
      * the first module named {@code onnxruntime.dll} it finds — which on Windows is
      * often NOT the build the core was compiled against: Windows 11 ships one in
-     * System32 (Windows ML), and the process search order puts the executable's own
-     * directory and System32 ahead of PATH. That build answers the core's
-     * {@code OrtGetApi(28)} with "only API 1..17 supported", and the core then dereferences
-     * a null API table and kills the JVM inside native code. Loading the exact file
-     * this build was made against, by absolute path, registers it under the same module
-     * name first, so every later import binds to it. Opt-in and host-provided:
-     * {@code -Dkylin.ocr.runtime.lib=<absolute path to onnxruntime.dll|.dylib|.so>}.
-     * Unset by default, so a host whose loader already finds the right runtime is
-     * unaffected.
+     * System32 (Windows ML). Loading the staged file from the resolved app-owned
+     * bundle by absolute path registers it under the same module name first, so
+     * every later import binds to it. {@code -Dkylin.ocr.runtime.lib=...} remains
+     * an optional diagnostic override; no environment variable is consulted.
      */
-    private static void preloadDeclaredRuntime() {
-        String path = System.getProperty("kylin.ocr.runtime.lib", "").trim();
-        if (!path.isEmpty()) {
-            System.load(java.nio.file.Path.of(path).toAbsolutePath().toString());
+    private static void preloadDeclaredRuntime(String libDir) {
+        String override = System.getProperty("kylin.ocr.runtime.lib", "").trim();
+        if (!override.isEmpty()) {
+            System.load(java.nio.file.Path.of(override).toAbsolutePath().toString());
+            return;
         }
+        if (libDir == null || libDir.isEmpty()) {
+            return;
+        }
+        for (String name : runtimeFileNames()) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(libDir, name);
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                System.load(candidate.toAbsolutePath().toString());
+                return;
+            }
+        }
+    }
+
+    /** Platform spellings of the ONNX Runtime module declared in the contract. */
+    private static String[] runtimeFileNames() {
+        if (OS_NAME.contains("win")) {
+            return new String[] { "onnxruntime.dll" };
+        }
+        return new String[] { OS_NAME.contains("mac")
+                ? "libonnxruntime.dylib" : "libonnxruntime.so" };
     }
 
     /** Platform spellings for a logical library name, e.g. {@code kylin_ocr}. */
@@ -221,6 +237,35 @@ public final class KylinOcr implements AutoCloseable {
         return new String[] { "lib" + base + ext, base + ext };
     }
 
+    private static String storeSlug() {
+        String os = OS_NAME.contains("win") ? "windows"
+                : OS_NAME.contains("mac") ? "darwin" : "linux";
+        String archName = System.getProperty("os.arch", "").toLowerCase();
+        String arch = archName.contains("aarch64") || archName.contains("arm64") ? "arm64" : "x64";
+        return os + "-" + arch;
+    }
+
+    /** Package-relative and in-repo stage candidates; never an environment variable. */
+    private static String defaultLibDir() {
+        try {
+            java.nio.file.Path source = java.nio.file.Path.of(
+                    KylinOcr.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            java.nio.file.Path base = java.nio.file.Files.isDirectory(source) ? source : source.getParent();
+            if (base == null) return "";
+            String slug = storeSlug();
+            java.nio.file.Path packaged = base.resolveSibling("lib").resolve(slug);
+            if (java.nio.file.Files.isDirectory(packaged)) return packaged.toString();
+            for (java.nio.file.Path cursor = base; cursor != null; cursor = cursor.getParent()) {
+                java.nio.file.Path staged = cursor.resolve("build").resolve(slug)
+                        .resolve("release").resolve("stage").resolve("lib");
+                if (java.nio.file.Files.isDirectory(staged)) return staged.toString();
+            }
+        } catch (Exception ignore) {
+            // Fall through to the platform loader.
+        }
+        return "";
+    }
+
     private static java.nio.file.Path findLib(String base, String dir) {
         String[] names = libFileNames(base);
         if (dir != null) {
@@ -230,7 +275,7 @@ public final class KylinOcr implements AutoCloseable {
             }
         }
         // Not staged locally: hand the loader the platform filename so it can
-        // search its own path (PATH / DYLD_LIBRARY_PATH / LD_LIBRARY_PATH).
+        // use its standard search path.
         return java.nio.file.Path.of(names[0]);
     }
 

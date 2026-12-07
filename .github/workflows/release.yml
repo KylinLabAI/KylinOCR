@@ -304,10 +304,13 @@ jobs:
             python3 "$KA_DIR/scripts/kyart.py" pull --product kylinmask --platform "$PLAT" \
               --out "vendor-kylinmask-$PLAT"
             python3 -c "import glob, tarfile; fs = glob.glob('vendor-kylinmask-$PLAT/kylinmask-*-$PLAT.tar.gz'); tarfile.open(fs[0]).extractall('vendor-kylinmask-$PLAT/pkg')"
-            echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor-kylinmask-$PLAT/pkg"  >> "$GITHUB_ENV"
+            # TODO-038: materialize the target slice at the app-owned path the
+            # build resolver reads; no module-location env var is exported.
+            rm -rf vendor/kylinmask
+            mkdir -p vendor/kylinmask
+            cp -a "vendor-kylinmask-$PLAT/pkg/." vendor/kylinmask/
           else
             python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
-            echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
           fi
       # NO `continue-on-error` ON PURPOSE: `--strict` exists so CI can never be
       # "green but missing pieces", and `build.py` makes a missing core dependency FATAL
@@ -342,8 +345,8 @@ jobs:
       # this plan forbids.
       # Plan §7 P5-C (`node`): the sample's only non-preinstalled dependency is the
       # `koffi` FFI addon, which ships prebuilt per platform (no compiler needed).
-      # Install it OUTSIDE the checkout and export NODE_PATH so `require('koffi')`
-      # resolves from the wrapper without dropping npm output into the repo tree.
+      # Install it into the wrapper's own (gitignored) node_modules so
+      # `require('koffi')` resolves without NODE_PATH or any other export.
       # Pin the EXACT version measured on windows-x64 (2026-11-08, 15/0/0/3 n/a):
       # floating the range would let a later 3.x change the evidence silently.
       # Conditional on the row declaring node: a row that does not claim the cell
@@ -352,10 +355,8 @@ jobs:
         if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'node') }}
         shell: bash
         run: |
-          DEPS="$RUNNER_TEMP/kylin-node-deps"
-          mkdir -p "$DEPS"
-          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
-          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+          npm install --prefix wrappers/node --no-save --no-audit --no-fund \
+            --loglevel=error "koffi@3.3.7"
       # Plan §7 P5-F (`java`): the sample drives the wrapper, and the wrapper targets
       # the FINAL Panama/FFM API (`java.lang.foreign`, JEP 454) — it compiles with
       # `javac --release 22` only. The hosted images carry a JDK 21, which is too old,
@@ -603,7 +604,6 @@ jobs:
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
-          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
       # `--strict` needs the sample runner to exist; only `build` produces it.
       - name: Build the cpp sample (scripts/build.py build)
         env:

@@ -21,7 +21,7 @@ pub mod facade;
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use kylin_ocr_sys::{KylinTextBox, LoadError, OCR_TEXT_CAPACITY};
 use kylin_ocr_sys::{ClsApi, DetApi, DynLib, KylinOcrResult, OcrApi, RecApi};
@@ -453,33 +453,15 @@ fn clamp_count(count: i32, capacity: usize) -> usize {
     count.clamp(0, capacity as i32) as usize
 }
 
-/// Register the directories that carry `onnxruntime.dll` with the Windows loader.
+/// Register the app-owned directory that carries `onnxruntime.dll` with the loader.
 ///
-/// This is the same fix the Python / Go / Node samples carry: `PATH` alone ranks
-/// below System32, and System32's ONNX Runtime is a different API version.
+/// `PATH` is never scanned: System32 carries a different ONNX Runtime API
+/// version, and the consumer's stage is the only module locator.
 fn register_loader_dirs(lib_dir: &Path) {
     #[cfg(windows)]
     {
-        let mut seen: Vec<String> = Vec::new();
-        let mut candidates: Vec<PathBuf> = vec![lib_dir.to_path_buf()];
-        if let Some(path) = std::env::var_os("PATH") {
-            candidates.extend(std::env::split_paths(&path));
-        }
-        for entry in candidates {
-            if entry.as_os_str().is_empty() {
-                continue;
-            }
-            let key = entry.to_string_lossy().to_lowercase();
-            if seen.contains(&key) {
-                continue;
-            }
-            let system_dir = key.ends_with("\\windows\\system32")
-                || key.ends_with("\\windows\\syswow64");
-            seen.push(key);
-            if system_dir || !entry.join("onnxruntime.dll").is_file() {
-                continue;
-            }
-            let _ = kylin_ocr_sys::add_dll_directory(&entry);
+        if lib_dir.join("onnxruntime.dll").is_file() {
+            let _ = kylin_ocr_sys::add_dll_directory(lib_dir);
         }
     }
     #[cfg(not(windows))]

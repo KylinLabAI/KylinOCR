@@ -151,11 +151,11 @@ class ReleasePerformanceTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
                                           "KYLIN_TOOLCHAIN": "",
                                           "KYLIN_DEVICE": "",
-                                          "KYLIN_OCR_LIB_DIR": "",
                                           "CC": "stub-cc"}):
             with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
                 with mock.patch.object(rp.subprocess, "run", side_effect=probe_stub):
-                    report = self._run(auto=True)
+                    with mock.patch.object(rp, "preload_ort_runtime"):
+                        report = self._run(auto=True)
         self.assertEqual(report["pins"]["core"], "0.1.0")
         self.assertEqual(report["pins"]["device"],
                          f"host/{platform.system().lower()}/{rp._host_arch()}")
@@ -171,13 +171,14 @@ class ReleasePerformanceTests(unittest.TestCase):
         (fake_staged / f"libkylin_ocr_facade{'.dylib' if platform.system() == 'Darwin' else '.so'}").write_bytes(b"")
         with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
                                           "KYLIN_TOOLCHAIN": "",
-                                          "KYLIN_DEVICE": "",
-                                          "KYLIN_OCR_LIB_DIR": ""}):
+                                          "KYLIN_DEVICE": ""}):
             with mock.patch.object(rp, "_staged_lib_dir", return_value=fake_staged):
                 with mock.patch.object(rp, "_local_toolchain",
                                        return_value="stub compiler 1.0"):
                     overrides, sources = rp.auto_configure()
                 self.assertEqual(overrides["KYLIN_CORE_VERSION"], "0.1.0")
+                self.assertNotIn("KYLIN_OCR_LIB_DIR", overrides,
+                                 "native core must not be injected through the environment")
                 self.assertEqual(os.environ["KYLIN_CORE_VERSION"], "",
                                  "auto_configure must not leak derived pins into os.environ")
                 self.assertEqual(sources["KYLIN_CORE_VERSION"], "repo:VERSION")
@@ -233,8 +234,7 @@ class ReleasePerformanceTests(unittest.TestCase):
     def test_auto_without_lib_does_not_build_unless_requested(self):
         with mock.patch.dict(os.environ, {"KYLIN_CORE_VERSION": "",
                                           "KYLIN_TOOLCHAIN": "",
-                                          "KYLIN_DEVICE": "",
-                                          "KYLIN_OCR_LIB_DIR": ""}):
+                                          "KYLIN_DEVICE": ""}):
             with mock.patch.object(rp, "_staged_lib_dir",
                                    return_value=self.root / "missing"):
                 with mock.patch.object(rp, "_installed_wrapper_lib_dir",
@@ -411,70 +411,64 @@ class OrtPreloadTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
 
-    def test_posix_keeps_existing_behaviour(self):
+    def test_posix_ignores_module_directories(self):
+        dll = self.root / "onnxruntime.dll"
+        dll.write_bytes(b"stub")
         with mock.patch.object(rp.platform, "system", return_value="Darwin"):
-            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: str(self.root / "missing")}):
+            with mock.patch.object(rp, "_staged_lib_dir", return_value=self.root):
                 rp.preload_ort_runtime()
 
-    def test_set_but_missing_dll_fails_closed(self):
+    def test_missing_staged_dll_fails_closed(self):
         with mock.patch.object(rp.platform, "system", return_value="Windows"):
-            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: str(self.root / "missing")}):
-                with self.assertRaises(rp.ReportError) as caught:
-                    rp.preload_ort_runtime()
-        self.assertIn(rp.ORT_LIBDIR_ENV, str(caught.exception))
+            with mock.patch.object(rp, "_staged_lib_dir",
+                                   return_value=self.root / "missing"):
+                with mock.patch.object(rp, "_facade_lib_present",
+                                       return_value=True):
+                    with self.assertRaises(rp.ReportError) as caught:
+                        rp.preload_ort_runtime()
+        self.assertIn("app-owned bundle", str(caught.exception))
+        self.assertIn("onnxruntime.dll", str(caught.exception))
 
     @unittest.skipUnless(sys.platform.startswith("win"),
                          "ctypes.WinDLL and add_dll_directory are Windows-only")
-    def test_pinned_dll_is_loaded_by_absolute_path(self):
+    def test_staged_dll_is_loaded_and_module_env_is_ignored(self):
         dll = self.root / "onnxruntime.dll"
         dll.write_bytes(b"stub")
+        injected = self.root / "injected"
+        injected.mkdir()
+        (injected / "onnxruntime.dll").write_bytes(b"wrong")
         with mock.patch.object(rp.platform, "system", return_value="Windows"):
-            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: "",
-                                              rp.ORT_LIBDIR_ALIAS: str(self.root)}):
-                with mock.patch.object(rp.os, "add_dll_directory") as add_dir:
-                    with mock.patch("ctypes.WinDLL") as win_dll:
-                        rp.preload_ort_runtime("t" * 32)
+            with mock.patch.object(rp, "_staged_lib_dir", return_value=self.root):
+                with mock.patch.object(rp, "_facade_lib_present",
+                                       return_value=True):
+                    with mock.patch.dict(os.environ, {
+                            "KYLIN_OCR_ORT_LIBDIR": str(injected),
+                            "ONNXRUNTIME_LIBDIR": str(injected)}):
+                        with mock.patch.object(rp.os, "add_dll_directory") as add_dir:
+                            with mock.patch("ctypes.WinDLL") as win_dll:
+                                rp.preload_ort_runtime("t" * 32)
         add_dir.assert_called_once_with(str(self.root.resolve()))
         win_dll.assert_called_once_with(str(dll.resolve()))
 
-    def test_missing_pinned_default_fails_closed(self):
-        with mock.patch.object(rp.platform, "system", return_value="Windows"):
-            with mock.patch.dict(os.environ, {rp.ORT_LIBDIR_ENV: "",
-                                              rp.ORT_LIBDIR_ALIAS: ""}):
-                with mock.patch.object(rp, "ORT_LIBDIR_DEFAULT",
-                                       self.root / "missing"):
-                    with self.assertRaises(rp.ReportError) as caught:
-                        rp.preload_ort_runtime()
-        self.assertIn(rp.ORT_VERSION, str(caught.exception))
-        self.assertIn(rp.ORT_LIBDIR_ENV, str(caught.exception))
-
     @unittest.skipUnless(sys.platform.startswith("win"),
                          "ctypes.WinDLL and add_dll_directory are Windows-only")
-    def test_windows_default_pin_and_explicit_override(self):
-        self.assertEqual(rp.ORT_VERSION, "1.28.0")
-        default = self.root / "default"
-        explicit = self.root / "explicit"
-        default.mkdir()
-        explicit.mkdir()
-        (default / "onnxruntime.dll").write_bytes(b"stub")
-        (explicit / "onnxruntime.dll").write_bytes(b"stub")
+    def test_installed_bundle_is_used_when_stage_has_no_facade(self):
+        installed = self.root / "installed"
+        installed.mkdir()
+        dll = installed / "onnxruntime.dll"
+        dll.write_bytes(b"stub")
         with mock.patch.object(rp.platform, "system", return_value="Windows"):
-            with mock.patch.object(rp, "ORT_LIBDIR_DEFAULT", default):
-                with mock.patch.object(rp.os, "add_dll_directory"):
-                    with mock.patch("ctypes.WinDLL") as win_dll:
-                        with mock.patch.dict(os.environ,
-                                             {rp.ORT_LIBDIR_ENV: "",
-                                              rp.ORT_LIBDIR_ALIAS: ""}):
-                            rp.preload_ort_runtime()
-                        win_dll.assert_called_once_with(
-                            str((default / "onnxruntime.dll").resolve()))
-                        win_dll.reset_mock()
-                        with mock.patch.dict(os.environ,
-                                             {rp.ORT_LIBDIR_ENV: str(explicit),
-                                              rp.ORT_LIBDIR_ALIAS: ""}):
-                            rp.preload_ort_runtime()
-                        win_dll.assert_called_once_with(
-                            str((explicit / "onnxruntime.dll").resolve()))
+            with mock.patch.object(rp, "_staged_lib_dir",
+                                   return_value=self.root / "stage"):
+                with mock.patch.object(rp, "_facade_lib_present",
+                                       return_value=False):
+                    with mock.patch.object(rp, "_installed_wrapper_lib_dir",
+                                           return_value=installed):
+                        with mock.patch.object(rp.os, "add_dll_directory") as add_dir:
+                            with mock.patch("ctypes.WinDLL") as win_dll:
+                                rp.preload_ort_runtime()
+        add_dir.assert_called_once_with(str(installed.resolve()))
+        win_dll.assert_called_once_with(str(dll.resolve()))
 
 
 class ComparisonTests(unittest.TestCase):

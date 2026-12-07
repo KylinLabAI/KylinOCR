@@ -65,6 +65,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILD_ROOT = REPO_ROOT / "build"
 CACHE_ROOT = BUILD_ROOT / ".cache"
 DIST_ROOT = BUILD_ROOT / "dist"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import module_contract  # noqa: E402  (the committed module table is the SSoT)
+
+# Explicit CLI root for the KylinMask binary package. Never an environment
+# variable: a build must resolve modules from the app-owned tree or an explicit
+# build argument, not from whatever a shell happens to export.
+KYLINMASK_ROOT_OVERRIDE = None
 # OutputFolder §2: build-machine tools that exist only while cross-compiling live
 # under build/host/<config>/{obj,bin} — never in a second top-level root.
 HOST_ROOT = BUILD_ROOT / "host"
@@ -545,7 +552,7 @@ JS_LITE_STORE_TOKEN = "wasm"
 # The wasm32 core `js-lite` wraps: the Emscripten glue plus the module binary the
 # binding instantiates from `loadLibrary(dir)` (wrappers/js-lite/index.js WASM_ASSETS).
 # Consumed through one explicit contract — a prebuilt core directory — exactly like
-# KYLINMASK_DIR is for the native core. Nothing in this repo PRODUCES it (plan R-10),
+# KYLINMASK_ROOT is for the native core. Nothing in this repo PRODUCES it (plan R-10),
 # so an unset/incomplete directory is the normal state and is recorded, not faked.
 WASM_CORE_ENV = "KYLIN_WASM_CORE_DIR"
 WASM_CORE_ASSETS = ("kylin_ocr.js", "kylin_ocr.wasm")
@@ -1275,24 +1282,21 @@ def ensure_layout(platform_slug, config):
 
 
 def _resolve_kylinmask_opt():
-    """Non-failing KylinMask resolver. Returns the SDK root Path or None.
+    """Non-failing KylinMask resolver. Returns the package root Path or None.
 
-    Order: the consume-kylin-sdk CONTRACT name `KYLINMASK_DIR` (the binary package
-    root) → the vendored link `vendor/kylinmask` populated by `scripts/pull-kylinmask.py`
-    (`kyart install`). The resolved root is handed to CMake as `-DKYLINMASK_DIR=`.
-    Does NOT auto-pull (network-dependent, belongs to an explicit caller) — the cpp
-    step turns None into `skip [lang]` locally and a hard failure under `--strict`.
+    The source is either the explicit `--kylinmask-dir` build argument (used by
+    multi-slice CI rows) or the app-owned `vendor/kylinmask` link materialized by
+    `scripts/pull-kylinmask.py` / `kyart install`. The result is handed to CMake
+    as the `KYLINMASK_ROOT` cache variable. No module-location environment
+    variable participates. Does NOT auto-pull: the cpp step turns None into
+    `skip [lang]` locally and a hard failure under `--strict`.
     """
-    for var in ("KYLINMASK_DIR",):
-        env = os.environ.get(var, "").strip()
-        if env and Path(env).is_dir():
-            root = Path(env)
-            # A stale export must not SHADOW a freshly pulled `vendor/kylinmask`: only
-            # accept a dir that actually looks like a package root, otherwise keep
-            # looking (the CMake `FATAL_ERROR` would otherwise be the first symptom).
-            if (root / "include").is_dir() or (root / "lib").is_dir():
-                return root
-            log("  cpp: %s=%s holds neither include/ nor lib/ — ignoring it" % (var, root))
+    if KYLINMASK_ROOT_OVERRIDE is not None:
+        root = KYLINMASK_ROOT_OVERRIDE
+        if root.is_dir():
+            return root
+        log("  cpp: --kylinmask-dir=%s is not a directory" % root)
+        return None
     vendor = REPO_ROOT / "vendor" / "kylinmask"
     if vendor.is_dir():
         return vendor
@@ -1453,7 +1457,7 @@ def cpp_mobile_toolchain(platform_slug):
     # scope: the cross toolchains restrict find_library/find_path to their sysroot
     # (CMAKE_FIND_ROOT_PATH_MODE_*=ONLY), so the externally-provided ONNX Runtime /
     # KylinMask packages (outside the sysroot) would never resolve. BOTH lets the
-    # HINTS we pass (ONNXRUNTIME_LIBDIR / KYLINMASK_DIR) be searched too. This is
+    # HINTS we pass (ONNXRUNTIME_LIBDIR / KYLINMASK_ROOT) be searched too. This is
     # a mobile-wide requirement, not a single-branch pin (B7).
     find_mode = [
         "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH",
@@ -1540,12 +1544,12 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     CMake's `lib/*` glob can only resolve the requested ABI (never a sibling
     slug).
 
-    The shared CMakeLists globs `${KYLINMASK_DIR}/lib/*`; pointing it at the
+    The shared CMakeLists globs `${KYLINMASK_ROOT}/lib/*`; pointing it at the
     vendor tree would let find_library pick whichever slug dir lists first
     (e.g. android-arm64 while building ios-arm64 — or while building the
     darwin-x64 host, which is how the multi-slice package first surfaced this).
     We copy ONLY `lib/<platform_slug>/` + `include/` into a fresh staging root
-    and return its path (the caller exports KYLINMASK_DIR to it before
+    and return its path (the caller exports KYLINMASK_ROOT to it before
     configuring). A flat/legacy package (no `lib/<slug>/`) is returned
     unchanged; the caller's dependency check reports a genuinely missing slice.
     """
@@ -1663,7 +1667,8 @@ def assemble_python_package(root, version):
     `wrappers/python/` (build caches excluded).
     The native core libs are deliberately NOT embedded here — they are separate
     per-platform assets (`<product>-<version>-<os>-<arch>.tar.gz`) and the consumer
-    sets `KYLIN_OCR_LIB_DIR` to point at the assembled `lib/<os>-<arch>/` directory.
+    resolves the assembled `lib/<os>-<arch>/` directory from the package or the
+    app-owned stage, never from a module-location environment variable.
     The ONNX models are NOT embedded: they have exactly ONE owner, the
     `-data-any` package (`assemble_data_package`).
     Then validates the STAGED copy with `py_compile` + a module import (local,
@@ -2350,7 +2355,7 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
         _missing_core_dep(
             "KylinMask SDK",
             "run `python3 scripts/pull-kylinmask.py` (kyart install), or point "
-            "KYLINMASK_DIR at a package root holding "
+            "KYLINMASK_ROOT at a package root holding "
             "include/kylinmask.hpp + lib/", strict)
         return
     # Scope the KylinMask slice to the requested platform so the core CMake's
@@ -2420,9 +2425,9 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
         "-DCMAKE_INSTALL_PREFIX=" + str(stage_dir),
         "-DONNXRUNTIME_LIBDIR=" + onnx_libdir,
         "-DONNXRUNTIME_INCLUDE_DIR=" + onnx_incdir,
-        "-DKYLINMASK_DIR=" + str(km),
+        "-DKYLINMASK_ROOT=" + str(km),
         # `find_library()` / `find_path()` cache their results, so re-pointing
-        # KYLINMASK_DIR while keeping `obj/` would otherwise keep the PREVIOUS
+        # KYLINMASK_ROOT while keeping `obj/` would otherwise keep the PREVIOUS
         # slice's absolute paths and silently link the wrong platform (the
         # multi-slice defect this scoping exists to fix). Drop the cached hits
         # on every configure — the names are the CMakeLists' cache variables
@@ -2430,8 +2435,24 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
         "-UKYLINMASK_LIB", "-UKYLINMASK_INCLUDE",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     ]
+    # Multi-config generators (Visual Studio / Xcode) append the config name to
+    # CMAKE_RUNTIME_OUTPUT_DIRECTORY unless the per-config variables are set too.
+    # The module contract records one flat `bin/` materialization path, so pin
+    # every config to it instead of staging from whichever config directory the
+    # generator happens to create.
+    for output_cfg in ("DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL"):
+        configure += [
+            "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_" + output_cfg + "=" + str(root / "bin"),
+            "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_" + output_cfg + "=" + str(root / "bin"),
+            "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY_" + output_cfg + "=" + str(root / "lib"),
+        ]
     if arch:
         configure.append("-DCMAKE_OSX_ARCHITECTURES=" + arch)
+    if platform_slug.startswith("linux"):
+        # TODO-038: the installed core must resolve its private dependencies
+        # from the app-owned stage/lib, never from a shell's LD_LIBRARY_PATH.
+        configure.append("-DCMAKE_INSTALL_RPATH=$ORIGIN")
+        configure.append("-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=FALSE")
     sanitizer = sanitizer_flag(config, platform_slug)
     if sanitizer:
         configure.append("-DKYLIN_SANITIZE=" + sanitizer)
@@ -2442,6 +2463,7 @@ def build_cpp_core_slice(platform_slug, config, strict, root=None):
     # slice is self-contained (relative ids, bundled runtime deps).
     if platform_slug in ("darwin-x64", "darwin-arm64"):
         _fix_darwin_rpaths(stage_dir, km, onnx_libdir)
+    stage_declared_modules(root, platform_slug, km, onnx_libdir)
     log("%s=%s" % (ENVVAR, root / "lib"))
 
 
@@ -2492,6 +2514,40 @@ def kotlin_ort_root():
     return root_dir, None
 
 
+def _ohos_ort_candidates(ort_root):
+    """Candidate order MUST match core/native/ohos CMake's ONNXRUNTIME_LIB search."""
+    return (
+        ort_root / "libs" / "arm64-v8a" / "libonnxruntime.so",
+        ort_root / "lib" / "arm64-v8a" / "libonnxruntime.so",
+        ort_root / "lib" / "ohos-arm64" / "libonnxruntime.so",
+        ort_root / "lib" / "libonnxruntime.so",
+    )
+
+
+def _ohos_ort_so(ort_root):
+    """Return the slice CMake will actually link, or None when none exists."""
+    return next((path for path in _ohos_ort_candidates(ort_root)
+                 if path.is_file()), None)
+
+
+def _verify_ohos_ort_digest(ort_root):
+    """Verify every present OHOS ORT slice before it is linked or packaged.
+
+    Checking all candidates closes the multi-layout loophole: a tampered copy
+    that CMake does not select today must not survive into a later build.
+    """
+    present = [path for path in _ohos_ort_candidates(ort_root) if path.is_file()]
+    if not present:
+        return None
+    for source in present:
+        try:
+            module_contract.verify_expected_digest(
+                "onnxruntime", "ohos-arm64", source)
+        except (OSError, ValueError) as exc:
+            fail("ohos-arm64: %s" % exc)
+    return present[0]
+
+
 def ohos_ort_root():
     """ONNX Runtime-OHOS root for the NAPI bridge build.
 
@@ -2505,6 +2561,7 @@ def ohos_ort_root():
         if Path(env_dir).is_dir():
             # TODO-011: the NAPI bridges and the HAR both ship this runtime.
             _check_runtime_version("ohos-arm64", env_dir, "")
+            _verify_ohos_ort_digest(Path(env_dir))
             return Path(env_dir), None
         return None, "ONNXRUNTIME_OHOS_DIR=%s is not a directory" % env_dir
     incdir = os.environ.get("ONNXRUNTIME_INCLUDE_DIR", "").strip()
@@ -2515,6 +2572,7 @@ def ohos_ort_root():
         lib = Path(libdir)
         if lib == root_dir / "lib" and lib.is_dir() and any(lib.glob("libonnxruntime.so")):
             _check_runtime_version("ohos-arm64", str(root_dir), "")
+            _verify_ohos_ort_digest(root_dir)
             return root_dir, None
     return None, ("ONNXRUNTIME_OHOS_DIR not set (and ONNXRUNTIME_LIBDIR/INCLUDE_DIR do "
                   "not carry the OHOS root layout: ONNX Runtime under lib/ + include/)")
@@ -2558,7 +2616,7 @@ def build_kotlin_wrapper_aar(root, strict):
         problems.append(ort_why)
     km = _resolve_kylinmask_opt()
     if km is None or not (km / "lib" / "android-arm64" / "libkylinmask.so").is_file():
-        problems.append("KylinMask android-arm64 slice missing (set KYLINMASK_DIR, or pull it "
+        problems.append("KylinMask android-arm64 slice missing (set KYLINMASK_ROOT, or pull it "
                         "via kyart/pull-kylinmask.py into vendor/kylinmask: lib/android-arm64)")
     if problems:
         if strict:
@@ -2613,7 +2671,7 @@ def build_ohos_napi_bridges(root, strict):
         or (km / "lib" / "arm64-v8a" / "libkylinmask.so").is_file()
         or (km / "lib" / "libkylinmask.so").is_file())
     if not has_mask:
-        problems.append("KylinMask OHOS slice missing (set KYLINMASK_DIR to the pulled "
+        problems.append("KylinMask OHOS slice missing (set KYLINMASK_ROOT to the pulled "
                         "store slice: lib/ohos-arm64/libkylinmask.so)")
     if problems:
         if strict:
@@ -2623,7 +2681,6 @@ def build_ohos_napi_bridges(root, strict):
     build_dir = root / "obj" / "arkts"
     napi_env = {
         "ONNXRUNTIME_OHOS_DIR": str(ort_root),
-        "KYLINMASK_OHOS_DIR": str(km),
     }
     # One KylinMask root, whichever layout the store/PACKAGING slice carries — the
     # CMake candidates search lib/<abi>, libs/<abi>, lib/ohos-arm64 and the flat lib/.
@@ -2656,8 +2713,8 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                   gradle-build the Android wrapper AAR inputs (TODO-006); arkts →
                   CMake-build the OHOS NAPI bridges (TODO-006).
     `test`   cpp → no unit suite (smoke = successful build); dart → flutter analyze + test;
-             python → py_compile + module import, plus a KYLIN_OCR_LIB_DIR ABI smoke
-             when the directory actually holds the native libs.
+             python → py_compile + module import, plus a staged-bundle ABI smoke
+             when the app-owned stage actually holds the native libs.
     `version` is the SAME v-prefixed version `package` / `publish` use (Engine §4.3).
     """
     if lang == "cpp":
@@ -2719,7 +2776,7 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                     tempfile.gettempdir(), "KylinOCR", "pycache")}
             # Structural tier — no native lib needed. A module import performs no
             # dlopen, so this runs on EVERY host and is the check that catches
-            # module-level breakage in CI, where KYLIN_OCR_LIB_DIR is usually unset.
+            # module-level breakage in CI, where no native core is staged.
             run([sys.executable, "-m", "py_compile",
                  str(pkg / "kylin_ocr" / "__init__.py")], cwd=pkg,
                 env=pycache_env)
@@ -2728,9 +2785,10 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                  "import kylin_ocr\n"
                  "print('python import: ok (native libs loaded lazily)')\n"
                  % str(pkg)], cwd=pkg, env=pycache_env)
-            # Functional ABI smoke — only when the native libs are actually
-            # resolvable: KYLIN_OCR_LIB_DIR must HOLD a native core (e.g. the
-            # built core's bin/), not merely point at an existing directory.
+            # Functional ABI smoke — only when the app-owned stage actually
+            # holds a native core. No module-location environment variable is
+            # read: the wrapper discovers the same stage-relative path, so the
+            # gate proves the clean-environment contract.
             # CMake prefixes `lib` everywhere except Windows, where the artifacts
             # are `kylin_ocr.dll` / `kylin_cls.dll`, so probe both spellings.
             # Libs present but unloadable is a real failure: reported under one
@@ -2739,13 +2797,15 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
             # snippet below force-loads each — so run the smoke as soon as
             # EITHER artifact is present; a directory holding only one of them is
             # a broken core and the load of the missing half fails the smoke.
-            lib_dir = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
-            has_ocr = bool(lib_dir) and Path(lib_dir).is_dir() and any(
-                any(Path(lib_dir).glob(pat)) for pat in ("libkylin_ocr.*",
-                                                         "kylin_ocr.*"))
-            has_cls = bool(lib_dir) and Path(lib_dir).is_dir() and any(
-                any(Path(lib_dir).glob(pat)) for pat in ("libkylin_cls.*",
-                                                         "kylin_cls.*"))
+            stage_lib = root / "stage" / "lib"
+            if platform_slug == "any" and not stage_lib.is_dir():
+                stage_lib = (BUILD_ROOT / resolve_platform(None, False)
+                             / config / "stage" / "lib")
+            lib_dir = str(stage_lib)
+            has_ocr = stage_lib.is_dir() and any(
+                stage_lib.glob(pat) for pat in ("libkylin_ocr.*", "kylin_ocr.*"))
+            has_cls = stage_lib.is_dir() and any(
+                stage_lib.glob(pat) for pat in ("libkylin_cls.*", "kylin_cls.*"))
             if has_ocr or has_cls:
                 smoke = (
                     "import sys; sys.path.insert(0, " + repr(str(pkg)) + ")\n"
@@ -2767,8 +2827,8 @@ def run_step(lang, phase, root, platform_slug, config, version, strict):
                          "load (see the reason above); the structural compile "
                          "passed" % lib_dir)
             else:
-                log("  python: native libs not present (set KYLIN_OCR_LIB_DIR to "
-                    "smoke-test the ABI) — structural compile + import passed")
+                log("  python: native libs not present in %s — structural compile "
+                    "+ import passed" % lib_dir)
             return
         return
     if lang in ("rust", "go", "node"):
@@ -3121,6 +3181,28 @@ def _fix_darwin_rpaths(stage_dir, km_root, onnx_libdir):
         % (len(core_libs), bundled or "nothing"))
 
 
+def stage_declared_modules(root, platform_slug, km_root, onnx_libdir):
+    """Copy contract-declared runtime modules into the app-owned stage/lib.
+
+    Darwin already bundles its private dependencies via `_fix_darwin_rpaths`;
+    Windows needs the KylinMask and ONNX Runtime DLLs beside the consumer so the
+    app-local copy beats System32's unrelated ONNX Runtime; ELF needs both beside
+    the core so `$ORIGIN` can resolve them without a loader-path variable.
+    """
+    if DRY_RUN or not (platform_slug.startswith("linux")
+                       or platform_slug.startswith("windows")):
+        return
+    stage_dir = root / "stage"
+    if not onnx_libdir or not Path(onnx_libdir).is_dir():
+        fail("%s: ONNX Runtime lib dir %s is not a directory; the staged core "
+             "cannot be self-contained" % (platform_slug, onnx_libdir))
+    try:
+        module_contract.stage_modules(stage_dir, platform_slug, root / "bin",
+                                      km_root, onnx_libdir=onnx_libdir)
+    except (FileNotFoundError, ValueError) as exc:
+        fail("%s: module staging failed: %s" % (platform_slug, exc))
+
+
 SAMPLE_CPP_DIR = "sampleLinuxCppTest"
 
 # Plan §4.5: `sample<Platform><Lang>Test`, one runner per language. A sample is
@@ -3264,7 +3346,7 @@ def sample_toolchain_problem(lang, platform_slug):
                                cwd=str(REPO_ROOT / "wrappers" / "node"),
                                check=False, capture_output=True)
         if probe.returncode != 0:
-            return "koffi is not installed (run `npm install koffi` or set NODE_PATH)"
+            return "koffi is not installed (run `npm install` in wrappers/node)"
     if lang == "js-lite":
         # The sample's first action is to instantiate the wasm32 core; without it the
         # runner exits 2 with the blocker text and writes no report. Reporting the
@@ -3357,8 +3439,6 @@ def mobile_env(root, platform_slug):
     }
     for source, target in (("ONNXRUNTIME_ANDROID_DIR", "KYLIN_ORT_DIR"),
                            ("ONNXRUNTIME_IOS_DIR", "KYLIN_ORT_DIR"),
-                           ("KYLINMASK_ANDROID_DIR", "KYLIN_KYLINMASK_DIR"),
-                           ("KYLINMASK_IOS_DIR", "KYLIN_KYLINMASK_DIR"),
                            ("OHOS_SDK_ROOT", "KYLIN_OHOS_SDK")):
         if os.environ.get(source):
             env[target] = os.environ[source]
@@ -3526,14 +3606,22 @@ def build_cpp_sample(root, platform_slug, config, strict):
     sample_bin = sample_build / "bin"
     if platform_slug.startswith("windows"):
         # Windows 11 ships its own onnxruntime.dll in System32 (Windows ML, API
-        # 17). The loader prefers System32 over PATH, so a 1.28-built core would
-        # bind the wrong runtime. App-local copy wins over System32.
-        onnx_opt = _resolve_onnx_opt(platform_slug)
-        if onnx_opt and onnx_opt[0]:
-            runtime_dll = Path(onnx_opt[0]) / "onnxruntime.dll"
-            if runtime_dll.is_file():
-                sample_bin.mkdir(parents=True, exist_ok=True)
-                copy2(runtime_dll, sample_bin / "onnxruntime.dll")
+        # 17), and the loader searches the executable directory before any
+        # externally injected path. Stage EVERY contract-declared DLL beside
+        # the sample executable so the app-local bundle is complete; PATH is
+        # never used as a module locator.
+        staged_lib = stage_dir / "lib"
+        sample_bin.mkdir(parents=True, exist_ok=True)
+        names = []
+        for module_id in ("kylinmask", "kylinocr-core", "onnxruntime"):
+            names.extend(module_contract.native_file_names(module_id,
+                                                           platform_slug))
+        for name in names:
+            source = staged_lib / name
+            if not source.is_file() or source.stat().st_size == 0:
+                fail("sample: declared module %s missing from %s" % (
+                    name, staged_lib))
+            copy2(str(source), str(sample_bin / name))
     log("  sample: %s" % (sample_bin / sample_name))
     return sample_bin
 
@@ -3752,16 +3840,16 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
         cmd += ["--compare-with", str(peer)]
     if strict:
         cmd.append("--strict")
-    # ONNX Runtime is an external runtime dependency of the staged core; the
-    # harness prepends this directory to the loader path for the runner. C15 is
-    # the case that proves a PACKAGED asset does not need this help.
+    # ONNX Runtime is an external runtime dependency of the staged core. The
+    # harness records this directory only as runtime-version evidence; module
+    # loading itself uses the app-owned --lib-dir bundle. C15 proves a PACKAGED
+    # asset needs no such evidence at all.
     onnx_opt = _resolve_onnx_opt(platform_slug)
     if onnx_opt and onnx_opt[0]:
         cmd += ["--loader-dir", str(onnx_opt[0])]
-    # KylinMask is the other external runtime dependency, and on ELF it lives
-    # where the consumer installed it rather than in the stage (darwin's slice
-    # bundles it under `@loader_path` instead). Name it on the loader path so the
-    # local-stage run loads the same lib the sample was linked against.
+    # KylinMask is the other external runtime dependency. On ELF its install
+    # directory is recorded as version evidence; the staged bundle carries the
+    # actual loadable copy next to the core.
     if platform_slug.startswith("linux"):
         for directory in core_runtime_link_dirs(platform_slug):
             if onnx_opt and onnx_opt[0] and directory == str(onnx_opt[0]):
@@ -3770,17 +3858,10 @@ def run_e2e(root, platform_slug, config, strict, lang="cpp", peers=()):
     crt_dir = _windows_msvc_crt_dir()
     if crt_dir:
         cmd += ["--loader-dir", str(crt_dir)]
-    # The loader path is enough for a native process, but not for a JVM: the
-    # executable's own directory and System32 are searched before PATH, and
-    # Windows ships its own onnxruntime.dll in System32 (Windows ML). The Java
-    # runner therefore preloads the resolved runtime by absolute path, and this is
-    # where it is told which one — the same directory the loader path names.
-    # `run()` merges this onto the ambient environment, so the override is only
-    # what the java leg needs on top of it.
-    env = {}
-    if lang == "java" and onnx_opt and onnx_opt[0]:
-        env["KYLIN_ORT_LIBDIR"] = str(onnx_opt[0])
-    if run(cmd, cwd=REPO_ROOT, env=env, check=False) != 0:
+    # The Java wrapper preloads the staged runtime from the same --lib-dir
+    # every other sample receives, so no module-location environment variable
+    # is injected here.
+    if run(cmd, cwd=REPO_ROOT, check=False) != 0:
         fail("e2e: case set failed for %s/%s (see %s)" % (lang, platform_slug, outcome))
     return outcome.with_name(outcome.stem + ".raw.json")
 
@@ -3901,36 +3982,10 @@ def run_script_self_tests():
                  "any deliverable is staged" % path.name)
 
 
-def apply_stage_loader_path(platform_slug):
-    """Put the staged core's external runtime deps on the ELF loader path.
-
-    `test` loads `libkylin_*.so` from the stage in-process (the ABI-contract
-    self-test and the ctypes binding smokes) and through the samples. On ELF the
-    dynamic loader resolves the core's own `DT_NEEDED` entries via
-    LD_LIBRARY_PATH, and neither `libonnxruntime.so.1` nor `libkylinmask.so` is
-    copied into the stage (see `core_runtime_link_dirs`). Prepending them here,
-    once per `test` run, keeps every tier on the same library set. No-op off
-    Linux and when nothing was resolved.
-    """
-    if platform_slug.startswith("linux"):
-        dirs = core_runtime_link_dirs(platform_slug)
-        if dirs:
-            existing = os.environ.get("LD_LIBRARY_PATH", "")
-            # scope: requirement=LD_LIBRARY_PATH carrying the staged core's external deps
-            # scope: owning-branch=linux-x64
-            # scope: supplying-host=every host that builds linux-x64 (the CI WSL payload
-            # exports KYLINMASK_DIR and ONNXRUNTIME_LIBDIR)
-            # scope: fail-without-it=ctypes self-tests and samples cannot load
-            # libkylin_*.so ("libkylinmask.so: cannot open shared object file", pipeline #57)
-            os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(
-                dirs + ([existing] if existing else []))
-
-
 def cmd_test(args):
     """ScriptContract §2.2: per-language smoke + cross-language conformance (mandatory CI gate)."""
     check_binding_coverage()
     platform_slug = resolve_platform(args.platform, args.allow_cross)
-    apply_stage_loader_path(platform_slug)
     langs = ordered_langs(select_langs(args.lang, args.strict,
                                        platform_slug=platform_slug))
     root = ensure_layout(platform_slug, args.config)
@@ -4184,7 +4239,7 @@ def assemble_kotlin_aar(root, config, version, strict):
     if ort_root is None:
         problems.append(ort_why)
     if km is None or not (km / "lib" / "android-arm64" / "libkylinmask.so").is_file():
-        problems.append("KylinMask android-arm64 slice missing (KYLINMASK_DIR or "
+        problems.append("KylinMask android-arm64 slice missing (KYLINMASK_ROOT or "
                         "vendor/kylinmask: lib/android-arm64/libkylinmask.so)")
     if problems:
         fail("android: %s" % "; ".join(problems))
@@ -4272,7 +4327,7 @@ def assemble_arkts_har(root, config, version, strict):
     if ort_root is None:
         problems.append(ort_why)
     if km is None:
-        problems.append("KylinMask OHOS slice missing (set KYLINMASK_DIR to the pulled store slice)")
+        problems.append("KylinMask OHOS slice missing (set KYLINMASK_ROOT to the pulled store slice)")
     if not (module / "oh-package.json5").is_file():
         problems.append("%s missing — the HAR module tree has no authored manifest"
                         % (module / "oh-package.json5"))
@@ -4281,12 +4336,9 @@ def assemble_arkts_har(root, config, version, strict):
                         % (module / "src" / "main" / "cpp" / "index.d.ts"))
     if problems:
         fail("arkts: %s" % "; ".join(problems))
-    # Mirror the CMake's accepted layouts exactly (libs/<abi> then lib/<abi>, plus
-    # the store-slice and flat spellings it also accepts).
-    ort_so = next((path for path in (
-        ort_root / "lib" / "libonnxruntime.so",
-        ort_root / "libs" / "arm64-v8a" / "libonnxruntime.so",
-        ort_root / "lib" / "arm64-v8a" / "libonnxruntime.so") if path.is_file()), None)
+    # Mirror the CMake's accepted layouts exactly and enforce the contract pin
+    # on the exact slice that is packaged.
+    ort_so = _verify_ohos_ort_digest(ort_root)
     if ort_so is None:
         fail("arkts: no libonnxruntime.so under %s (expected lib/ + include/ root "
              "layout of the OHOS slice)" % ort_root)
@@ -5031,6 +5083,8 @@ def add_common(parser):
     # `.github/workflows/{ci,release}.yml` do exactly that.
     parser.add_argument("--config", default="release", choices=list(CONFIGS),
                         help="config name (OutputFolder §3.3), default release; pass it AFTER the subcommand")
+    parser.add_argument("--kylinmask-dir", default="", metavar="DIR",
+                        help="explicit app-owned KylinMask package root; defaults to vendor/kylinmask (never an env var)")
 
 
 
@@ -5323,8 +5377,10 @@ def main():
             fail("--config %s is verification-only: an instrumented build is never "
                  "packaged or published (use --config release)" % args.config)
         sanitizer_flag(args.config, platform_slug)
-    global DRY_RUN
+    global DRY_RUN, KYLINMASK_ROOT_OVERRIDE
     DRY_RUN = getattr(args, "dry_run", False)
+    explicit_root = getattr(args, "kylinmask_dir", "").strip()
+    KYLINMASK_ROOT_OVERRIDE = Path(explicit_root).resolve() if explicit_root else None
     handlers = {
         "build": cmd_build,
         "test": cmd_test,

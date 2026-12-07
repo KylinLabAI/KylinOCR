@@ -14,11 +14,11 @@ Usage:
       [--allow-cloud] [--allow-devices] --confirm-manual [--auto]
 
 With --auto, unset core/toolchain/device pins are derived from the repo VERSION,
-the local compiler and the host platform; KYLIN_OCR_LIB_DIR is discovered from
-the staged core build or installed wrapper. Add --auto-build to let a missing
-facade library trigger `scripts/build.py build` for the host platform. Explicitly
-set environment values always win; the report records the resolution source for
-every pin so provenance stays auditable.
+the local compiler and the host platform; the native core is discovered by the
+wrapper from the staged build or installed package. Add --auto-build to let a
+missing facade library trigger `scripts/build.py build` for the host platform.
+The report records the resolution source for every pin so provenance stays
+auditable; module locations never come from the environment.
 """
 from __future__ import annotations
 
@@ -49,23 +49,6 @@ MEASURED_PASSES = 5
 REGRESSION_P95_RATIO = 0.10
 REGRESSION_CER_DELTA = 0.01
 REQUIRED_ENV_PINS = ("KYLIN_CORE_VERSION", "KYLIN_TOOLCHAIN")
-ORT_LIBDIR_ENV = "KYLIN_OCR_ORT_LIBDIR"
-ORT_LIBDIR_ALIAS = "ONNXRUNTIME_LIBDIR"
-
-
-def _single_sourced_runtime_version() -> str:
-    """Read the version that scripts/build.py single-sources for the whole SDK."""
-    spec = importlib.util.spec_from_file_location(
-        "kylinocr_build_runtime", SDK_ROOT / "scripts" / "build.py")
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module.RUNTIME_VERSION
-
-
-ORT_VERSION = _single_sourced_runtime_version()
-ORT_LIBDIR_DEFAULT = (Path.home() / "dev-tools"
-                      / f"onnxruntime-win-x64-{ORT_VERSION}" / "lib")
 
 
 def _host_arch() -> str:
@@ -200,26 +183,22 @@ def auto_configure(auto_build: bool = False,
     derive("KYLIN_TOOLCHAIN", _local_toolchain, "host:compiler")
     derive("KYLIN_DEVICE", _device_pin, "host:platform")
 
-    lib_dir = os.environ.get("KYLIN_OCR_LIB_DIR", "").strip()
-    if lib_dir:
-        sources["KYLIN_OCR_LIB_DIR"] = "env"
-        if not _facade_lib_present(Path(lib_dir)):
-            raise ReportError(f"KYLIN_OCR_LIB_DIR has no facade library: {lib_dir}")
+    staged = _staged_lib_dir()
+    installed = None if _facade_lib_present(staged) else _installed_wrapper_lib_dir()
+    if _facade_lib_present(staged):
+        source = "auto:staged"
+    elif installed is not None:
+        source = "auto:installed"
+    elif auto_build:
+        build_core_for_host(trace_id or uuid.uuid4().hex)
+        source = "auto:built"
     else:
-        staged = _staged_lib_dir()
-        installed = None if _facade_lib_present(staged) else _installed_wrapper_lib_dir()
-        if _facade_lib_present(staged):
-            chosen, source = staged, "auto:staged"
-        elif installed is not None:
-            chosen, source = installed, "auto:installed"
-        elif auto_build:
-            chosen, source = build_core_for_host(trace_id or uuid.uuid4().hex), "auto:built"
-        else:
-            raise ReportError(
-                "--auto found no staged facade library; set KYLIN_OCR_LIB_DIR "
-                "or pass --auto-build to build the host core")
-        overrides["KYLIN_OCR_LIB_DIR"] = str(chosen)
-        sources["KYLIN_OCR_LIB_DIR"] = source
+        raise ReportError(
+            "--auto found no staged facade library; build the host core or pass "
+            "--auto-build to build it here")
+    # Provenance only: the wrapper resolves this path itself, so no env override
+    # is applied and a shell cannot substitute a different module.
+    sources["KYLIN_OCR_LIB_DIR"] = source
     return overrides, sources
 
 
@@ -301,38 +280,46 @@ def _utcnow() -> str:
 
 
 def preload_ort_runtime(trace_id: str | None = None) -> None:
-    """Load the pinned ORT DLL before the facade imports it (Windows only).
+    """Load the app-owned ORT DLL before the facade imports it (Windows only).
 
-    ``KYLIN_OCR_ORT_LIBDIR`` is the runner contract; the build-time
-    ``ONNXRUNTIME_LIBDIR`` alias is accepted. With neither set, Windows uses the
-    canonical pinned ``ORT_VERSION`` install from the dev-tools inventory. POSIX
-    keeps its existing behaviour. A set but missing DLL — or a missing pinned
-    default — fails closed instead of letting a system library win the race.
+    The DLL is resolved from the same app-owned bundle the facade uses: the
+    staged build first, otherwise an installed wrapper's ``lib`` directory.
+    Module-location variables and host dev-tools defaults are never consulted.
+    POSIX keeps its existing behaviour. A missing DLL fails closed instead of
+    letting a system library win the loader race.
     """
     if platform.system().lower() != "windows":
         return
-    explicit = os.environ.get(ORT_LIBDIR_ENV, "").strip()
-    alias = os.environ.get(ORT_LIBDIR_ALIAS, "").strip()
-    if explicit:
-        source, libdir = ORT_LIBDIR_ENV, explicit
-    elif alias:
-        source, libdir = ORT_LIBDIR_ALIAS, alias
+    contract = _module("kylinocr_module_contract",
+                       SDK_ROOT / "scripts" / "module_contract.py")
+    dll_name = contract.native_file_name("onnxruntime", "windows-x64")
+    staged = _staged_lib_dir()
+    if _facade_lib_present(staged):
+        candidates = [("auto:staged", staged)]
     else:
-        source, libdir = f"host:default-ort-{ORT_VERSION}", str(ORT_LIBDIR_DEFAULT)
-    dll = Path(libdir) / "onnxruntime.dll"
-    if not dll.is_file():
-        hint = (f" (set {ORT_LIBDIR_ENV})" if source.startswith("host:default")
-                else "")
-        raise ReportError(f"{source} has no onnxruntime.dll: {libdir}{hint}")
-    import ctypes
-    directory = str(Path(libdir).resolve())
-    try:
-        os.add_dll_directory(directory)
-        ctypes.WinDLL(str(dll.resolve()))
-    except (OSError, AttributeError) as exc:
-        raise ReportError(f"cannot preload pinned onnxruntime.dll: {exc}") from exc
-    _log(trace_id or uuid.uuid4().hex, "ort_preloaded", env=source,
-         directory=directory)
+        installed = _installed_wrapper_lib_dir()
+        candidates = [("auto:staged", staged)]
+        if installed is not None:
+            candidates.append(("auto:installed", installed))
+    checked = []
+    for source, lib_dir in candidates:
+        dll = Path(lib_dir) / dll_name
+        checked.append(str(dll))
+        if not dll.is_file():
+            continue
+        import ctypes
+        directory = str(Path(lib_dir).resolve())
+        try:
+            os.add_dll_directory(directory)
+            ctypes.WinDLL(str(dll.resolve()))
+        except (OSError, AttributeError) as exc:
+            raise ReportError(
+                f"cannot preload app-owned {dll_name}: {exc}") from exc
+        _log(trace_id or uuid.uuid4().hex, "ort_preloaded", source=source,
+             directory=directory)
+        return
+    raise ReportError("app-owned bundle has no %s; checked %s"
+                      % (dll_name, "; ".join(checked)))
 
 
 def _percentile(values: list[float], pct: int):
@@ -414,8 +401,8 @@ def load_catalog(catalog_fn=None) -> list[dict]:
             from kylin_ocr import facade
         except Exception as exc:
             raise ReportError(
-                "facade catalog unavailable; build the core with --lang cpp and "
-                f"set KYLIN_OCR_LIB_DIR to the staged library directory: {exc}") from exc
+                "facade catalog unavailable; build the core with --lang cpp so the "
+                f"wrapper can find the staged library directory: {exc}") from exc
         raw = facade.catalog()
     else:
         raw = catalog_fn()
@@ -970,10 +957,10 @@ def run(*, release: str, dataset_manifest: Path, output: Path, prior: Path,
                         ("--output", str(output)), ("--prior-report", str(prior))):
         if not value:
             raise ReportError(f"missing required argument: {name}")
-    preload_ort_runtime(trace_id)
     overrides, pin_sources = (
         auto_configure(auto_build=auto_build, trace_id=trace_id) if auto else ({}, {}))
     with _applied_env(overrides):
+        preload_ort_runtime(trace_id)
         return _run_with_pins(
             release=release, dataset_manifest=dataset_manifest, output=output,
             prior=prior, allow_cloud=allow_cloud, allow_devices=allow_devices,

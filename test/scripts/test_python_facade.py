@@ -19,11 +19,12 @@ _slug = {
     "Linux": "linux-x64",
 }.get(platform.system(), "windows-x64")
 stage = REPO_ROOT / "build" / _slug / "release" / "stage" / "lib"
-if not os.environ.get("KYLIN_OCR_LIB_DIR") and stage.is_dir():
-    os.environ["KYLIN_OCR_LIB_DIR"] = str(stage)
 os.environ.setdefault("KYLIN_OCR_MODEL_DIR", str(REPO_ROOT / "core" / "local" / "models"))
 
-from kylin_ocr import facade  # noqa: E402
+from kylin_ocr import facade, set_lib_dir  # noqa: E402
+
+if stage.is_dir():
+    set_lib_dir(str(stage))
 
 
 class PythonFacadeBindingTest(unittest.TestCase):

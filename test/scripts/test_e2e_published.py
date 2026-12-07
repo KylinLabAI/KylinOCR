@@ -338,5 +338,21 @@ class PublishedInputsTest(unittest.TestCase):
             self.assertIsNone(build.published_inputs())
 
 
+class CleanEnvironmentTest(unittest.TestCase):
+    def test_loader_env_never_injects_module_paths(self):
+        with mock.patch.dict(os.environ, {
+                "PATH": "/inherited",
+                "DYLD_LIBRARY_PATH": "/injected",
+                "LD_LIBRARY_PATH": "/injected",
+                "KYLIN_ORT_LIBDIR": "/injected",
+                "KYLIN_OCR_LIB_DIR": "/injected",
+                "NODE_PATH": "/injected"}, clear=False):
+            env = harness._loader_env("stage/lib", ["ort/lib", "crt/lib"])
+        self.assertEqual(env["PATH"], "/inherited")
+        for key in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH",
+                    "KYLIN_ORT_LIBDIR", "KYLIN_OCR_LIB_DIR", "NODE_PATH"):
+            self.assertNotIn(key, env)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

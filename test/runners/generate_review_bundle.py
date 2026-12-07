@@ -12,10 +12,10 @@ Evidence-directory contract (discovered, fail-closed):
                         when device_harness.json is present
   device_harness.json   device harness output (``results`` list); optional
                         when conformance.json is present
-  score--<KEY>.json     one approved-label score per report key; <KEY> is the
-                        report key passed to the builder verbatim
+  score--<KEY>.json     one approved-label score per report key; <KEY> uses
+                        ``%3A`` for ``:`` so the name stays portable on Windows
                         (``CHANNEL`` or ``CHANNEL:TIER``, e.g.
-                        ``score--system:apple-vision.json``); at least one
+                        ``score--system%3Aapple-vision.json``); at least one
   pins.json             optional flat map of ``group.name`` → value pins
                         (plus optional ``sdk.version`` / ``git.sha``)
 
@@ -65,9 +65,10 @@ def _load_scores(evidence_dir: Path) -> tuple[dict, str | None]:
     if not paths:
         raise EvidenceError(
             f"no score files in {evidence_dir}: add score--<KEY>.json files "
-            "(<KEY> is the report key, e.g. system:apple-vision)")
+            "(<KEY> is the report key, e.g. system%3Aapple-vision)")
     for path in paths:
         key = path.name[len("score--"):-len(".json")]
+        key = key.replace("%3A", ":").replace("%3a", ":")
         if not key:
             raise EvidenceError(f"score file has an empty key: {path.name}")
         if "=" in key:
@@ -220,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence-dir", type=Path, required=True,
                         help="directory with conformance.json / "
-                             "device_harness.json / score--*.json / pins.json")
+                             "device_harness.json / score--*.json (use %%3A "
+                             "for report-key colons) / pins.json")
     parser.add_argument("--output-dir", type=Path, required=True,
                         help="caller-selected output directory (under the "
                              "system temp folder)")

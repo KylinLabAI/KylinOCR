@@ -214,8 +214,8 @@ steps:
       # into ~/dev-tools when absent — GITHUB_TOKEN is exported above in this
       # same command block; (2) the KylinMask darwin-arm64 slice via
       # `kyart pull --platform` (install resolves the HOST arch = x64 — wrong
-      # for this row), with KYLINMASK_DIR pointing at it (build.py's resolver
-      # prefers it over vendor/kylinmask, which stays x64 for darwin-x64).
+      # for this row), materialized at vendor/kylinmask for this row (the x64
+      # darwin-x64 rows above keep their own vendor root).
       - if [ ! -f "/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/lib/libonnxruntime.dylib" ]; then mkdir -p "/Users/kylin/dev-tools" && gh release download v1.28.0 --repo microsoft/onnxruntime --pattern 'onnxruntime-osx-arm64-1.28.0.tgz' --dir /tmp --clobber && tar -xzf /tmp/onnxruntime-osx-arm64-1.28.0.tgz -C "/Users/kylin/dev-tools"; fi
       - export ONNXRUNTIME_LIBDIR="/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/lib"
       - export ONNXRUNTIME_INCLUDE_DIR="/Users/kylin/dev-tools/onnxruntime-osx-arm64-1.28.0/include"
@@ -238,7 +238,7 @@ steps:
           exit 1
         fi
       - tar -xzf vendor-kylinmask-arm64/kylinmask-*-darwin-arm64.tar.gz -C vendor-kylinmask-arm64/pkg
-      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-arm64/pkg"
+      - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-arm64/pkg/. vendor/kylinmask/
       - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform darwin-arm64 --version "$TAG" --allow-cross --strict
       # ── Mobile native cores (P0-3 follow-up): cross-compiled from core/local ──
@@ -261,7 +261,7 @@ steps:
         done
         if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
       - tar -xzf vendor-kylinmask-android/kylinmask-*-android-arm64.tar.gz -C vendor-kylinmask-android/pkg
-      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-android/pkg"
+      - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-android/pkg/. vendor/kylinmask/
       # TODO-006: the row also builds the Kotlin binding's wrapper AAR (`--lang
       # kotlin`, gradle on this agent); the package step assembles the
       # `kotlin-android-arm64` store asset (wrapper AAR + core + ONNX Runtime +
@@ -287,7 +287,7 @@ steps:
         done
         if [ -z "$PULL_IOS_OK" ]; then echo "ERROR: kylinmask ios-arm64 not materialized after 3 attempts"; exit 1; fi
       - tar -xzf vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz -C vendor-kylinmask-ios/pkg
-      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-ios/pkg"
+      - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-ios/pkg/. vendor/kylinmask/
       - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
       - python3 "$SCRIPT" package --platform ios-arm64 --version "$TAG" --allow-cross --strict
       - ls -l build/dist/

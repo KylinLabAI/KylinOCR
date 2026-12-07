@@ -4,18 +4,20 @@
 Loads the staged `kylin_ocr_facade` library through ctypes, checks the
 catalog/create/recognize/close contract from docs/engineering/api.md, and runs
 a real local-AI recognition through the facade without exposing model paths to
-the caller. Set KYLIN_OCR_LIB_DIR to override the staged library directory.
+the caller. Only the app-owned build stage is searched.
 """
 
 import ctypes
 import os
+import platform
 import sys
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIB_DIR = Path(os.environ.get("KYLIN_OCR_LIB_DIR", "") or
-               REPO_ROOT / "build" / "windows-x64" / "release" / "stage" / "lib")
+_arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+_os = {"Darwin": "darwin", "Linux": "linux"}.get(platform.system(), "windows")
+LIB_DIR = REPO_ROOT / "build" / (_os + "-" + _arch) / "release" / "stage" / "lib"
 DESCRIPTOR_MAX = 96
 REASON_MAX = 256
 NAME_MAX = 96

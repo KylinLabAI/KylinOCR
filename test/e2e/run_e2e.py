@@ -29,11 +29,14 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+SCRIPTS = HERE.parent.parent / "scripts"
+for candidate in (HERE, SCRIPTS):
+    if str(candidate) not in sys.path:
+        sys.path.insert(0, str(candidate))
 
 import cases  # noqa: E402  (local module, loaded after sys.path setup)
 import fixtures  # noqa: E402
+import module_contract  # noqa: E402
 
 SCHEMA = "kylinocr-e2e/v1"
 GOLDEN_SCHEMA = "kylinocr-e2e-golden/v1"
@@ -44,25 +47,14 @@ EXIT_FAIL = 1
 EXIT_NO_RUNNER = 2
 
 
-def _loader_env(lib_dir, extra_dirs=()):
-    """Prepend the staged lib dir (and declared runtime dirs) to the loader path.
+def _loader_env(_lib_dir=None, _extra_dirs=()):
+    """Return a clean child environment; module paths come from the bundle.
 
-    This is a harness convenience for the in-tree gate. C15 (packaged
-    consumption) is the case that proves the shipped asset needs no such help.
+    Every runner receives the app-owned stage through ``--lib-dir`` and
+    registers it with the platform loader API. ``--loader-dir`` remains only
+    as version evidence in the report; it is never injected into PATH.
     """
-    env = dict(os.environ)
-    directories = [str(lib_dir)] if lib_dir else []
-    directories.extend(str(directory) for directory in extra_dirs if directory)
-    if not directories:
-        return env
-    value = os.pathsep.join(directories)
-    if sys.platform == "win32":
-        env["PATH"] = value + os.pathsep + env.get("PATH", "")
-    elif sys.platform == "darwin":
-        env["DYLD_LIBRARY_PATH"] = value + os.pathsep + env.get("DYLD_LIBRARY_PATH", "")
-    else:
-        env["LD_LIBRARY_PATH"] = value + os.pathsep + env.get("LD_LIBRARY_PATH", "")
-    return env
+    return module_contract.clean_env()
 
 
 def _runner_command(sample):
@@ -449,7 +441,11 @@ _ORT_LIB_VERSION = re.compile(
 
 
 def _observed_runtime_versions(directories):
-    """Every inference-runtime version visible on the loader path (ordered)."""
+    """Inference-runtime versions visible in version-evidence dirs (ordered).
+
+    These directories are never injected into a loader path; they only let the
+    harness report which pinned runtime the gate observed.
+    """
     versions = []
     for directory in directories:
         if not directory:
@@ -475,8 +471,8 @@ def _observed_runtime_version(raw, directories, expected=None):
     A device capture may stamp `runtime.ort.version` (the `ort` level leaves
     `runtime` free for a wrapper's own runtime block — the node sample already
     uses it); otherwise the version is read from the ONNX Runtime install the
-    gate put on the loader path. A version that is not visible yields None: it
-    is not evidence of a mismatch, and guessing one would be worse.
+    gate passed as version evidence. A version that is not visible yields None:
+    it is not evidence of a mismatch, and guessing one would be worse.
     """
     declared = (raw.get("runtime") or {}).get("ort") or {}
     version = str(declared.get("version") or "").strip()
@@ -485,7 +481,7 @@ def _observed_runtime_version(raw, directories, expected=None):
     versions = _observed_runtime_versions(directories)
     if not versions:
         return None, ""
-    return (expected if expected in versions else versions[0]), "loader path"
+    return (expected if expected in versions else versions[0]), "version evidence"
 
 
 def _mobile_surface_result(raw, c01_status, device_capture, expect_core_sha256):
@@ -724,10 +720,9 @@ def _probe_abi_contract(lib_dir, loader_dirs):
     """C19 — the frozen C ABI contract, exercised by the harness itself.
 
     TODO-003's acceptance: the version and error APIs are exercised by the
-    shared case set in every language cell, without asking any sample to grow
-    ABI-specific code. The probe runs in a subprocess with the same loader
-    environment the samples get (a bundled darwin stage resolves through
-    @loader_path on its own; other platforms need the loader path) and
+    shared case     set in every language cell, without asking any sample to grow
+    ABI-specific code. The probe runs in the same clean environment as the
+    samples and registers the app-owned stage with the platform loader;
     asserts what `core/local/common/include/kylin_abi.h` freezes: the export
     set, the ABI major version, the error set/reset round trip, and the
     NULL-handle semantics.
@@ -756,10 +751,10 @@ def _probe_run(args, lib_dir, out_path, loader_lib_dir=None):
     """Run the sample once with `lib_dir`; return (exit code, report, last line).
 
     `lib_dir` is the value handed to the sample via `--lib-dir`. `loader_lib_dir`
-    is what goes on the loader path: the control run needs the REAL stage there
-    (otherwise a statically imported core DLL fails at process start and the
-    control fails for the wrong reason), while the missing-core probe leaves it
-    empty so that "refuses to start" is a genuine observation.
+    is the version-evidence directory: the control run needs the REAL stage so
+    a missing core is the only possible failure, while the missing-core probe
+    leaves it empty so that "refuses to start" is a genuine observation. Neither
+    value is injected into the child loader environment.
     """
     command = _runner_command(args.sample) + [
         "--fixtures", str(args.fixtures),
@@ -929,12 +924,13 @@ def main(argv=None):
                         help="digest of the core this run staged for the device; "
                              "C16 fails a capture that stamps another core (TODO-009)")
     parser.add_argument("--loader-dir", action="append", default=[],
-                        help="extra runtime directory on the loader path "
-                             "(e.g. ONNX Runtime); repeatable")
+                        help="extra runtime directory used only as version "
+                             "evidence (e.g. ONNX Runtime); never injected into "
+                             "the loader environment; repeatable")
     parser.add_argument("--expect-runtime-version", default=None, metavar="X.Y.Z",
                         help="inference runtime version this repo pins; C01 fails "
-                             "when the capture stamps, or the loader path exposes, "
-                             "another version (TODO-011)")
+                             "when the capture stamps, or the version-evidence "
+                             "directories expose, another version (TODO-011)")
     parser.add_argument("--fixtures", default=str(fixtures.default_fixture_dir()),
                         help="fixture directory (rebuilt from test/core/testfiles/e2e)")
     parser.add_argument("--golden", default=str(HERE / "golden.json"))
@@ -963,8 +959,8 @@ def main(argv=None):
         print("e2e: exactly one of --sample (run a sample) or --report (grade a "
               "capture) is required", file=sys.stderr)
         return EXIT_NO_RUNNER
-    # Absolute paths only: Windows ignores relative entries in PATH when it
-    # resolves a DLL, which would make a perfectly good stage look unloadable.
+    # Absolute paths keep version evidence unambiguous; none of these values
+    # is injected into PATH or any other loader-path variable.
     args.sample = str(Path(args.sample).resolve()) if args.sample else None
     args.report = str(Path(args.report).resolve()) if args.report else None
     args.models = str(Path(args.models).resolve()) if args.models else None

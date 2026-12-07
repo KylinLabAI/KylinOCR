@@ -183,9 +183,10 @@ gitignored and never commit them.
 (KylinMask, KylinLogger, LianXia, …) is the **`consume-kylin-sdk` skill** flow:
 declare the dependency in `kylinartifacts.json`, then materialize it through this
 repo's thin pull wrapper → `kyart install` (the `artifact-cli` contract name; one
-binary source, never built from source here), and let the loader/build find the
-package through the env contract. When a task involves consuming a Kylin SDK,
-load that skill and follow it.
+binary source, never built from source here). Build and runtime resolve it from
+the committed module contract and the app-owned stage, never from a
+module-location env var. When a task involves consuming a Kylin SDK, load that
+skill and follow it.
 
 This section records only THIS REPO's specifics and is not a substitute for the
 skill. The authoritative procedure is:
@@ -204,8 +205,8 @@ Every other route is **WRONG** — never introduce one, and correct it if found:
   binary is ever consumed, and it is never committed.
 - Calling `pull.py` / `publish.py` / `clean.py` directly — `kyart` is the single
   entry point.
-- Hardcoding an absolute library path — the package root reaches the loader via
-  the env contract (`KYLINMASK_DIR`).
+- Hardcoding an absolute library path — the package root is recorded in
+  `configs/module-contract.json` and staged into the app-owned bundle.
 - Writing into the store tree or re-implementing sha256 verification — that
   fail-closed check is built into kyart.
 - A pure-language fallback when the native core is missing: that is a hard error,
@@ -228,9 +229,11 @@ do NOT reintroduce local redaction key copies.
 - **Materialize** — `python3 scripts/pull-kylinmask.py` (dev) or the same script
   with `--frozen` (single-platform CI) → `kyart install` → the gitignored
   `vendor/kylinmask/`, sha256-verified by kyart.
-- **Load / build** — `KYLINMASK_DIR` (the consume-kylin-sdk contract name; `scripts/build.py`
-  reads it and forwards `-DKYLINMASK_DIR=` to CMake). This is core-only consumption:
-  no language wrapper slot is declared.
+- **Load / build** — `scripts/build.py` takes the vendor root from the committed
+  manifest/default (`--kylinmask-dir` overrides it) and forwards `-DKYLINMASK_ROOT=`
+  to CMake. The module contract stages the native slice into `stage/lib`; no
+  module-location env var is read. This is core-only consumption: no language
+  wrapper slot is declared.
 
 Rules:
 
@@ -294,8 +297,9 @@ needed to lint and test them locally is installed and shared across projects:
 - Lint/test the declared Python binding at `wrappers/python` (a pure-`ctypes`
   package — no build step, no compiled extension) through the build script:
   `python3 scripts/build.py test --lang python --platform any`. It reports the
-  structural tier (compile + import) unless `KYLIN_OCR_LIB_DIR` points at a
-  directory holding `libkylin_ocr.*`, in which case it also runs the ABI smoke.
+  structural tier (compile + import) and runs the ABI smoke when the app-owned
+  stage passed via `--lib-dir` holds `libkylin_ocr.*`; no module-location env var
+  is required.
 
 
 ## Build script dev subcommand (`sdk` form)

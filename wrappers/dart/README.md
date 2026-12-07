@@ -49,8 +49,9 @@ void runOcr(Uint8List rgb, int width, int height) {
 Getting the native pieces:
 
 1. **Core** — fetch `kylinocr-<version>-<os>-<arch>.tar.gz` for your target; it
-   extracts to `include/` + `lib/<os>-<arch>/`. Point `libDir` there (or leave it
-   null and let the process loader search `PATH` / `DYLD_LIBRARY_PATH`).
+   extracts to `include/` + `lib/<os>-<arch>/`. Point `libDir` at that app-owned
+   directory; leaving it null resolves only the package/stage candidates, never
+   `PATH` or `DYLD_LIBRARY_PATH`.
 2. **Models** — fetch `kylinocr-<version>-data-any.tar.gz`; its `models/`
    directory is the single owner of the ONNX weights.
 

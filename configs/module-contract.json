@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0.0",
+  "source_of_truth": "dependency-library-module-management.md §2 and §5",
+  "modules": [
+    {
+      "module_id": "kylinmask",
+      "origin": "published KylinMask binary dependency declared in kylinartifacts.json",
+      "version_pin": "v0.1.0-rc4 (kylinartifacts.json / kylinartifacts.lock)",
+      "platform_slices": [
+        "darwin-x64", "darwin-arm64", "linux-x64", "windows-x64",
+        "android-arm64", "ios-arm64", "ohos-arm64", "wasm-any"
+      ],
+      "language_binding": "C ABI consumed by core/local through CMake; no wrapper slot",
+      "native_file_names": {
+        "darwin": "libkylinmask.dylib",
+        "linux": "libkylinmask.so",
+        "windows": "kylinmask.dll",
+        "android": "libkylinmask.so",
+        "ios": "libkylinmask.a",
+        "ohos": "libkylinmask.so",
+        "wasm": "kylinmask_bg.wasm"
+      },
+      "dev_materialization_path": "vendor/kylinmask/lib/<native-file> (kyart install via scripts/pull-kylinmask.py)",
+      "build_stage_path": "build/<platform>/<config>/stage/lib/<native-file>",
+      "install_path": "<version>/lib/<platform>/<native-file>",
+      "runtime_resolver": "app-owned stage/lib; macOS @loader_path/@rpath, Linux DT_RUNPATH $ORIGIN, Windows app-local DLL beside the consumer",
+      "integrity_proof": "kylinartifacts.lock sha256 plus sha256 recorded by scripts/module_contract.py at staging time"
+    },
+    {
+      "module_id": "kylinocr-core",
+      "origin": "self-built C ABI core consumed by every thin language wrapper",
+      "version_pin": "VERSION file (0.1.0), stamped into published packages",
+      "platform_slices": [
+        "darwin-x64", "darwin-arm64", "linux-x64", "windows-x64",
+        "android-arm64", "ios-arm64", "ohos-arm64", "wasm-any"
+      ],
+      "language_binding": "C ABI (cls/det/rec/ocr/facade) plus thin wrappers under wrappers/",
+      "native_file_names": {
+        "darwin": ["libkylin_ocr.dylib", "libkylin_cls.dylib", "libkylin_det.dylib", "libkylin_rec.dylib", "libkylin_ocr_facade.dylib"],
+        "linux": ["libkylin_ocr.so", "libkylin_cls.so", "libkylin_det.so", "libkylin_rec.so", "libkylin_ocr_facade.so"],
+        "windows": ["kylin_ocr.dll", "kylin_cls.dll", "kylin_det.dll", "kylin_rec.dll", "kylin_ocr_facade.dll"],
+        "android": ["libkylin_ocr.so", "libkylin_cls.so", "libkylin_det.so", "libkylin_rec.so"],
+        "ios": ["libkylin_ocr.a", "libkylin_cls.a", "libkylin_det.a", "libkylin_rec.a"],
+        "ohos": ["libkylin_ocr.so", "libkylin_cls.so", "libkylin_det.so", "libkylin_rec.so"],
+        "wasm": ["kylin_ocr.wasm"]
+      },
+      "dev_materialization_path": "build/<platform>/<config>/bin/<native-file>",
+      "build_stage_path": "build/<platform>/<config>/stage/lib/<native-file>",
+      "install_path": "<version>/lib/<platform>/<native-file>",
+      "runtime_resolver": "wrapper/package-relative candidate; macOS @loader_path/@rpath, Linux DT_RUNPATH $ORIGIN, Windows app-local DLL directory, Android jniLibs, iOS embedded static library",
+      "integrity_proof": "sha256 of every staged native file recorded by scripts/module_contract.py"
+    },
+    {
+      "module_id": "onnxruntime",
+      "origin": "canonical ONNX Runtime toolchain materialized before build from the dev-tools inventory",
+      "version_pin": "1.28.0 for darwin/linux/windows/ohos; 1.19.2 for android; 1.18.0 for ios",
+      "platform_slices": [
+        "darwin-x64", "darwin-arm64", "linux-x64", "windows-x64",
+        "android-arm64", "ios-arm64", "ohos-arm64"
+      ],
+      "language_binding": "C API linked by core/local and embedded by the mobile platform bindings",
+      "native_file_names": {
+        "darwin": ["libonnxruntime.dylib", "libonnxruntime_providers_shared.dylib"],
+        "linux": ["libonnxruntime.so"],
+        "windows": ["onnxruntime.dll", "onnxruntime_providers_shared.dll"],
+        "android": ["libonnxruntime.so"],
+        "ios": ["onnxruntime.framework/onnxruntime"],
+        "ohos": ["libonnxruntime.so"]
+      },
+      "expected_sha256": {
+        "windows-x64": {
+          "onnxruntime.dll": "18370c375f07357fa5874344a9d9ac17e6b6fe1eb18b1dd209d79483b4470257",
+          "onnxruntime_providers_shared.dll": "599629fa643707defe9156140ae5edd73531f221aa97b7585b1c9bb0a93586f8"
+        },
+        "ohos-arm64": {
+          "libonnxruntime.so": "4022911be43edfea77f3e35c1a648f3ba87ba1d9dfc9e2d8860f07e5d7d0782a"
+        }
+      },
+      "dev_materialization_path": "build/3rd/<platform>/<config>/onnxruntime/lib/<native-file> (populated from the pinned canonical install before build)",
+      "build_stage_path": "build/<platform>/<config>/stage/lib/<native-file>",
+      "install_path": "<version>/lib/<platform>/<native-file>",
+      "runtime_resolver": "app-owned stage/lib; macOS @loader_path/@rpath, Linux DT_RUNPATH $ORIGIN, Windows app-local DLL beside the consumer, Android jniLibs, iOS embedded framework",
+      "integrity_proof": "expected_sha256 pins in this contract where the canonical install publishes a digest; every staged native file additionally gets its sha256 recorded by scripts/module_contract.py"
+    }
+  ]
+}

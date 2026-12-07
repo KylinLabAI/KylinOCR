@@ -21,7 +21,7 @@
 #
 # Prerequisites:
 #   - ONNX Runtime installed (set ONNXRUNTIME_LIBDIR and ONNXRUNTIME_INCLUDE_DIR)
-#   - KylinMask C SDK — log redaction (set KYLINMASK_DIR containing
+#   - KylinMask C SDK — log redaction (set KYLINMASK_ROOT containing
 #     include/kylinmask.h + kylinmask.hpp and lib/ with the kylinmask library;
 #     or KYLINMASK_LIBDIR / KYLINMASK_INCLUDE_DIR)
 #   - C++14 compiler
@@ -145,15 +145,15 @@ message(STATUS "ONNX Runtime include: ${ONNXRUNTIME_INCLUDE}")
 # deeper, at <root>/lib/<os>-<arch>/ (e.g. lib/darwin-x64/libkylinmask.dylib),
 # rather than flat under lib/. Hint the flat dir (a legacy fat package) AND every
 # per-slug subdirectory, so both layouts resolve.
-file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_DIR}/lib/*")
+file(GLOB _kylinmask_lib_slots LIST_DIRECTORIES true "${KYLINMASK_ROOT}/lib/*")
 find_library(KYLINMASK_LIB kylinmask
-    HINTS ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots} ENV KYLINMASK_LIBDIR
+    HINTS ${KYLINMASK_ROOT}/lib ${_kylinmask_lib_slots}
     NO_CMAKE_FIND_ROOT_PATH)
 if(NOT KYLINMASK_LIB)
     # Same two cross-build effects as ONNXRUNTIME above (sysroot re-rooting +
     # host suffix list). Take the first explicit file in the slice slots; a
     # shared object wins so the OHOS/android rows keep normal .so linkage.
-    foreach(_km_dir ${KYLINMASK_DIR}/lib ${_kylinmask_lib_slots})
+    foreach(_km_dir ${KYLINMASK_ROOT}/lib ${_kylinmask_lib_slots})
         foreach(_km_name libkylinmask.so libkylinmask.a libkylinmask.dylib kylinmask.lib)
             if(EXISTS "${_km_dir}/${_km_name}")
                 set(KYLINMASK_LIB "${_km_dir}/${_km_name}")
@@ -167,11 +167,11 @@ if(NOT KYLINMASK_LIB)
 endif()
 if(NOT KYLINMASK_LIB)
     message(FATAL_ERROR
-        "KylinMask library not found. Set KYLINMASK_DIR to the SDK root "
+        "KylinMask library not found. Set KYLINMASK_ROOT to the SDK root "
         "containing lib/<os>-<arch>/libkylinmask (kylinmask.dll.lib on Windows).")
 endif()
 find_path(KYLINMASK_INCLUDE kylinmask.hpp
-    HINTS ${KYLINMASK_DIR}/include ENV KYLINMASK_INCLUDE_DIR
+    HINTS ${KYLINMASK_ROOT}/include
     NO_CMAKE_FIND_ROOT_PATH)
 if(NOT KYLINMASK_INCLUDE)
     message(FATAL_ERROR

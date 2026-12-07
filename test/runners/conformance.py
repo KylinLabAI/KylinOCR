@@ -51,6 +51,16 @@ import device_harness  # noqa: E402  (sibling module, shared fixture rules)
 
 DEFAULT_FIXTURES = SDK_ROOT / "test" / "core" / "testfiles" / "performance"
 DEFAULT_GOLDEN = HERE / "golden.json"
+
+
+def _staged_lib_dir() -> Path:
+    """The app-owned host-stage library directory used by default."""
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    slug = ("darwin" if system == "darwin" else "windows" if system == "windows"
+            else "linux") + "-" + arch
+    return SDK_ROOT / "build" / slug / "release" / "stage" / "lib"
 # Keys are the facade catalog implementation ids (benchmark_report REQUIRED_ROWS
 # and the selection policy use the same ids); the models.manifest profile name
 # for each key lives in _MANIFEST_PROFILE.
@@ -356,10 +366,10 @@ class LocalAiRunner(ChannelRunner):
             rgb, width, height = decode_image(fixture.image)
         except UnsupportedImage as exc:
             raise RuntimeError(f"SKIP-with-reason: {exc}") from exc
-        if self.lib_dir is not None:
-            os.environ["KYLIN_OCR_LIB_DIR"] = str(self.lib_dir)
         sys.path.insert(0, str(SDK_ROOT / "wrappers" / "python"))
-        from kylin_ocr import KylinOcr  # noqa: PLC0415 - optional dependency
+        from kylin_ocr import KylinOcr, set_lib_dir  # noqa: PLC0415 - optional dependency
+        if self.lib_dir is not None:
+            set_lib_dir(str(self.lib_dir))
 
         engine = self._engines.get(key)
         if engine is None:
@@ -682,9 +692,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
     parser.add_argument("--cases", default="benchmark")
     parser.add_argument("--models", type=Path, default=SDK_ROOT / "models")
-    parser.add_argument("--lib-dir", type=Path,
-                        default=Path(os.environ["KYLIN_OCR_LIB_DIR"])
-                        if os.environ.get("KYLIN_OCR_LIB_DIR") else None)
+    parser.add_argument("--lib-dir", type=Path, default=_staged_lib_dir(),
+                        help="app-owned native core directory (defaults to the host stage)")
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
     parser.add_argument("--write-golden", action="store_true")
     parser.add_argument("--report", type=Path, default=None)

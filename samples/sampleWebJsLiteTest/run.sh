@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")"
 if ! command -v node >/dev/null 2>&1; then
-  echo "sampleWebJsLiteTest: node is not on PATH. Install Node 22 or set NODE_PATH." >&2
+  echo "sampleWebJsLiteTest: node is not on PATH. Install Node 22 and put it on PATH." >&2
   exit 2
 fi
 exec node main.js "$@"

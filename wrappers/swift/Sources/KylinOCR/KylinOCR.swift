@@ -168,19 +168,20 @@ public final class KylinOcr {
     /// Loads the native libraries.
     /// - Parameter libDir: optional directory containing `libkylin_ocr`,
     ///   `libkylin_det`, `libkylin_rec` (+ optional `libkylin_cls`). When `nil`,
-    ///   the platform loader search path is used.
+    ///   package/app-owned paths are tried before the platform loader.
     public init(libDir: String? = nil) throws {
-        guard let handle = KylinOcr.dlopen(name: "libkylin_ocr", dir: libDir) else {
+        let dir = libDir ?? KylinOcr.defaultLibDir()
+        guard let handle = KylinOcr.dlopen(name: "libkylin_ocr", dir: dir) else {
             throw KylinOcrError.libraryNotFound("libkylin_ocr")
         }
         ocrLib = handle
-        clsLib = KylinOcr.dlopen(name: "libkylin_cls", dir: libDir)
+        clsLib = KylinOcr.dlopen(name: "libkylin_cls", dir: dir)
         // det/rec are required modules: a missing library must fail loudly.
-        guard let detHandle = KylinOcr.dlopen(name: "libkylin_det", dir: libDir) else {
+        guard let detHandle = KylinOcr.dlopen(name: "libkylin_det", dir: dir) else {
             throw KylinOcrError.libraryNotFound("libkylin_det")
         }
         detLib = detHandle
-        guard let recHandle = KylinOcr.dlopen(name: "libkylin_rec", dir: libDir) else {
+        guard let recHandle = KylinOcr.dlopen(name: "libkylin_rec", dir: dir) else {
             throw KylinOcrError.libraryNotFound("libkylin_rec")
         }
         recLib = recHandle
@@ -432,6 +433,41 @@ public final class KylinOcr {
     }
 
     // MARK: - dlopen helper
+
+    /// Package/app-owned candidates, never a module-location environment variable.
+    private static func defaultLibDir() -> String? {
+        let fm = FileManager.default
+        #if arch(arm64)
+        let slug = "darwin-arm64"
+        #else
+        let slug = "darwin-x64"
+        #endif
+        let configs = ["release", "debug", "relwithdebinfo", "minsizerel", "asan", "tsan"]
+        let starts = [
+            URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent(),
+            URL(fileURLWithPath: fm.currentDirectoryPath),
+        ]
+        for start in starts {
+            var cursor = start
+            for _ in 0..<6 {
+                for config in configs {
+                    let candidate = cursor
+                        .appendingPathComponent("build")
+                        .appendingPathComponent(slug)
+                        .appendingPathComponent(config)
+                        .appendingPathComponent("stage")
+                        .appendingPathComponent("lib")
+                    if fm.fileExists(atPath: candidate.path) { return candidate.path }
+                }
+                if cursor.path == "/" { break }
+                cursor = cursor.deletingLastPathComponent()
+            }
+        }
+        let bundleLib = (Bundle.main.bundlePath as NSString)
+            .appendingPathComponent("lib")
+            .appendingPathComponent(slug)
+        return fm.fileExists(atPath: bundleLib) ? bundleLib : nil
+    }
 
     /// Opens `name` (e.g. "libkylin_ocr") from `dir` if present, else from the
     /// platform loader search path.

@@ -4,6 +4,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'package:ffi/ffi.dart';
 
+import 'ffi/kylin_ocr_bindings.dart' as native_bindings;
+
 /// Thin Dart binding over the core generic OCR facade (TODO-021).
 /// No OCR, provider selection or vendor logic lives here.
 
@@ -166,7 +168,7 @@ Descriptor _descriptor(Pointer<_Descriptor> pointer) {
 /// Core facade entry point; every call delegates to `libkylin_ocr_facade`.
 class Facade {
   Facade({String? libDir}) {
-    final dir = libDir ?? Platform.environment['KYLIN_OCR_LIB_DIR'] ?? '';
+    final dir = libDir ?? native_bindings.KylinOcrBindings.resolveLibDirSync() ?? '';
     final name = Platform.isWindows
         ? 'kylin_ocr_facade.dll'
         : Platform.isMacOS

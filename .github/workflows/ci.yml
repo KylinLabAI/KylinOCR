@@ -359,10 +359,13 @@ jobs:
             python3 "$KA_DIR/scripts/kyart.py" pull --product kylinmask --platform "$PLAT" \
               --out "vendor-kylinmask-$PLAT"
             python3 -c "import glob, tarfile; fs = glob.glob('vendor-kylinmask-$PLAT/kylinmask-*-$PLAT.tar.gz'); tarfile.open(fs[0]).extractall('vendor-kylinmask-$PLAT/pkg')"
-            echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor-kylinmask-$PLAT/pkg"  >> "$GITHUB_ENV"
+            # TODO-038: materialize the target slice at the app-owned path the
+            # build resolver reads; no module-location env var is exported.
+            rm -rf vendor/kylinmask
+            mkdir -p vendor/kylinmask
+            cp -a "vendor-kylinmask-$PLAT/pkg/." vendor/kylinmask/
           else
             python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
-            echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
           fi
 
       # Build + package the per-platform native core. `langs` is per-row (see the
@@ -412,10 +415,8 @@ jobs:
         if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'node') }}
         shell: bash
         run: |
-          DEPS="$RUNNER_TEMP/kylin-node-deps"
-          mkdir -p "$DEPS"
-          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
-          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+          npm install --prefix wrappers/node --no-save --no-audit --no-fund \
+            --loglevel=error "koffi@3.3.7"
 
       - name: Provision JDK 22 (Java FFI sample)
         if: ${{ matrix.e2e == true && contains(matrix.e2e-langs, 'java') }}
@@ -708,7 +709,6 @@ jobs:
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
-          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask" >> "$GITHUB_ENV"
 
       - name: Build the cpp sample runner
         env:

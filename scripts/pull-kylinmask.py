@@ -14,10 +14,10 @@ Run from anywhere (the repo root is derived from THIS file, then used as the CWD
     python3 scripts/pull-kylinmask.py --frozen    # single-platform CI: strict, lock-pinned
 
 After a successful run the package is linked at `vendor/kylinmask/` and the build
-reads it through the `KYLINMASK_DIR` env contract (the consume-kylin-sdk name for the
-binary package root). Absent package ⇒ the native core
-cannot be built: `scripts/build.py` logs a skip locally and FAILS under `--strict`,
-because the core is a declared deliverable.
+discovers that app-owned link directly (or takes an explicit `--kylinmask-dir` build
+argument). No module-location environment variable is required. Absent package ⇒
+the native core cannot be built: `scripts/build.py` logs a skip locally and FAILS
+under `--strict`, because the core is a declared deliverable.
 
 Credentials (the store is private; `kyart` reads these env names, not the secret
 names): `GITHUB_TOKEN` authenticates the GitHub-mirror release-asset download,
@@ -40,10 +40,10 @@ these deliberate deltas, recorded here so a re-copy does not silently revert the
      `--kylinartifacts-dir` / `KYLINARTIFACTS_DIR`;
   4. the helper's `--product` / `--version` flags and its `env_var_for()` are dropped:
      this wrapper exists for exactly ONE product, pinned at the top of this file (the
-     skill's "the only place the product is hard-coded"), and the env contract name
-     is printed for both spellings the repo accepts. The VERSION is deliberately NOT
-     decided here: it comes from the committed `kylinartifacts.json`, where an absent
-     field means the latest published release.
+     skill's "the only place the product is hard-coded"), and the app-owned link path
+     is printed so the build can verify it. The VERSION is deliberately NOT decided
+     here: it comes from the committed `kylinartifacts.json`, where an absent field
+     means the latest published release.
 """
 import argparse
 import json
@@ -192,10 +192,10 @@ def main():
         return r.returncode
 
     link = Path(LINK_DIR)
-    # The consume-kylin-sdk env contract for KylinMask is KYLINMASK_DIR (the binary
-    # package root); scripts/build.py reads it and forwards -DKYLINMASK_DIR= to CMake.
-    log("binary ready at %s — build against it via: export KYLINMASK_DIR=%s" % (link, link))
-    print("export KYLINMASK_DIR=%s" % link.resolve())
+    # The app-owned link is the resolution contract. A caller that materialized a
+    # different slice passes --kylinmask-dir to scripts/build.py explicitly.
+    log("binary ready at %s — build.py discovers this app-owned link by default" % link)
+    print("kylinmask package root: %s" % link.resolve())
     return 0
 
 

@@ -306,17 +306,17 @@ class HarnessC01Tests(unittest.TestCase):
         self.assertIn("1.18.1", c01["reason"])
         self.assertEqual(code, harness.EXIT_FAIL)
 
-    def test_the_loader_path_is_evidence_too(self):
+    def test_the_version_evidence_directory_is_evidence_too(self):
         self._capture()
         runtime = self.root / "onnxruntime-osx-arm64-1.19.2" / "lib"
         runtime.mkdir(parents=True)
         _, report = self._main(build.RUNTIME_VERSION, [runtime])
         c01 = self._c01(report)
         self.assertEqual(c01["status"], "fail")
-        self.assertIn("loader path", c01["reason"])
+        self.assertIn("version evidence", c01["reason"])
         self.assertEqual(report["runtime"]["observed"], "1.19.2")
 
-    def test_several_loader_runtimes_still_pass_when_the_pin_is_present(self):
+    def test_several_evidence_runtimes_still_pass_when_the_pin_is_present(self):
         # Same rule as the build: a lib dir may hold several runtimes; only the
         # absence of the pinned one is a failure.
         self._capture()

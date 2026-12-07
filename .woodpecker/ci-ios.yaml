@@ -73,8 +73,7 @@ steps:
             if os.path.isfile(path):
                 shutil.move(path, os.path.join(target, name))
         PY
-      - export KYLINMASK_DIR="$PWD/vendor-kylinmask-ios/pkg"
-      - export KYLINMASK_IOS_DIR="$PWD/vendor-kylinmask-ios/pkg"
+      - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-ios/pkg/. vendor/kylinmask/
       - 'test -f vendor-kylinmask-ios/pkg/lib/ios-arm64/libkylinmask.dylib || { echo "ERROR: kylinmask ios-arm64 slice not normalized"; exit 1; }'
       # ONNX Runtime for iOS is onnxruntime.framework (pod 1.18.0), same pin as ci-macos.
       - export ONNX_IOS_DIR="$HOME/dev-tools/onnxruntime-ios-1.18.0"

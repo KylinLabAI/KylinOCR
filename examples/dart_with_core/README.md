@@ -53,13 +53,12 @@ PY
 
 ### Runtime library lookup
 
-On macOS the shared libs are not in the default dyld search path. If
-`DynamicLibrary.open` cannot find the ONNX Runtime dependency, point dyld at
-the staged libs (and ONNX Runtime if it lives outside `/usr/local/lib`):
+The example resolves the core from `build/<slug>/release/stage/lib`. The
+build bakes `@loader_path`/`$ORIGIN` into the staged bundle and copies the
+private dependencies beside it, so run it directly with no loader-path variable:
 
 ```bash
-DYLD_LIBRARY_PATH="$PWD/../../build/darwin-x64/release/stage/lib:/usr/local/lib" \
-  dart run bin/dart_with_core.dart <path-to-raw-rgb>
+dart run bin/dart_with_core.dart <path-to-raw-rgb>
 ```
 
 ## API

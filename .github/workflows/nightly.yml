@@ -95,7 +95,6 @@ jobs:
           git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
-          echo "KYLINMASK_DIR=${GITHUB_WORKSPACE}/vendor/kylinmask"  >> "$GITHUB_ENV"
 
       - name: Build native core (scripts/build.py)
         shell: bash
@@ -111,10 +110,8 @@ jobs:
         if: contains(matrix.e2e-langs, 'node')
         shell: bash
         run: |
-          DEPS="$RUNNER_TEMP/kylin-node-deps"
-          mkdir -p "$DEPS"
-          npm install --prefix "$DEPS" --no-audit --no-fund --loglevel=error "koffi@3.3.7"
-          echo "NODE_PATH=$DEPS/node_modules" >> "$GITHUB_ENV"
+          npm install --prefix wrappers/node --no-save --no-audit --no-fund \
+            --loglevel=error "koffi@3.3.7"
 
       - name: Provision JDK 22 (Java FFI sample)
         if: contains(matrix.e2e-langs, 'java')

@@ -989,20 +989,12 @@ func artifactInfo(libDir string) map[string]interface{} {
 }
 
 func registerLoaderDirs(libDir string) {
-	seen := map[string]bool{}
-	entries := append([]string{libDir}, filepath.SplitList(os.Getenv("PATH"))...)
-	for _, entry := range entries {
-		if entry == "" || seen[entry] {
-			continue
-		}
-		seen[entry] = true
-		if strings.Contains(strings.ToLower(entry), `\windows\system32`) {
-			continue
-		}
-		if fileExists(filepath.Join(entry, "onnxruntime.dll")) {
-			_ = kylinocr.AddDllDirectory(entry)
-		}
+	// The app-owned stage passed as --lib-dir is the only module locator.
+	// PATH is never scanned: System32 carries a different ONNX Runtime build.
+	if libDir == "" || !fileExists(filepath.Join(libDir, "onnxruntime.dll")) {
+		return
 	}
+	_ = kylinocr.AddDllDirectory(libDir)
 }
 
 func fileExists(path string) bool {

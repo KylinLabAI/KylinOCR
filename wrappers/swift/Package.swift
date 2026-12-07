@@ -34,8 +34,8 @@ let package = Package(
                 // (compile-time linking), unlike KylinOCR.swift which dlopens
                 // the core libs at runtime. The search path (-L) for the staged
                 // core libs is supplied by the consumer's build (see
-                // samples/sampleMacSwiftTest/run.sh); the harness exports
-                // DYLD_LIBRARY_PATH for runtime resolution.
+                // samples/sampleMacSwiftTest/run.sh) via -L/-rpath into the
+                // app-owned stage; no loader-path environment variable is used.
                 .linkedLibrary("kylin_ocr_facade"),
             ]
         ),

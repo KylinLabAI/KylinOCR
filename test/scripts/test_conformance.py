@@ -734,9 +734,13 @@ class BenchmarkGateTests(BaseCase):
             extra=["--dataset", str(manifest), "--scorer", str(self._scorer()),
                    "--scores-out", str(scores)])
         self.assertEqual(code, 0, err)
+        catalog = self.tmp / "catalog.json"
+        catalog.write_text(json.dumps(benchmark_report.DEFAULT_CATALOG),
+                           encoding="utf-8")
         out = self.tmp / "report"
         code, err = run_quietly(benchmark_report.main, [
             "--conformance", str(self.report),
+            "--catalog", str(catalog),
             "--score", f"system:apple-vision={scores / 'system_apple-vision.json'}",
             "--output-dir", str(out)])
         self.assertEqual(code, 0, err)
