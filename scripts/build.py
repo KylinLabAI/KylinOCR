@@ -493,8 +493,8 @@ BUILD_METADATA_RE = re.compile(r'\+.*$')
 # manifest at the root, e.g. a Cargo workspace root with no `version` key) would
 # otherwise have no resolvable version at all. These files close that gap; probing
 # them keeps §3.3's real red line intact: never fall back to a silent 'dev'.
-# Both spellings are probed because a kebab product slug (`kylinasr`) is commonly
-# written with underscores on disk (`kylin_asr.version`).
+# Both spellings are probed because a kebab product slug (`myproduct`) is commonly
+# written with underscores on disk (`my_product.version`).
 PLAIN_VERSION_FILES = (
     "VERSION", "version.txt",
     PRODUCT + ".version",
@@ -1109,8 +1109,8 @@ def _manifest_version_hits():
             hits.append((name, value))
     # Word-boundary-tolerant fallback: product slug `kylinocr` is frequently
     # written on disk with explicit word boundaries (`kylin_ocr.version`); the two
-    # fixed spellings above cannot enumerate every such spelling (e.g. `kylinasr`
-    # vs `kylin_asr`). Glob every root `*.version` and keep the one(s) whose stem
+    # fixed spellings above cannot enumerate every such spelling (e.g. `myproduct`
+    # vs `my_product`). Glob every root `*.version` and keep the one(s) whose stem
     # normalizes (lower-cased, hyphens/underscores stripped) to PRODUCT. Without
     # this, --version resolution fails for any repo using a word-boundary file
     # name, forcing every caller to pass --version by hand and drifting CI/local.

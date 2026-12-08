@@ -166,7 +166,7 @@ caller to pass `--version` by hand and drifts local away from CI (Engine §4.1).
 A repo whose version source of truth is a **one-line version file** rather than a language manifest
 (a Cargo workspace root that carries no `version` key, for example) is covered by the second probe
 tier: `VERSION`, `version.txt`, `<product>.version`, `<product_with_underscores>.version`
-(`kylinasr` → `kylinasr.version` / `kylin_asr.version`). The last resort is the repo's own latest
+(`myproduct` → `myproduct.version` / `my_product.version`). The last resort is the repo's own latest
 `v*` git tag (the source tag IS the version, Engine quick-reference), reported with a warning so the
 ambiguity stays visible. Nothing available → **hard failure** (never a silent `dev`).
 

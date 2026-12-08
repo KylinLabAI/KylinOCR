@@ -218,7 +218,7 @@ class VersionGateTagSets(unittest.TestCase):
         build = self._build()
         for value, version in (("kylinocr-v1.2.3", "v1.2.3"),
                                ("KylinOCR-v1.2.3", "v1.2.3"),
-                               ("kylin_asr-v2-rc1", "v2-rc1")):
+                               ("legacy-asr-v2-rc1", "v2-rc1")):
             reason = build._invalid_version_reason(value)
             self.assertIn("KylinArtifacts RELEASE tag", reason, value)
             self.assertIn("'%s'" % version, reason, value)
