@@ -57,11 +57,11 @@ steps:
       # proxy/credential.helper entries ci-macos sets are omitted here; the
       # proven ci-windows single-entry shape is used instead.
       - cmd /c "if exist %KYLINARTIFACTS_DIR% rmdir /s /q %KYLINARTIFACTS_DIR% & exit /b 0"
-      - git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
+      - python scripts\with_git_env.py git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
       - set "GITHUB_TOKEN=%GH_CI_PUBLIC_TOKEN%"
       - set "GITEE_TOKEN=%GITEE_RELEASE_TOKEN%"
       # ── KylinMask ohos-arm64 slice (required: the core LINKS it) ──────────────
-      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
+      - cmd /c "python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 11 127.0.0.1 >nul & python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --platform ohos-arm64 --out vendor-kylinmask-ohos)"
       # The per-platform asset is tarred FLAT (`lib/libkylinmask.so` at the root),
       # while build.py resolves a MOBILE slug from `lib/<slug>/` — normalize it
       # into the store layout before materializing the app-owned vendor/kylinmask root.

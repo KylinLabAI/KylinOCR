@@ -1,0 +1,153 @@
+{
+  "schema_version": "2.0.0",
+  "product": "kylinocr",
+  "version": "v0.1.0-rc16",
+  "git_tag": "kylinocr-v0.1.0-rc16",
+  "resolution": "frozen",
+  "resolved": [
+    {
+      "filename": "kylinocr-v0.1.0-rc16-darwin-x64.tar.gz",
+      "platform": "darwin-x64",
+      "layer": "core",
+      "sha256": "3a239a96d57fa9c691f0d8be04e52b6779c70f13338f9dd9e00b1dd1430f9f1a"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-darwin-arm64.tar.gz",
+      "platform": "darwin-arm64",
+      "layer": "core",
+      "sha256": "68618b6f518de6de3fe4899fabcb2e1517a57dd2bf5986f39e23a3bb5c4aebfc"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-linux-x64.tar.gz",
+      "platform": "linux-x64",
+      "layer": "core",
+      "sha256": "fd3feec675fbcfb35841b1f9d03933ed3c7582690c023231371efa9174231c20"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-windows-x64.tar.gz",
+      "platform": "windows-x64",
+      "layer": "core",
+      "sha256": "28b5bd3e8f98d5f4dab3025d566d20768ae3128aac21d69f48434f4debd65a00"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-dart-any.tar.gz",
+      "platform": "dart-any",
+      "layer": "wrapper",
+      "sha256": "2ed21667d247350cd6cbcf3cdc7eb4afc28951bb4250b6e85b79c485c61d1651"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-python-any.tar.gz",
+      "platform": "python-any",
+      "layer": "wrapper",
+      "sha256": "4817e5b724c94d36dcc0cdaf2aa8b1a3ee31e8606dd4342a334c9bb98eaed328"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-rust-any.tar.gz",
+      "platform": "rust-any",
+      "layer": "wrapper",
+      "sha256": "9892d982a62746e051fcc856b1eb437ad856cb702f536a7b6938f3beb9f3c400"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-go-any.tar.gz",
+      "platform": "go-any",
+      "layer": "wrapper",
+      "sha256": "ba4d39edd4aa7315cd3b7837d62d45107a6680225293e62abbc58d9059adcbeb"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-ts-any.tar.gz",
+      "platform": "ts-any",
+      "layer": "wrapper",
+      "sha256": "c8c966fda6835f0f389ab22a0cce76f08c211fc969612b78d0f149c3c85dc274"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-java-any.jar",
+      "platform": "java-any",
+      "layer": "wrapper",
+      "sha256": "3b71b68e59636e770129f138b4bae44be14e18cdcc6099771eba43d5ce554f43"
+    },
+    {
+      "filename": "kylinocr-v0.1.0-rc16-swift-any.tar.gz",
+      "platform": "swift-any",
+      "layer": "wrapper",
+      "sha256": "0d29f31e90089aeb3ac1d1ee60aea33f6b8af7545303bb45adedeb94a4428536"
+    }
+  ],
+  "dependencies": [
+    {
+      "product": "kylinocr",
+      "version": "v0.1.0-rc16",
+      "platform": "auto",
+      "link": "vendor/kylinocr",
+      "link_mode": "softlink",
+      "store_entry": "store/kylinocr/v0.1.0-rc16",
+      "languages": [
+        "dart",
+        "python",
+        "rust",
+        "go",
+        "ts",
+        "java",
+        "swift"
+      ],
+      "direct": true,
+      "platforms": {
+        "darwin-x64": {
+          "proof_slot": "darwin-x64",
+          "sha256": "3a239a96d57fa9c691f0d8be04e52b6779c70f13338f9dd9e00b1dd1430f9f1a",
+          "slots": [
+            "darwin-x64",
+            "dart-any",
+            "python-any",
+            "rust-any",
+            "go-any",
+            "ts-any",
+            "java-any",
+            "swift-any"
+          ]
+        },
+        "darwin-arm64": {
+          "proof_slot": "darwin-arm64",
+          "sha256": "68618b6f518de6de3fe4899fabcb2e1517a57dd2bf5986f39e23a3bb5c4aebfc",
+          "slots": [
+            "darwin-arm64",
+            "dart-any",
+            "python-any",
+            "rust-any",
+            "go-any",
+            "ts-any",
+            "java-any",
+            "swift-any"
+          ]
+        },
+        "linux-x64": {
+          "proof_slot": "linux-x64",
+          "sha256": "fd3feec675fbcfb35841b1f9d03933ed3c7582690c023231371efa9174231c20",
+          "slots": [
+            "linux-x64",
+            "dart-any",
+            "python-any",
+            "rust-any",
+            "go-any",
+            "ts-any",
+            "java-any",
+            "swift-any"
+          ]
+        },
+        "windows-x64": {
+          "proof_slot": "windows-x64",
+          "sha256": "28b5bd3e8f98d5f4dab3025d566d20768ae3128aac21d69f48434f4debd65a00",
+          "slots": [
+            "windows-x64",
+            "dart-any",
+            "python-any",
+            "rust-any",
+            "go-any",
+            "ts-any",
+            "java-any",
+            "swift-any"
+          ]
+        }
+      }
+    }
+  ]
+}

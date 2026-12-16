@@ -84,17 +84,20 @@ jobs:
         shell: bash
         continue-on-error: true
         env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
           GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
-          export GIT_CONFIG_VALUE_0="https://gitee.com/"
-          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+          python3 scripts/with_git_env.py git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
-          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          python3 scripts/with_git_env.py python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
 
       - name: Build native core (scripts/build.py)
         shell: bash
@@ -103,7 +106,7 @@ jobs:
         run: |
           mkdir -p build/${{ matrix.platform }}/release
           python3 scripts/build.py build --config release \
-            --lang cpp --platform ${{ matrix.platform }} --allow-cross --strict \
+            --lang cpp --platform ${{ matrix.platform }} --allow-cross --strict --skip-install \
             2>&1 | tee build/${{ matrix.platform }}/release/build.log
 
       - name: Provision koffi (Node FFI)
@@ -139,8 +142,17 @@ jobs:
           mkdir -p build/${{ matrix.platform }}/release/test
           python3 scripts/build.py test --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross \
-            --e2e-langs ${{ matrix.e2e-langs }} --strict \
+            --e2e-langs ${{ matrix.e2e-langs }} --strict --skip-install \
             2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
+
+      - name: Upload sanitized bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-bootstrap-logs-nightly-${{ matrix.platform }}
+          path: ${{ runner.temp }}/kylinocr/bootstrap-logs/
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Collect failure artifacts
         if: failure()

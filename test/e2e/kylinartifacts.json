@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0.0",
+  "dependencies": [
+    {
+      "product": "kylinocr",
+      "version": "v0.1.0-rc16",
+      "languages": [
+        "dart",
+        "python",
+        "rust",
+        "go",
+        "ts",
+        "java",
+        "swift"
+      ]
+    }
+  ]
+}

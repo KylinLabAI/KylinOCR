@@ -51,12 +51,12 @@ steps:
       - 'command -v xcodebuild >/dev/null || { echo "ERROR: no Xcode on this agent"; exit 1; }'
       - command -v xcodegen >/dev/null || brew install xcodegen
       - rm -rf "$KYLINARTIFACTS_DIR"
-      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      - python3 scripts/with_git_env.py git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # An iOS sample needs the ios-arm64 slice, NOT the host (darwin-*) one that
       # pull-kylinmask.py resolves. Pull it explicitly and normalize the flat
       # archive into the `lib/<slug>/` store layout build.py reads.
       - rm -rf vendor-kylinmask-ios && mkdir -p vendor-kylinmask-ios/pkg
-      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios
+      - python3 scripts/with_git_env.py python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios
       - |
         python3 - <<'PY'
         import glob, os, shutil, tarfile
@@ -89,7 +89,7 @@ steps:
       - export ONNXRUNTIME_IOS_DIR="$ONNXRUNTIME_LIBDIR"
       - 'test -d "$ONNXRUNTIME_LIBDIR/onnxruntime.framework" || { echo "ERROR: iOS ONNX Runtime not provisioned"; exit 1; }'
       # Build the staged static core, then the device sample against that stage.
-      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict --skip-install
       # `--lang cpp` is inert on a cross target (its test binaries cannot run on the
       # host); `--e2e-langs swift` is the actual gate, graded from the simulator report.
-      - python3 "$SCRIPT" test --platform ios-arm64 --lang cpp --e2e-langs swift --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" test --platform ios-arm64 --lang cpp --e2e-langs swift --version "$TAG" --allow-cross --strict --skip-install

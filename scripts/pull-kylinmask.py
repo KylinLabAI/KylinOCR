@@ -48,10 +48,25 @@ these deliberate deltas, recorded here so a re-copy does not silently revert the
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from with_git_env import (  # noqa: E402 — TODO-027 scoped non-interactive bootstrap
+    ContractError,
+    LOCK_NAME,
+    MANIFEST_NAME,
+    dependency_action,
+    host_native,
+    non_interactive_git_env,
+    redact_process_output,
+)
 
 # The central store's Gitee checkout is the fleet primary; a caller that wants
 # another mirror passes --kylinartifacts-dir or sets KYLINARTIFACTS_DIR.
@@ -66,10 +81,45 @@ PRODUCT = "kylinmask"
 # v0.1.0-rc1 and broke every build after the store reset; do not reintroduce one.
 VERSION = None
 LINK_DIR = Path("vendor") / "kylinmask"
+REPO_ROOT = SCRIPTS_DIR.parent
+LOCK_LABEL = "kylinocr " + LOCK_NAME
+_URL_USERINFO_RE = re.compile(r"(?i)(https?://)[^/\s:@]+:[^@/\s]+@")
 
 
 def log(msg):
     print("[pull-kylinmask] " + str(msg), file=sys.stderr)
+
+
+def _failure_log_path(name):
+    """System-temp failure artifact; never inside the repository tree."""
+    path = (Path(tempfile.gettempdir()) / "kylinocr" / "bootstrap-logs"
+            / ("%s.log" % name))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_failure_log(name, command, reason, detail, returncode):
+    path = _failure_log_path(name)
+    safe = redact_process_output(detail or "", limit=1000000)
+    allow_gui = os.environ.get("KYLIN_ALLOW_GUI_CRED") == "1"
+    credential = ("gui_cred_helper=opt-out (KYLIN_ALLOW_GUI_CRED=1; only static "
+                  "empty helpers removed)" if allow_gui else
+                  "gui_cred_helper=disabled (empty credential.helper)")
+    path.write_text(
+        "[command] %s\n[decision] %s\n[credential] %s\n[diagnostic] %s\n[outcome] exit=%s\n"
+        % (command, reason, credential, safe or "no diagnostic", returncode),
+        encoding="utf-8")
+    return path
+
+
+def readiness_kwargs():
+    """Proof inputs anchored at REPO_ROOT, never at the caller's cwd."""
+    return {
+        "manifest_path": REPO_ROOT / MANIFEST_NAME,
+        "lock_path": REPO_ROOT / LOCK_NAME,
+        "repo_root": REPO_ROOT,
+        "host": host_native(),
+    }
 
 
 def resolve_kyart(explicit_dir, repo_root):
@@ -95,11 +145,21 @@ def resolve_kyart(explicit_dir, repo_root):
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
     log("provisioning KylinArtifacts tooling -> %s" % dest)
+    if _URL_USERINFO_RE.search(KYLINARTIFACTS_REPO):
+        log("ERROR: KylinArtifacts repository URL carries embedded credentials; "
+            "use GIT_CONFIG_* injection (URL suppressed)")
+        return None
     r = subprocess.run(
         ["git", "clone", "--depth", "1", KYLINARTIFACTS_REPO, str(dest)],
-        capture_output=True, text=True, check=False)
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False, env=non_interactive_git_env())
     if r.returncode != 0:
-        log("git clone failed: " + (r.stderr or "").strip())
+        detail = redact_process_output((r.stderr or r.stdout or "").strip(),
+                                       limit=1000000)
+        path = _write_failure_log(
+            "tooling-clone", "git clone KylinArtifacts tooling",
+            resolve_kyart.__name__, detail, r.returncode)
+        log("git clone failed (sanitized diagnostic: %s)" % path)
         return None
     return cli if cli.is_file() else None
 
@@ -157,7 +217,14 @@ def main():
                          "every run targets the ONE platform the committed lock records — a "
                          "multi-platform fleet must use the default (non-frozen) mode, which "
                          "resolves each host's own arch")
+    ap.add_argument("--force-install", action="store_true",
+                    help="restore the locked dependency closure even when the local tree is ready")
+    ap.add_argument("--skip-install", action="store_true",
+                    help="hard-skip dependency restore without running the readiness gate "
+                         "(mutually exclusive with --force-install)")
     args = ap.parse_args()
+    if args.force_install and args.skip_install:
+        ap.error("--force-install and --skip-install are mutually exclusive")
 
     # The repo root is derived from THIS file, never from the current directory:
     # `kyart` resolves the manifest / lock / vendor link relative to its CWD, so a
@@ -166,13 +233,30 @@ def main():
     repo_root = Path(__file__).resolve().parents[1]
     os.chdir(repo_root)
 
+    # Prove the committed lock from local bytes BEFORE resolving KyArt or starting
+    # Git. A ready tree prints the explicit skip decision and touches neither.
+    try:
+        action, reason = dependency_action(args.force_install, args.skip_install,
+                                           **readiness_kwargs())
+    except ContractError as exc:
+        log("ERROR: %s" % exc)
+        return 2
+    if action == "skip":
+        if args.skip_install:
+            log("==> --skip-install: kyart install skipped by explicit override "
+                "(no readiness gate)")
+        else:
+            log("==> deps already satisfy %s; skip kyart install (%s)"
+                % (LOCK_LABEL, reason))
+        return 0
+    log("==> restoring from %s with kyart install (%s)" % (LOCK_LABEL, reason))
+
+    ensure_manifest(repo_root, PRODUCT, VERSION)
     kyart = resolve_kyart(args.kylinartifacts_dir, repo_root)
     if kyart is None:
         log("ERROR: KylinArtifacts CLI (kyart) not found. Set --kylinartifacts-dir, "
             "KYLINARTIFACTS_DIR, or KYLIN_OPC_DIR; git is required to auto-provision.")
         return 2
-
-    ensure_manifest(repo_root, PRODUCT, VERSION)
 
     # `install` reads the committed kylinartifacts.json, resolves the runtime
     # dependency CLOSURE (each package declares its own requirements in its
@@ -185,10 +269,21 @@ def main():
         cmd = [sys.executable, str(kyart), "install", "--frozen"]
     else:
         cmd = [sys.executable, str(kyart), "install"]
-    log("running: " + " ".join(cmd))
-    r = subprocess.run(cmd, check=False)
+    log("running: " + redact_process_output(" ".join(str(part) for part in cmd)))
+    r = subprocess.run(
+        cmd, check=False, env=non_interactive_git_env(),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace")
+    safe_output = redact_process_output(r.stdout or "", limit=1000000)
+    if safe_output:
+        sys.stderr.write(safe_output)
+        sys.stderr.flush()
     if r.returncode != 0:
-        log("ERROR: kyart failed (exit %d)" % r.returncode)
+        path = _write_failure_log(
+            "kyart-install", "kyart install --frozen" if args.frozen else "kyart install",
+            reason, safe_output, r.returncode)
+        log("ERROR: kyart failed (exit %d; sanitized failure log: %s)"
+            % (r.returncode, path))
         return r.returncode
 
     link = Path(LINK_DIR)

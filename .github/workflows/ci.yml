@@ -80,7 +80,7 @@ jobs:
       - name: Build + package the -any bindings
         run: |
           python3 scripts/build.py build --config release \
-            --lang dart,python,rust,go,node,data --platform any --strict
+            --lang dart,python,rust,go,node,data --platform any --strict --skip-install
           python3 scripts/build.py package --config release \
             --platform any --strict
 
@@ -100,7 +100,7 @@ jobs:
           set -o pipefail
           mkdir -p build/any/release/test
           python3 scripts/build.py test --config release \
-            --lang dart,python --platform any --strict \
+            --lang dart,python --platform any --strict --skip-install \
             2>&1 | tee build/any/release/test/gate.log
 
       - name: Collect failure logs
@@ -135,7 +135,7 @@ jobs:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
         run: |
           python3 scripts/build.py build --config release \
-            --lang dart,python,rust,go,node,data --platform any --version "$VERSION" --strict
+            --lang dart,python,rust,go,node,data --platform any --version "$VERSION" --strict --skip-install
           python3 scripts/build.py package --config release \
             --platform any --version "$VERSION" --strict
 
@@ -171,7 +171,7 @@ jobs:
           # `--strict` fails here if the JDK is missing or older than 22: `java` is
           # NOT in SOURCE_ONLY_BUILD_LANGS because its asset is compiled.
           python3 scripts/build.py build --config release \
-            --lang swift,java --platform darwin-x64 --allow-cross --version "$VERSION" --strict
+            --lang swift,java --platform darwin-x64 --allow-cross --version "$VERSION" --strict --skip-install
           python3 scripts/build.py package --config release \
             --platform darwin-x64 --allow-cross --version "$VERSION" --strict
 
@@ -339,24 +339,26 @@ jobs:
         shell: bash
         continue-on-error: true
         env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
           GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
-          # The primary is PRIVATE: authenticate the tooling clone through git's
-          # env-config, so nothing is written to disk and no token reaches a command
-          # line (child git/kyart processes inherit it).
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
-          export GIT_CONFIG_VALUE_0="https://gitee.com/"
-          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+          # The primary is PRIVATE: authenticate through git's step-scoped
+          # env-config, so no token is written to disk or reaches a command line.
+          python3 scripts/with_git_env.py git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
           PLAT="${{ matrix.platform }}"
           if [[ "$PLAT" == android-arm64 || "$PLAT" == ios-arm64 || "$PLAT" == ohos-arm64 ]]; then
             # Mobile cores link the per-ABI KylinMask slice (build.py stages only
             # lib/<platform> so find_library cannot pick a sibling ABI).
-            python3 "$KA_DIR/scripts/kyart.py" pull --product kylinmask --platform "$PLAT" \
+            python3 scripts/with_git_env.py python3 "$KA_DIR/scripts/kyart.py" pull --product kylinmask --platform "$PLAT" \
               --out "vendor-kylinmask-$PLAT"
             python3 -c "import glob, tarfile; fs = glob.glob('vendor-kylinmask-$PLAT/kylinmask-*-$PLAT.tar.gz'); tarfile.open(fs[0]).extractall('vendor-kylinmask-$PLAT/pkg')"
             # TODO-038: materialize the target slice at the app-owned path the
@@ -365,7 +367,7 @@ jobs:
             mkdir -p vendor/kylinmask
             cp -a "vendor-kylinmask-$PLAT/pkg/." vendor/kylinmask/
           else
-            python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+            python3 scripts/with_git_env.py python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
           fi
 
       # Build + package the per-platform native core. `langs` is per-row (see the
@@ -391,7 +393,7 @@ jobs:
           mkdir -p build/${{ matrix.platform }}/release
           {
             python3 scripts/build.py build --config release \
-              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
+              --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict --skip-install
             python3 scripts/build.py package --config release \
               --lang ${{ matrix.langs }} --platform ${{ matrix.platform }} --allow-cross --version "$VERSION" --strict
           } 2>&1 | tee build/${{ matrix.platform }}/release/build.log
@@ -451,7 +453,7 @@ jobs:
           python3 scripts/build.py test --config release \
             --lang cpp --platform ${{ matrix.platform }} --allow-cross \
             --e2e-langs ${{ matrix.e2e-langs }} \
-            --version "$VERSION" --strict \
+            --version "$VERSION" --strict --skip-install \
             2>&1 | tee build/${{ matrix.platform }}/release/test/e2e.log
 
       # TSan row (TODO-016): C10/C12 are concurrency cases, and a race is only
@@ -482,10 +484,10 @@ jobs:
           {
             python3 scripts/build.py build --config tsan \
               --lang cpp --platform ${{ matrix.platform }} --allow-cross \
-              --version "$VERSION" --strict
+              --version "$VERSION" --strict --skip-install
             python3 scripts/build.py test --config tsan \
               --lang cpp --platform ${{ matrix.platform }} --allow-cross \
-              --e2e-langs cpp --version "$VERSION" --strict
+              --e2e-langs cpp --version "$VERSION" --strict --skip-install
           } 2>&1 | tee build/${{ matrix.platform }}/tsan/test/tsan.log
 
       - uses: actions/upload-artifact@v4
@@ -498,6 +500,15 @@ jobs:
 
       # Failures must carry the evidence (plan §8: results + logs), not just a red
       # check. Uploaded only on failure so it never competes with the dist artifact.
+      - name: Upload sanitized bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-bootstrap-logs-build-native-${{ matrix.platform }}
+          path: ${{ runner.temp }}/kylinocr/bootstrap-logs/
+          if-no-files-found: ignore
+          retention-days: 1
+
       - name: Collect E2E failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
@@ -542,7 +553,7 @@ jobs:
         shell: bash
         run: |
           python3 scripts/build.py test --config release \
-            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict
+            --lang dart,python --platform any --version "${{ github.event.inputs.RELEASE_TAG }}" --strict --skip-install
 
       - name: Collect failure logs
         if: failure()
@@ -565,10 +576,6 @@ jobs:
       contents: read
       # Deletes THIS run's upload-artifact copies (Rule 1).
       actions: write
-    env:
-      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
-      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
-      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -586,32 +593,48 @@ jobs:
           merge-multiple: true
 
       - name: Provision KylinArtifacts tooling
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
-          # The store's Gitee primary is PRIVATE — same credential contract as the
-          # builders' materialization step (GITEE_RELEASE_TOKEN, supplied through git's
-          # env-config so nothing is written to disk and no token reaches a command line).
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_RELEASE_TOKEN}@gitee.com/.insteadOf"
-          export GIT_CONFIG_VALUE_0="https://gitee.com/"
-          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+          # Step-scoped env-config: no token on the command line or on disk.
+          python3 scripts/with_git_env.py git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
 
       - name: Publish (scripts/build.py publish)
         env:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         run: |
           # No --platform / --release-type: `publish` derives each asset's platform
           # from its own filename and attaches the release type from the version
           # shape (-rcN => non-official) itself (Engine §4.4 / PackageConfig §8).
-          # Same credential vocabulary as the Woodpecker hub: GITHUB_TOKEN (already in
-          # the job env) + GITEE_TOKEN, the name the store tooling reads for the private
-          # Gitee primary's manifest.
-          export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+          # Tokens arrive only through this step's environment.
           python3 scripts/build.py publish --config release \
             --version "$VERSION" --strict \
             --kylinartifacts-dir "$RUNNER_TEMP/kylinartifacts"
+
+      - name: Upload sanitized bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-bootstrap-logs-publish-test-package
+          path: ${{ runner.temp }}/kylinocr/bootstrap-logs/
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Notify
         run: |
@@ -662,10 +685,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      GH_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
-      GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
-      GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -698,17 +717,20 @@ jobs:
         shell: bash
         continue-on-error: true
         env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
           GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         run: |
           set -euo pipefail
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://oauth2:${GITEE_TOKEN}@gitee.com/.insteadOf"
-          export GIT_CONFIG_VALUE_0="https://gitee.com/"
-          git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
+          python3 scripts/with_git_env.py git clone --depth 1 --branch "${{ env.KYLINARTIFACTS_VERSION }}" \
             "${{ env.KYLINARTIFACTS_REPO }}" "$KA_DIR"
-          python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
+          python3 scripts/with_git_env.py python3 scripts/pull-kylinmask.py --kylinartifacts-dir "$KA_DIR"
 
       - name: Build the cpp sample runner
         env:
@@ -718,7 +740,7 @@ jobs:
           set -o pipefail
           mkdir -p build/linux-x64/release/consume
           python3 scripts/build.py build --config release \
-            --lang cpp --platform linux-x64 --version "$VERSION" --strict \
+            --lang cpp --platform linux-x64 --version "$VERSION" --strict --skip-install \
             2>&1 | tee build/linux-x64/release/consume/build.log
 
       # Two independent sources must agree: `kyart pull` verifies the download
@@ -728,14 +750,21 @@ jobs:
       - name: Pull the published bytes and pin the store digest
         env:
           VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
         shell: bash
         run: |
           set -euo pipefail
-          export GITEE_TOKEN="${GITEE_RELEASE_TOKEN}"
           KA_DIR="$RUNNER_TEMP/kylinartifacts"
           OUT="$RUNNER_TEMP/published"
           mkdir -p "$OUT"
-          python3 "$KA_DIR/scripts/kyart.py" pull --product kylinocr \
+          python3 scripts/with_git_env.py python3 "$KA_DIR/scripts/kyart.py" pull --product kylinocr \
             --version "$VERSION" --platform linux-x64 --out "$OUT"
           PIN_LINE="$(python3 scripts/store_pin.py \
             --manifest "$KA_DIR/manifest.json" --product kylinocr \
@@ -765,8 +794,17 @@ jobs:
           mkdir -p build/linux-x64/release/consume/test
           python3 scripts/build.py test --config release \
             --lang cpp --platform linux-x64 --e2e-langs cpp \
-            --version "$VERSION" --strict \
+            --version "$VERSION" --strict --skip-install \
             2>&1 | tee build/linux-x64/release/consume/test/published-e2e.log
+
+      - name: Upload sanitized bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylinocr-bootstrap-logs-consume-test-package
+          path: ${{ runner.temp }}/kylinocr/bootstrap-logs/
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Collect consumption failure artifacts
         if: failure()

@@ -147,7 +147,7 @@ steps:
       # Idempotent: /tmp survives between workflows on the local backend, so a stale checkout
       # from an earlier run is removed first.
       - rm -rf "$KYLINARTIFACTS_DIR"
-      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      - python3 scripts/with_git_env.py git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # kyart publish needs a GitHub token for the store's mirror-release assets
       # The declared secrets are mapped to the env names the store tooling reads, in the
       # SAME shape the builders use (one credential vocabulary across the whole pipeline):

@@ -14,6 +14,7 @@ Recommended path: `scripts/build.py`.
 | `python3 scripts/build.py clean[:artifact\|:obj\|:cache\|:all]` | graded cleanup | No |
 | `python3 scripts/build.py package --platform <p> --version <v> [--allow-cross]` | collect + rename by asset name, land in `build/dist/` | No |
 | `python3 scripts/build.py publish …` | build + publish to KylinArtifacts (the only step that necessarily touches the network) | Yes |
+| `python3 scripts/build.py deps [--force-install\|--skip-install] [--strict]` | lock-verified dependency restore; ready trees skip before KyArt/Git | Only when unready |
 
 > `dev` is the `sdk` form: it builds the engine (`cargo build` under
 > `build/<platform>/debug/obj`) and ends at the staged artifact banner; `launch` is
@@ -526,12 +527,28 @@ the package and links it at the gitignored `vendor/kylinmask/`; `build.py` resol
 app-owned link directly. Multi-slice CI rows may pass `--kylinmask-dir <root>` explicitly.
 Do **not** clone the KylinArtifacts git repo or hand-copy a binary.
 
+**Non-interactive restore (TODO-027).** `build`, `test` and `deps` prove the committed
+manifest/lock/store-slot/vendor-link contract from local bytes before starting KyArt or
+Git. A proven tree prints `==> deps already satisfy kylinocr kylinartifacts.lock; skip kyart install` and makes no subprocess; an unproven tree restores only through a
+process-scoped empty Git credential helper. `--force-install` restores even when ready,
+`--skip-install` is a hard override, and the conflicting pair fails closed. The
+private-mirror opt-out is `KYLIN_ALLOW_GUI_CRED=1`; it removes only static empty
+helpers and keeps real `GIT_CONFIG_*` pairs (including token rewrites). Child output
+is captured, redacted and replayed; failures write a sanitized artifact under the
+system temp directory (`$TMPDIR/kylinocr/bootstrap-logs/`). CI runs the same
+[`scripts/with_git_env.py`](with_git_env.py) wrapper for every KyArt/tooling-Git step.
+See the [non-interactive dependency bootstrap best practice](../../../../KylinLab.OPC/KylinLab.OPC.Engineering/best_practice/non-interactive-dependency-bootstrap-keychain-popups.md)
+for the shared contract; the link is contract-level and need not resolve on CI.
+
 **The store is private, so the pull needs credentials — and that is a CI contract, not an
 afterthought.** The tooling reads `GITHUB_TOKEN` (GitHub-mirror release assets, via `gh`) and
 `GITEE_TOKEN` (the Gitee primary's `manifest.json`), while the fleet's *secrets* are named
-`GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step that touches the store —
-**builder and hub alike** — declares those two secrets via `from_secret` and maps them in the step's
-own command (`export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"`, `export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"`).
+`GH_CI_PUBLIC_TOKEN` / `GITEE_RELEASE_TOKEN`. Every workflow step that touches the store maps
+those secrets into the names the tooling reads, using the host's native mechanism:
+GitHub Actions declares them in step-level `env:` (for example `GITHUB_TOKEN: ${{ secrets.GH_CI_PUBLIC_TOKEN }}`
+and `GITEE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}`), while Woodpecker declares step-level
+`settings` via `from_secret` and maps them inside that step's commands with
+`export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"` / `export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"`.
 Never rely on an ambient agent-env variable for this: a step runs with a **repointed `HOME`**, so `gh`
 has no stored login and an unmapped credential silently degrades to an anonymous request that the
 private mirror answers with `release not found`. (Verified on the fleet: unmapped ⇒ `gh release

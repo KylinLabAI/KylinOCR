@@ -16,7 +16,16 @@ not duplicated into the peer directories.
 The existing native homes (`test/core/`, `test/scripts/`, `test/runners/`,
 `test/e2e/`, `test/case_lists/`) remain the implementation locations. The peer
 directories (`unit/`, `integration/`, `performance/`, `fixtures/`, `tools/`) are
-discovery maps with their own short READMEs. OCR fixtures are split by purpose:
+discovery maps with their own short READMEs.
+
+The hermetic dependency-bootstrap gate is
+`test/unit/test_non_interactive_git_env.py` (environment construction, output
+redaction, lock-verified readiness, force/skip decisions, real build/pull call
+sites, CI wiring and the operator contract). It is wired into the single
+`python3 scripts/build.py test` entry and fails loud when the committed case file
+is missing, so a renamed or deleted gate can never quietly disappear from CI.
+
+OCR fixtures are split by purpose:
 `test/core/testfiles/performance/` is the `ocr_label` approved dataset, while
 `test/core/testfiles/e2e/` holds every other OCR fixture.
 

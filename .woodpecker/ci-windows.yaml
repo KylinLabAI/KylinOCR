@@ -108,7 +108,7 @@ steps:
       # the bridge-share wipe further down — so cmd's outer-quote stripping cannot
       # truncate the line.
       - cmd /c "if exist %KYLINARTIFACTS_DIR% rmdir /s /q %KYLINARTIFACTS_DIR% & exit /b 0"
-      - git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
+      - python scripts\with_git_env.py git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
       - set "GITHUB_TOKEN=%GH_CI_PUBLIC_TOKEN%"
       - set "GITEE_TOKEN=%GITEE_RELEASE_TOKEN%"
       - cmd /c "python scripts/pull-kylinmask.py || (ping -n 11 127.0.0.1 >nul & python scripts/pull-kylinmask.py)"
@@ -144,10 +144,10 @@ steps:
       # E2E fixtures are DERIVED (test/core/testfiles -> raw RGB in %TEMP%), so
       # the harness needs Pillow/numpy; neither is part of the core test tier.
       - python -m pip install --disable-pip-version-check --quiet pillow numpy
-      - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py build --platform windows-x64 --lang "cpp" --version "%TAG%" --allow-cross --strict --skip-install
       # `test --strict` runs AFTER the build: the e2e gate requires the sample
       # built above, and R-12 makes "nothing ran" a failure, not a skip.
-      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict
+      - python scripts/build.py test --lang "cpp" --version "%TAG%" --strict --skip-install
       - python scripts/build.py package --platform windows-x64 --version "%TAG%" --allow-cross --strict
       # ── ohos-arm64 (cross via the OHOS SDK — P0-3 follow-up) ──
       # OHOS_SDK_ROOT is exported in the workflow env below; the OHOS NDK
@@ -160,7 +160,7 @@ steps:
       - if not exist "%ORT_OHOS%\lib\libonnxruntime.so" cmd /c "echo ORT Runtime OHOS 1.28.0 missing - expand the release into C:\Users\kylin\dev-tools on this host & exit /b 1"
       - set "ONNXRUNTIME_LIBDIR=%ORT_OHOS%\lib"
       - set "ONNXRUNTIME_INCLUDE_DIR=%ORT_OHOS%\include"
-      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 6 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos) || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos)"
+      - cmd /c "python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos || (ping -n 6 127.0.0.1 >nul & python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos) || (ping -n 11 127.0.0.1 >nul & python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform ohos-arm64 --out vendor-kylinmask-ohos)"
       # The per-platform KylinMask asset is tarred FLAT — `lib/libkylinmask.so`
       # + `include/` at the archive root (KylinMask scripts/package.py stage()).
       # build.py resolves a MOBILE slug from `lib/<slug>/` (build.py:1402 with
@@ -176,7 +176,7 @@ steps:
       # + ONNX Runtime root exported above (build.py's ohos_ort_root accepts this
       # LIBDIR/INCLUDE_DIR pair). Building cpp only left the slot empty and made
       # `publish --strict` fail the completeness gate.
-      - python scripts/build.py build --platform ohos-arm64 --lang cpp,arkts --version "%TAG%" --allow-cross --strict
+      - python scripts/build.py build --platform ohos-arm64 --lang cpp,arkts --version "%TAG%" --allow-cross --strict --skip-install
       - python scripts/build.py package --platform ohos-arm64 --version "%TAG%" --allow-cross --strict
       # Linux (x64) is built on THIS Windows agent THROUGH WSL2 — a native Linux
       # environment (cmake + gcc + python3), not a cross build. `wsl --cd "%CD%"`
@@ -196,7 +196,7 @@ steps:
       # LATEST and rc5 tarred linux-x64 in the lib/<slug>/ store layout, which
       # fails the flat-archive guard below (pipeline #54). Pin the declared
       # version instead of following the store.
-      - cmd /c "python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux || (ping -n 6 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux) || (ping -n 11 127.0.0.1 >nul & python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux)"
+      - cmd /c "python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux || (ping -n 6 127.0.0.1 >nul & python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux) || (ping -n 11 127.0.0.1 >nul & python scripts\with_git_env.py python %KYLINARTIFACTS_DIR%\scripts\kyart.py pull --product kylinmask --version v0.1.0-rc4 --platform linux-x64 --out vendor-kylinmask-linux)"
       - python -c "import glob,tarfile; [tarfile.open(p).extractall('vendor-kylinmask-linux/pkg') for p in glob.glob('vendor-kylinmask-linux/kylinmask-*.tar.gz')]"
       - if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so cmd /c "echo kylinmask linux-x64 slice extract failed & exit /b 1"
       # ONE `wsl` invocation for all three phases: the exports are identical for each, and
@@ -228,7 +228,7 @@ steps:
       # pipeline #56). get-pip.py + an explicit mirror index is the in-row
       # bootstrap; the chain is fail-fast on purpose so a missing imaging module
       # is reported at its cause instead of several steps later.
-      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-linux/pkg/. vendor/kylinmask/; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; curl -fsSL -o /tmp/get-pip.py https://bootstrap.pypa.io/get-pip.py && python3 /tmp/get-pip.py --user --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple && python3 -m pip install --user --break-system-packages --quiet -i https://pypi.tuna.tsinghua.edu.cn/simple pillow numpy && python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
+      - wsl --cd "%CD%" bash -lc "export PATH=$HOME/dev-tools/cmake-3.28.3-linux-x86_64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-linux/pkg/. vendor/kylinmask/; export ONNXRUNTIME_LIBDIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/lib; export ONNXRUNTIME_INCLUDE_DIR=$HOME/dev-tools/onnxruntime-linux-x64-1.28.0/include; curl -fsSL -o /tmp/get-pip.py https://bootstrap.pypa.io/get-pip.py && python3 /tmp/get-pip.py --user --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple && python3 -m pip install --user --break-system-packages --quiet -i https://pypi.tuna.tsinghua.edu.cn/simple pillow numpy && python3 scripts/build.py build --platform linux-x64 --lang cpp --version %TAG% --allow-cross --strict --skip-install && python3 scripts/build.py test --platform linux-x64 --lang cpp --version %TAG% --strict --skip-install && python3 scripts/build.py package --platform linux-x64 --version %TAG% --allow-cross --strict"
       - python -c "import os,glob; [print(' ', os.path.basename(p)) for p in sorted(glob.glob('build/dist/*'))]"
       # ── hand-off to the hub: run-time-built UNC + robocopy ───────────────────
       - set "BS=\"
