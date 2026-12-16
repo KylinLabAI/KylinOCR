@@ -131,7 +131,7 @@ steps:
       # resolves the CLI from $KYLINARTIFACTS_DIR and never needs its credential-less
       # fallback clone.
       - rm -rf "$KYLINARTIFACTS_DIR"
-      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      - python3 scripts/with_git_env.py git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # `gh`'s HTTP/2 download can be reset mid-stream by the network ("stream error:
       # stream ID 1; PROTOCOL_ERROR") — observed once on this agent, transient, not a
       # credential problem. The fetch is REQUIRED, so retry a couple of times and still
@@ -193,13 +193,13 @@ steps:
       # validated with `swift package dump-package`; the compile gate is the sample
       # run below), so a toolchain-less host would skip that validation — this one
       # does not.
-      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python,rust,go,node,swift,java,data --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform darwin-x64 --lang cpp,dart,python,rust,go,node,swift,java,data --version "$TAG" --allow-cross --strict --skip-install
       # `test --strict` runs AFTER the build: the e2e gate requires the sample
       # built above (R-12 makes "nothing ran" a failure, not a skip).
       # `--e2e-langs` names every language sample that must run here. `java` and
       # `swift` are deliverable `--lang` values since P5-D, but their COMPILE gate
       # is the sample (a compiled jar / a SwiftPM package), so they run here.
-      - python3 "$SCRIPT" test --lang cpp,dart,python --e2e-langs cpp,python,dart,java,swift --version "$TAG" --strict
+      - python3 "$SCRIPT" test --lang cpp,dart,python --e2e-langs cpp,python,dart,java,swift --version "$TAG" --strict --skip-install
       # darwin-x64: the native core (lib + public headers) PLUS every `-any` binding
       # (dart-any, python-any, rust-any, go-any, ts-any, swift-any, java-any). The
       # bindings are platform-INDEPENDENT, so ONE host produces each exactly once
@@ -227,7 +227,7 @@ steps:
       - |
         PULL_ARM_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64; then PULL_ARM_OK=1; break; fi
+          if python3 scripts/with_git_env.py python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform darwin-arm64 --out vendor-kylinmask-arm64; then PULL_ARM_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then
             echo "arm64 kylinmask pull attempt $attempt failed; retrying in 10s"
             sleep 10
@@ -239,7 +239,7 @@ steps:
         fi
       - tar -xzf vendor-kylinmask-arm64/kylinmask-*-darwin-arm64.tar.gz -C vendor-kylinmask-arm64/pkg
       - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-arm64/pkg/. vendor/kylinmask/
-      - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform darwin-arm64 --lang "cpp,dart,python" --version "$TAG" --allow-cross --strict --skip-install
       - python3 "$SCRIPT" package --platform darwin-arm64 --version "$TAG" --allow-cross --strict
       # ── Mobile native cores (P0-3 follow-up): cross-compiled from core/local ──
       # The shared core now cross-builds ios-/android-; ohos-arm64 is built on the
@@ -256,7 +256,7 @@ steps:
       - |
         PULL_AND_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
+          if python3 scripts/with_git_env.py python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android; then PULL_AND_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "android-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_AND_OK" ]; then echo "ERROR: kylinmask android-arm64 not materialized after 3 attempts"; exit 1; fi
@@ -267,7 +267,7 @@ steps:
       # `kotlin-android-arm64` store asset (wrapper AAR + core + ONNX Runtime +
       # KylinMask jniLibs — the documented platform-bound embedding form). A
       # missing gradle / SDK / NDK / slice input fails the row at --strict.
-      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp,kotlin --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp,kotlin --version "$TAG" --allow-cross --strict --skip-install
       - python3 "$SCRIPT" package --platform android-arm64 --version "$TAG" --allow-cross --strict
       # ── ios-arm64 (cross via Xcode's iphoneos sysroot) ──
       # ONNX Runtime for iOS = onnxruntime-mobile-c CocoaPods pod (max 1.18.0);
@@ -282,13 +282,13 @@ steps:
       - |
         PULL_IOS_OK=""
         for attempt in 1 2 3; do
-          if python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
+          if python3 scripts/with_git_env.py python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform ios-arm64 --out vendor-kylinmask-ios; then PULL_IOS_OK=1; break; fi
           if [ "$attempt" -lt 3 ]; then echo "ios-arm64 kylinmask pull attempt $attempt failed; retrying in 10s"; sleep 10; fi
         done
         if [ -z "$PULL_IOS_OK" ]; then echo "ERROR: kylinmask ios-arm64 not materialized after 3 attempts"; exit 1; fi
       - tar -xzf vendor-kylinmask-ios/kylinmask-*-ios-arm64.tar.gz -C vendor-kylinmask-ios/pkg
       - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-ios/pkg/. vendor/kylinmask/
-      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform ios-arm64 --lang cpp --version "$TAG" --allow-cross --strict --skip-install
       - python3 "$SCRIPT" package --platform ios-arm64 --version "$TAG" --allow-cross --strict
       - ls -l build/dist/
       # push delivery staging to the zero-credential Samba bridge (guest mount).

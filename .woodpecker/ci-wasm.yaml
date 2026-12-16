@@ -57,5 +57,5 @@ steps:
       # The single build.py call (Rule 0). If this row is enabled before P4.1 lands,
       # it fails at the argument gate below and says why - the fail-closed behaviour
       # this file documents. It never stages a placeholder wasm.
-      - 'python3 scripts/build.py build --platform wasm32 --lang js-lite --allow-cross --strict'
+      - 'python3 scripts/build.py build --platform wasm32 --lang js-lite --allow-cross --strict --skip-install'
 

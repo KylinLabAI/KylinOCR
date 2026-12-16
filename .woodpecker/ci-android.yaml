@@ -55,7 +55,7 @@ steps:
       # are asserted by scripts/build.py itself — one entry point, no device command
       # duplicated in CI text.
       - rm -rf "$KYLINARTIFACTS_DIR"
-      - git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
+      - python3 scripts/with_git_env.py git clone --depth 1 --branch "$KYLINARTIFACTS_VERSION" "$KYLINARTIFACTS_REPO" "$KYLINARTIFACTS_DIR"
       # ONNX Runtime for Android: arm64-v8a jni lib + headers from the Maven AAR.
       # Version single-sourced from scripts/build.py RUNTIME_VERSION (TODO-011);
       # test/scripts/test_runtime_version.py fails if it drifts.
@@ -72,7 +72,7 @@ steps:
       - export ONNXRUNTIME_ANDROID_DIR="$ONNX_ANDROID_DIR"
       # KylinMask android-arm64 slice, normalized into the `lib/<slug>/` store layout.
       - rm -rf vendor-kylinmask-android && mkdir -p vendor-kylinmask-android/pkg
-      - python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android
+      - python3 scripts/with_git_env.py python3 "$KYLINARTIFACTS_DIR/scripts/kyart.py" pull --product kylinmask --platform android-arm64 --out vendor-kylinmask-android
       - |
         python3 - <<'PY'
         import glob, os, shutil, tarfile
@@ -91,5 +91,5 @@ steps:
         PY
       - rm -rf vendor/kylinmask && mkdir -p vendor/kylinmask && cp -a vendor-kylinmask-android/pkg/. vendor/kylinmask/
       - 'test -f vendor-kylinmask-android/pkg/lib/android-arm64/libkylinmask.so || { echo "ERROR: kylinmask android-arm64 slice not normalized"; exit 1; }'
-      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict
-      - python3 "$SCRIPT" test --platform android-arm64 --lang cpp --e2e-langs kotlin,dart --version "$TAG" --allow-cross --strict
+      - python3 "$SCRIPT" build --platform android-arm64 --lang cpp --version "$TAG" --allow-cross --strict --skip-install
+      - python3 "$SCRIPT" test --platform android-arm64 --lang cpp --e2e-langs kotlin,dart --version "$TAG" --allow-cross --strict --skip-install
