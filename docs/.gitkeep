@@ -1,2 +1,0 @@
-# Keep this directory tracked by git even though docs/engineering and
-# docs/production are gitignored machine-specific symlinks.
