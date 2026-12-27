@@ -1,21 +1,39 @@
 {
   "schema_version": "2.0.0",
-  "locked_at": "2026-10-09T23:06:52Z",
+  "locked_at": "2026-12-27T04:33:24Z",
   "dependencies": [
     {
       "product": "kylinmask",
-      "version": "v0.1.0-rc4",
+      "version": "v0.1.6",
       "platform": "auto",
       "link": "vendor/kylinmask",
       "link_mode": "softlink",
-      "store_entry": "store/kylinmask/v0.1.0-rc4",
+      "store_entry": "store/kylinmask/v0.1.6",
       "languages": [],
       "direct": true,
       "platforms": {
+        "darwin-arm64": {
+          "sha256": "941185d51e8b50afea0022a1e8ce6ae849a88e8bb0f6288d27b2d0a67aa80b0f",
+          "slots": [
+            "darwin-arm64"
+          ]
+        },
         "darwin-x64": {
-          "sha256": "eeacf06e06f74df752853e600f4fd107ba2b2fb1acdba54e415a122eada61c2b",
+          "sha256": "5fc117df2ac513d6ceaaf5ef9fd25d882e3fd27522eb57b80052e8353286e2ba",
           "slots": [
             "darwin-x64"
+          ]
+        },
+        "linux-x64": {
+          "sha256": "ed182972678b4646f280ed321b6f46a5b1d8bcd011d4fd3e98aa945ec87a814a",
+          "slots": [
+            "linux-x64"
+          ]
+        },
+        "windows-x64": {
+          "sha256": "8f646924af1645bf05603f24c741579cd4e51b166afdf14a111a3b7996287b8b",
+          "slots": [
+            "windows-x64"
           ]
         }
       }

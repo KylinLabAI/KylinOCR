@@ -5,7 +5,7 @@
     {
       "module_id": "kylinmask",
       "origin": "published KylinMask binary dependency declared in kylinartifacts.json",
-      "version_pin": "v0.1.0-rc4 (kylinartifacts.json / kylinartifacts.lock)",
+      "version_pin": "v0.1.6 (kylinartifacts.json / kylinartifacts.lock)",
       "platform_slices": [
         "darwin-x64", "darwin-arm64", "linux-x64", "windows-x64",
         "android-arm64", "ios-arm64", "ohos-arm64", "wasm-any"
