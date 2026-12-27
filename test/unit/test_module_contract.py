@@ -59,9 +59,9 @@ class ModuleContractTests(unittest.TestCase):
         manifest = (ROOT / "kylinartifacts.json").read_text(encoding="utf-8")
         lock = (ROOT / "kylinartifacts.lock").read_text(encoding="utf-8")
         module = mc.module_by_id("kylinmask")
-        self.assertIn("v0.1.0-rc4", module["version_pin"])
-        self.assertIn('"version": "v0.1.0-rc4"', manifest)
-        self.assertIn('"version": "v0.1.0-rc4"', lock)
+        self.assertIn("v0.1.6", module["version_pin"])
+        self.assertIn('"version": "v0.1.6"', manifest)
+        self.assertIn('"version": "v0.1.6"', lock)
 
     def test_native_file_names_cover_every_platform_slice(self):
         self.assertEqual(mc.native_file_name("kylinmask", "windows-x64"),
