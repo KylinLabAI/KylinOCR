@@ -994,6 +994,20 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
     def _read(self, rel):
         return (SDK_ROOT / rel).read_text(encoding="utf-8")
 
+    def test_macos_workflows_install_e2e_deps_with_pep668_opt_in(self):
+        # kylin-mac's `python3` is the Homebrew keg (PEP 668 externally-managed):
+        # `pip install --user` without `--break-system-packages` exits non-zero.
+        # Every macOS Woodpecker workflow that installs the E2E test deps must
+        # carry the documented opt-in, matching ci-macos.yaml.
+        for rel in (".woodpecker/ci-macos.yaml", ".woodpecker/release-macos.yaml"):
+            with self.subTest(workflow=rel):
+                lines = [line for line in self._read(rel).splitlines()
+                         if "pip install" in line and "pillow numpy" in line]
+                self.assertTrue(lines, "%s: no pillow/numpy install line" % rel)
+                for line in lines:
+                    self.assertIn("--break-system-packages", line,
+                                  "%s: PEP 668 opt-in missing: %s" % (rel, line))
+
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
     # held to the same completeness contract.
