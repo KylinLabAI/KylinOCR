@@ -29,7 +29,7 @@
     {
       "module_id": "kylinocr-core",
       "origin": "self-built C ABI core consumed by every thin language wrapper",
-      "version_pin": "VERSION file (0.1.0), stamped into published packages",
+      "version_pin": "VERSION file (0.1.1), stamped into published packages",
       "platform_slices": [
         "darwin-x64", "darwin-arm64", "linux-x64", "windows-x64",
         "android-arm64", "ios-arm64", "ohos-arm64", "wasm-any"
