@@ -1584,6 +1584,16 @@ def _KM_LIB_NAME(name):
     return name.startswith("libkylinmask.") or name == "kylinmask.lib"
 
 
+def _KM_SLICE_FILE(name):
+    """Files to carry from a platform slice into CMake staging.
+
+    Windows also needs the runtime DLL beside the consumer at module staging
+    time; the import library alone satisfies link but not the DLL lookup in
+    `module_contract._mask_source`.
+    """
+    return _KM_LIB_NAME(name) or name in ("kylinmask.dll", "kylinmask.dll.lib")
+
+
 def _km_has_library(slice_dir):
     return slice_dir.is_dir() and any(
         f.is_file() and _KM_LIB_NAME(f.name) for f in slice_dir.iterdir())
@@ -1632,7 +1642,7 @@ def cpp_scope_kylinmask(platform_slug, km_root):
     lib_dir.mkdir(parents=True, exist_ok=True)
     copied = 0
     for f in sorted(slice_src.iterdir()):
-        if not f.is_file() or not _KM_LIB_NAME(f.name):
+        if not f.is_file() or not _KM_SLICE_FILE(f.name):
             continue
         dst = lib_dir / f.name
         if dst.exists():

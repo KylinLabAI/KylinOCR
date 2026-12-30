@@ -886,6 +886,35 @@ class TestKylinmaskSliceScoping(unittest.TestCase):
         scoped = build.cpp_scope_kylinmask("windows-x64", win)
         self.assertTrue((scoped / "lib" / "windows-x64" / "kylinmask.lib").is_file())
 
+    def test_windows_runtime_dll_and_aux_lib_are_staged(self):
+        win = self.tmp / "win-kylinmask-runtime"
+        lib = win / "lib" / "windows-x64"
+        lib.mkdir(parents=True)
+        for name in ("kylinmask.lib", "kylinmask.dll", "kylinmask.dll.lib"):
+            (lib / name).write_bytes(_stub(name))
+        scoped = build.cpp_scope_kylinmask("windows-x64", win)
+        for name in ("kylinmask.lib", "kylinmask.dll", "kylinmask.dll.lib"):
+            self.assertTrue((scoped / "lib" / "windows-x64" / name).is_file(),
+                            "windows KylinMask slice dropped %s" % name)
+
+    def test_stage_modules_finds_scoped_windows_kylinmask_dll(self):
+        win = self.tmp / "win-kylinmask-stage"
+        lib = win / "lib" / "windows-x64"
+        lib.mkdir(parents=True)
+        for name in ("kylinmask.lib", "kylinmask.dll", "kylinmask.dll.lib"):
+            (lib / name).write_bytes(_stub(name))
+        scoped = build.cpp_scope_kylinmask("windows-x64", win)
+        ocr_bin = self.tmp / "ocr-bin"
+        ocr_bin.mkdir()
+        (ocr_bin / "kylin_ocr.dll").write_bytes(_stub("kylin_ocr.dll"))
+        stage_root = self.tmp / "stage"
+        build.module_contract.stage_modules(
+            stage_root, "windows-x64", ocr_bin, scoped, onnx_libdir=None)
+        bundle = stage_root / "lib"
+        self.assertTrue((bundle / "kylinmask.dll").is_file())
+        self.assertTrue((bundle / "kylinmask.dll.lib").is_file())
+        self.assertTrue((bundle / "kylin_ocr.dll").is_file())
+
     def test_slice_without_a_library_fails_closed(self):
         empty = self.tmp / "empty-kylinmask"
         (empty / "lib" / "darwin-x64").mkdir(parents=True)
