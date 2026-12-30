@@ -1,7 +1,8 @@
 # .woodpecker/release-hub.yaml
 #
 # KylinOCR SDK — OFFICIAL RELEASE (vX.Y.Z, no -rcN): the Linux HUB workflow
-# (gather the bridge + publish to KylinArtifacts).
+# (gather the bridge + publish to KylinArtifacts + the external KylinOCR-SDK
+# release repo + its Gitee mirror).
 # Generated per skill app-ci-workflow-creator (references/woodpecker-release.yaml).
 # Sibling files (one workflow per file — see the notes at the top of release-verify.yaml):
 #   release-verify.yaml   linux/amd64    version gate (runs first)
@@ -11,17 +12,14 @@
 #
 # DISTRIBUTION: this track publishes the official (non-prerelease) asset set of
 # `product: kylinocr` to KylinArtifacts (the internal store) with release-type `official`,
-# derived by the script from the tag shape. It delivers KylinArtifacts ONLY.
-# The declared external channel is `github-release` (kylin_app/apps/KylinOCR/config.yaml —
-# `channels: [github-release]`), which routes to the external release repo
-# `KylinLabAI/KylinOCR-SDK`, created on demand by `.github/workflows/release.yml` on the
-# GitHub mirror and fetched by consumers through scripts/fetch_kylin_ocr.py
-# (DEFAULT_REPO = KylinLabAI/KylinOCR-SDK). config.yaml declares NO gitee-release channel
-# (SDK rule B.3b forbids binary mirroring), so this hub does not duplicate that release —
-# and deliberately does not create the Gitee mirror either.
-# The two backends are separate, operator-chosen paths onto the SAME slot namespace; the
-# store overwrites by slot, so publishing one tag from both is idempotent, not additive —
-# run one track per version, not both.
+# derived by the script from the tag shape, and then delivers the declared
+# `github-release` channel (kylin_app/apps/KylinOCR/config.yaml —
+# `channels: [github-release]`): the assets are attached to the external release repo
+# `KylinLabAI/KylinOCR-SDK` and mirrored to Gitee `KylinLab/KylinOCR-SDK`.
+# The consumer tool `scripts/fetch_kylin_ocr.py` targets `KylinLabAI/KylinOCR-SDK`.
+# Both release repos are created ahead of the run by `app-release-repo-creator`
+# (SDK route C); `gh release create` and the Gitee mirror step run only for an
+# official tag (the outer evaluate gate already excludes `-rc`).
 #
 # ── Backend notes (this fork: self-hosted agents, LOCAL backend) ────────────────
 # * image: the local backend EXECUTES `image` — it IS the step's shell (`bash` here).
@@ -65,6 +63,11 @@ steps:
       # the command. Default = the fleet primary.
       KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
       KYLINARTIFACTS_DIR: /tmp/kylinartifacts
+      # External release repo (GitHub primary / Gitee mirror) for the declared
+      # github-release channel — created ahead of the run by app-release-repo-creator.
+      GITHUB_APP_REPO: KylinLabAI/KylinOCR-SDK
+      GITEE_OWNER: KylinLab
+      GITEE_REPO: KylinOCR-SDK
       # kyart's transport reads GITHUB_TOKEN for the store's GitHub-mirror release assets
       GH_CI_PUBLIC_TOKEN:
         from_secret: GH_CI_PUBLIC_TOKEN
@@ -94,6 +97,10 @@ steps:
         case "$${RELEASE_TAG}$${CI_COMMIT_TAG}" in
           *-rc*) echo "pre-release $${RELEASE_TAG}: release-hub skipped (use the ci-* track)."; exit 0;;
         esac
+      # The hub's default clone does not fetch tags; the release note is the annotated
+      # tag message (`git tag -l --format='%(contents)' "$TAG"`), used both by
+      # `build.py publish` (store release body) and by the GitHub/Gitee release steps.
+      - git fetch --depth 1 origin "refs/tags/$TAG" || echo "  (tag $${TAG} not on origin — official publish will fail-closed)"
       # The hub runs ON the share host, so it reads the Samba share's SERVER path directly —
       # this is NOT /srv/artifacts (the `path =` line in smb.conf is
       # /home/kylinlab/woodpecker/artifacts).
@@ -154,3 +161,86 @@ steps:
       # PackageConfig §8). The store tooling creates the mirror release itself, anchored on
       # the tag ref ensure_owned_tag() has already waited for — never pre-create it.
       - python3 "$SCRIPT" publish --version "$TAG" --strict
+      # 5) GitHub release (declared `github-release` channel; external / licensed
+      #    consumers). `-rc` is excluded by the outer evaluate gate and the guard above;
+      #    repeated here as the belt-and-braces GUARD so a pre-release can never mint a
+      #    public release. Only regular files are assets (build/dist may hold `slices/`),
+      #    and the macOS AppleDouble sidecars `._*` are dropped.
+      - |
+        if echo "$TAG" | grep -q -- '-rc'; then
+          echo "TAG $TAG is a pre-release — GitHub release skipped (KylinArtifacts only)."
+          exit 0
+        fi
+        export GH_TOKEN="$GH_CI_PUBLIC_TOKEN"
+        ASSETS=$(find build/dist -maxdepth 1 -type f ! -name '._*' | sort)
+        if [ -z "$ASSETS" ]; then
+          echo "error: build/dist holds no asset files — refusing to mint an asset-free release."
+          exit 1
+        fi
+        echo "assets to publish to $${GITHUB_APP_REPO}: $(printf '%s\n' "$ASSETS" | wc -l) file(s)"
+        gh release create "$TAG" --repo "$GITHUB_APP_REPO" --title "$TAG" \
+          --notes "$(git tag -l --format='%(contents)' "$TAG")" $ASSETS
+      # 6) Gitee mirror (idempotent: reuses an existing release and uploads only the
+      #    assets it is still missing)
+      - |
+        if echo "$TAG" | grep -q -- '-rc'; then
+          echo "TAG $TAG is a pre-release — Gitee mirror skipped (KylinArtifacts only)."
+          exit 0
+        fi
+        RELEASES=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases?access_token=%s&per_page=100"\n' "$${GITEE_OWNER}" "$${GITEE_REPO}" "$${GITEE_RELEASE_TOKEN}" | curl -sf --config -) \
+          || { echo "error: could not list Gitee releases (HTTP error from Gitee)."; exit 1; }
+        if echo "$RELEASES" | python3 -c "
+        import sys, json
+        tag = '$${TAG}'
+        releases = json.load(sys.stdin)
+        sys.exit(0 if any(r.get('tag_name') == tag for r in releases) else 1)
+        "; then
+          echo "  Gitee release $${TAG} already exists — nothing to mirror."
+          exit 0
+        fi
+        DIST_DIR="$PWD/build/dist"
+        NOTES="$(git tag -l --format='%(contents)' "$TAG")"
+        MESSAGE_JSON=$(printf '%s' "$NOTES" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))")
+        rm -rf /tmp/gitee-mirror
+        git clone --depth 1 "https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}.git" /tmp/gitee-mirror
+        cd /tmp/gitee-mirror && git fetch --tags
+        git config user.name "KylinLab CI"
+        git config user.email "ci@kylinlab.ai"
+        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          echo "  Gitee tag $${TAG} already exists — not moved (Engine §14)."
+        else
+          git tag -a "$TAG" -m "$NOTES" && git push origin "$TAG"
+        fi
+        TARGET_SHA=$(git -C /tmp/gitee-mirror rev-parse "refs/tags/$TAG^{commit}")
+        echo "  Gitee release target_commitish=${TARGET_SHA} (tag $${TAG})"
+        RELEASE_BODY=$(printf '{"tag_name":"%s","name":"%s","body":%s,"target_commitish":"%s","prerelease":false,"access_token":"%s"}' \
+          "$TAG" "$TAG" "$MESSAGE_JSON" "$TARGET_SHA" "$${GITEE_RELEASE_TOKEN}")
+        GITEE_RESP=/tmp/gitee-release.json
+        CODE=$(printf '%s' "$RELEASE_BODY" | curl -s -o "$GITEE_RESP" -w '%{http_code}' -X POST \
+          "https://gitee.com/api/v5/repos/$${GITEE_OWNER}/$${GITEE_REPO}/releases" \
+          -H "Content-Type: application/json" --data @-)
+        case "$CODE" in
+          2*) ;;
+          *) echo "ERROR: Gitee release create failed (HTTP $CODE):"; cat "$GITEE_RESP"; exit 1;;
+        esac
+        RELEASE_ID=$(python3 -c "import json,sys; print(json.load(open('$GITEE_RESP'))['id'])") \
+          || { echo "ERROR: Gitee release create returned no id:"; cat "$GITEE_RESP"; exit 1; }
+        echo "  Gitee release created (HTTP $CODE, id=${RELEASE_ID})"
+        UPLOADED=0
+        for f in "$DIST_DIR"/*; do
+          [ -f "$f" ] || continue
+          case "$(basename "$f")" in ._*) continue;; esac
+          ACODE=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases/%s/attach_files?access_token=%s"\nform = "file=@%s"\n' \
+            "$${GITEE_OWNER}" "$${GITEE_REPO}" "$RELEASE_ID" "$${GITEE_RELEASE_TOKEN}" "$f" \
+            | curl -s -o /tmp/gitee-asset.json -w '%{http_code}' -X POST --config -)
+          case "$ACODE" in
+            2*) UPLOADED=$((UPLOADED+1));;
+            *) echo "ERROR: Gitee asset upload failed for $(basename "$f") (HTTP $ACODE):"; cat /tmp/gitee-asset.json; exit 1;;
+          esac
+        done
+        if [ "$UPLOADED" -eq 0 ]; then
+          echo "error: Gitee release ${TAG} would carry no assets — refusing to claim it is published."
+          exit 1
+        fi
+        echo "  Gitee assets attached: ${UPLOADED}"
+        echo "OK Gitee release published: https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}/releases/tag/$${TAG}"
