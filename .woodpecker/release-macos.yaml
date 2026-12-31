@@ -159,10 +159,15 @@ steps:
       # their COMPILE gate stays the sample list here (unchanged by R-17).
       # E2E fixtures are DERIVED (test/core/testfiles -> raw RGB in $TMPDIR), so
       # the harness needs Pillow/numpy; neither is part of the core test tier.
-      # `python3` here is the Homebrew keg (PEP 668 externally-managed), so --user
-      # alone is refused; --break-system-packages is the fleet's documented escape
-      # hatch (same flag the WSL linux payload below already uses).
-      - python3 -m pip install --user --break-system-packages --quiet pillow numpy
+      # `python3` here is the Homebrew keg (PEP 668 externally-managed) and the
+      # agent environment disables user site-packages (`PYTHONNOUSERSITE=1`), so
+      # `--user` is refused even with `--break-system-packages`; install into a
+      # private target directory and put it on PYTHONPATH for the harness.
+      - |
+        export KYLINOCR_E2E_PY="${TMPDIR:-/tmp}/kylinocr-e2e-py"
+        rm -rf "$KYLINOCR_E2E_PY"
+        python3 -m pip install --break-system-packages --quiet --target "$KYLINOCR_E2E_PY" pillow numpy
+        export PYTHONPATH="$KYLINOCR_E2E_PY${PYTHONPATH:+:$PYTHONPATH}"
       # ── JDK 22 for the java sample (plan §7 P1.4) ──────────────────────────
       # `wrappers/java` uses the FINAL Panama API (`java.lang.foreign`, JEP 454),
       # standard only in JDK 22+; this agent carries JDK 21. Provisioned into

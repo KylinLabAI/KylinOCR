@@ -22,6 +22,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "test" / "runners" / "release_performance.py"
+REPO_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def _load():
@@ -156,7 +157,7 @@ class ReleasePerformanceTests(unittest.TestCase):
                 with mock.patch.object(rp.subprocess, "run", side_effect=probe_stub):
                     with mock.patch.object(rp, "preload_ort_runtime"):
                         report = self._run(auto=True)
-        self.assertEqual(report["pins"]["core"], "0.1.0")
+        self.assertEqual(report["pins"]["core"], REPO_VERSION)
         self.assertEqual(report["pins"]["device"],
                          f"host/{platform.system().lower()}/{rp._host_arch()}")
         sources = report["pin_sources"]
@@ -176,7 +177,7 @@ class ReleasePerformanceTests(unittest.TestCase):
                 with mock.patch.object(rp, "_local_toolchain",
                                        return_value="stub compiler 1.0"):
                     overrides, sources = rp.auto_configure()
-                self.assertEqual(overrides["KYLIN_CORE_VERSION"], "0.1.0")
+                self.assertEqual(overrides["KYLIN_CORE_VERSION"], REPO_VERSION)
                 self.assertNotIn("KYLIN_OCR_LIB_DIR", overrides,
                                  "native core must not be injected through the environment")
                 self.assertEqual(os.environ["KYLIN_CORE_VERSION"], "",

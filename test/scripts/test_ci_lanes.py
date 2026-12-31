@@ -995,10 +995,10 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
         return (SDK_ROOT / rel).read_text(encoding="utf-8")
 
     def test_macos_workflows_install_e2e_deps_with_pep668_opt_in(self):
-        # kylin-mac's `python3` is the Homebrew keg (PEP 668 externally-managed):
-        # `pip install --user` without `--break-system-packages` exits non-zero.
-        # Every macOS Woodpecker workflow that installs the E2E test deps must
-        # carry the documented opt-in, matching ci-macos.yaml.
+        # kylin-mac's `python3` is the Homebrew keg (PEP 668 externally-managed)
+        # and the agent env sets PYTHONNOUSERSITE=1, which makes `pip install
+        # --user` fail even with --break-system-packages. macOS workflows must
+        # install into an isolated target directory instead.
         for rel in (".woodpecker/ci-macos.yaml", ".woodpecker/release-macos.yaml"):
             with self.subTest(workflow=rel):
                 lines = [line for line in self._read(rel).splitlines()
@@ -1007,6 +1007,10 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
                 for line in lines:
                     self.assertIn("--break-system-packages", line,
                                   "%s: PEP 668 opt-in missing: %s" % (rel, line))
+                    self.assertNotIn("--user", line,
+                                     "%s: --user is disabled by PYTHONNOUSERSITE: %s" % (rel, line))
+                    self.assertIn("--target", line,
+                                  "%s: expected isolated --target install: %s" % (rel, line))
 
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
