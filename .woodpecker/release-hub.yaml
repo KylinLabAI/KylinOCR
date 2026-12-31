@@ -202,7 +202,7 @@ steps:
         NOTES="$(git tag -l --format='%(contents)' "$TAG")"
         MESSAGE_JSON=$(printf '%s' "$NOTES" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))")
         rm -rf /tmp/gitee-mirror
-        git clone --depth 1 "https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}.git" /tmp/gitee-mirror
+        python3 scripts/with_git_env.py git clone --depth 1 "https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}.git" /tmp/gitee-mirror
         cd /tmp/gitee-mirror && git fetch --tags
         git config user.name "KylinLab CI"
         git config user.email "ci@kylinlab.ai"

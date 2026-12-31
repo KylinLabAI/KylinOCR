@@ -559,7 +559,8 @@ class CallSiteTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     BUILD.run_python_unit_gate()
                 self.assertEqual(caught.exception.code, 1)
-            self.assertIn("test/unit/test_non_interactive_git_env.py", stderr.getvalue())
+            self.assertIn("test/unit/test_non_interactive_git_env.py",
+                          stderr.getvalue().replace("\\", "/"))
             runner.assert_not_called()
 
     def test_unit_gate_runs_committed_case_and_test_entry_wires_it(self):

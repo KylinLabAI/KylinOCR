@@ -1,5 +1,6 @@
 package tech.kylinlab.kylin.ocr;
 
+import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemoryLayout;
@@ -18,7 +19,7 @@ import java.util.List;
 public final class Facade implements AutoCloseable {
     private static final ValueLayout.OfInt I32 = ValueLayout.JAVA_INT;
     private static final ValueLayout.OfLong I64 = ValueLayout.JAVA_LONG;
-    private static final ValueLayout.OfAddress PTR = ValueLayout.ADDRESS;
+    private static final AddressLayout PTR = ValueLayout.ADDRESS;
 
     private final Arena arena = Arena.ofShared();
     private final MethodHandle count;
@@ -146,7 +147,7 @@ public final class Facade implements AutoCloseable {
         @Override
         public void close() {
             try {
-                destroy.invoke(handle);
+                facade.destroy.invoke(handle);
             } catch (Throwable error) {
                 throw new IllegalStateException(error);
             }
