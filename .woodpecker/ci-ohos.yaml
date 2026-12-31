@@ -30,6 +30,10 @@ steps:
     environment:
       PRODUCT: kylinocr
       SCRIPT: scripts/build.py
+      # kyart.py decodes `gh api` output with subprocess.run(..., text=True);
+      # without UTF-8 mode Windows defaults to GBK and fails on UTF-8 release
+      # metadata (pipeline #67). Keep Python UTF-8 across this step.
+      PYTHONUTF8: "1"
       KYLINARTIFACTS_VERSION: master
       KYLINARTIFACTS_REPO: https://gitee.com/KylinLab/KylinArtifacts.git
       # Store read credentials — the SAME names ci-windows/ci-macos declare.

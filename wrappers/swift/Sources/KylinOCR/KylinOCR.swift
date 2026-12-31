@@ -463,9 +463,10 @@ public final class KylinOcr {
                 cursor = cursor.deletingLastPathComponent()
             }
         }
-        let bundleLib = (Bundle.main.bundlePath as NSString)
+        let bundleLib = URL(fileURLWithPath: Bundle.main.bundlePath)
             .appendingPathComponent("lib")
             .appendingPathComponent(slug)
+            .path
         return fm.fileExists(atPath: bundleLib) ? bundleLib : nil
     }
 

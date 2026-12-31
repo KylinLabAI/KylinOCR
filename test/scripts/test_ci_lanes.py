@@ -1012,6 +1012,17 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
                     self.assertIn("--target", line,
                                   "%s: expected isolated --target install: %s" % (rel, line))
 
+    def test_windows_workflows_enable_python_utf8_mode(self):
+        # The Windows agent's Python defaults to GBK. KylinArtifacts' kyart.py
+        # decodes `gh api` release metadata with subprocess.run(..., text=True),
+        # which fails on UTF-8 bytes unless Python UTF-8 mode is enabled.
+        for rel in (".woodpecker/ci-windows.yaml",
+                    ".woodpecker/release-windows.yaml",
+                    ".woodpecker/ci-ohos.yaml"):
+            with self.subTest(workflow=rel):
+                self.assertRegex(self._read(rel),
+                                 r'(?m)^\s+PYTHONUTF8:\s*"1"\s*$')
+
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
     # held to the same completeness contract.
