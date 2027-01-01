@@ -10,7 +10,15 @@
     "binding:node": "wrappers/js-lite/package.json:1",
     "binding:python": "wrappers/python/pyproject.toml:1",
     "binding:rust": "wrappers/rust/Cargo.toml:1",
-    "binding:swift": "wrappers/swift/Package.swift:1"
+    "binding:swift": "wrappers/swift/Package.swift:1",
+    "native_sdk_slice:android-x64": "kylinartifacts.lock:1",
+    "native_sdk_slice:ios-sim-arm64": "kylinartifacts.lock:1",
+    "native_sdk_slice:ios-sim-x64": "kylinartifacts.lock:1",
+    "native_sdk_slices": [
+      "android-x64",
+      "ios-sim-arm64",
+      "ios-sim-x64"
+    ]
   },
   "exemptions": [
     {
@@ -102,11 +110,16 @@
       "surface": "binding:swift"
     }
   ],
-  "native_sdk_slices": [],
+  "native_sdk_slices": [
+    "android-x64",
+    "ios-sim-arm64",
+    "ios-sim-x64"
+  ],
   "notes": [
     "shape is sdk: C++ core plus thin language wrappers; auto-discovered by discover_repo_shape.py",
     "device target architecture is verified against real kylinmask v0.1.6 device_assets proofs in kylinartifacts.lock (KylinArtifacts TODO-005), not producer-scope skip",
-    "per-binding package --lang lanes are recorded as time-boxed exemptions for the language-agnostic -any package lane (TODO-039)"
+    "per-binding package --lang lanes are recorded as time-boxed exemptions for the language-agnostic -any package lane (TODO-039)",
+    "native_sdk_slices are derived from the kylinmask v0.1.6 mobile proofs in kylinartifacts.lock (device_assets + slices) so fail-closed target-arch and app-sim parity audits cover ios-sim-arm64, ios-sim-x64 and android-x64 (TODO-040)"
   ],
   "shape": "sdk",
   "surfaces": {

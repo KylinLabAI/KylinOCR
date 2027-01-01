@@ -55,6 +55,18 @@
         }
       },
       "product": "kylinmask",
+      "slices": [
+        {
+          "filename": "kylinmask-v0.1.6-ios-sim-arm64.slices.tar.gz",
+          "platform": "ios-sim-arm64",
+          "sha256": "9120f6b4af2cfc39fb87c347d1685995a38a21e3ecdbe43e2871cb15b7361830"
+        },
+        {
+          "filename": "kylinmask-v0.1.6-ios-sim-x64.slices.tar.gz",
+          "platform": "ios-sim-x64",
+          "sha256": "eadfcd7e0f5ca7434729d96a328b796a534aff72541a6452664bcb9892953137"
+        }
+      ],
       "store_entry": "store/kylinmask/v0.1.6",
       "version": "v0.1.6"
     }

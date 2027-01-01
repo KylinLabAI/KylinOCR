@@ -159,6 +159,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # TODO-040: CI slice parity for the kylinmask v0.1.6 mobile proofs in
+  # kylinartifacts.lock. Simulator/emulator slices are verification-only: each
+  # required slug gets a paired build + `package --slices` row with
+  # --allow-cross --strict, and none of them enters a publish row.
+  ci-slice-parity:
+    name: CI slice parity (verification-only)
+    if: github.event_name == 'workflow_dispatch' && contains(github.event.inputs.RELEASE_TAG, '-rc')
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ github.event.inputs.RELEASE_TAG }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.RELEASE_TAG }}
+      - name: Build ios-sim-arm64 CI slice
+        shell: bash
+        run: python3 scripts/build.py build --platform ios-sim-arm64 --allow-cross --strict --config release --lang cpp --version "$VERSION" --skip-install
+      - name: Package ios-sim-arm64 CI slice
+        shell: bash
+        run: python3 scripts/build.py package --platform ios-sim-arm64 --slices --allow-cross --strict --config release --version "$VERSION"
+      - name: Build ios-sim-x64 CI slice
+        shell: bash
+        run: python3 scripts/build.py build --platform ios-sim-x64 --allow-cross --strict --config release --lang cpp --version "$VERSION" --skip-install
+      - name: Package ios-sim-x64 CI slice
+        shell: bash
+        run: python3 scripts/build.py package --platform ios-sim-x64 --slices --allow-cross --strict --config release --version "$VERSION"
+      - name: Build android-x64 CI slice
+        shell: bash
+        run: python3 scripts/build.py build --platform android-x64 --allow-cross --strict --config release --lang cpp --version "$VERSION" --skip-install
+      - name: Package android-x64 CI slice
+        shell: bash
+        run: python3 scripts/build.py package --platform android-x64 --slices --allow-cross --strict --config release --version "$VERSION"
+
   # ── build + package the platform-independent SDK bindings ───────────────────
   build-test-package:
     name: Build + package (dart/python/rust/go/node any)
