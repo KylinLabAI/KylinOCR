@@ -1182,6 +1182,7 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
         self.assertIn('SPLIT_DIR=/tmp/gitee-split', hub)
         self.assertIn('PART_BYTES=$((95 * 1024 * 1024))', hub)
         self.assertIn('already exists (id $RELEASE_ID) — resuming', hub)
+        self.assertIn('RELEASES_PAGES="$${RELEASES_PAGES}$${PAGE_RELEASES}"', hub)
         self.assertNotIn('already exists — nothing to mirror', hub)
 
 
