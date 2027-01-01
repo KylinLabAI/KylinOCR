@@ -167,6 +167,9 @@ steps:
       #    repeated here as the belt-and-braces GUARD so a pre-release can never mint a
       #    public release. Only regular files are assets (build/dist may hold `slices/`),
       #    and the macOS AppleDouble sidecars `._*` are dropped.
+      #    Idempotent: GitHub releases are immutable once published, so a re-run
+      #    verifies that an existing release already carries every expected asset
+      #    and skips create instead of failing with HTTP 422 already_exists.
       - |
         if echo "$TAG" | grep -q -- '-rc'; then
           echo "TAG $TAG is a pre-release — GitHub release skipped (KylinArtifacts only)."
@@ -179,69 +182,154 @@ steps:
           exit 1
         fi
         echo "assets to publish to $${GITHUB_APP_REPO}: $(printf '%s\n' "$ASSETS" | wc -l) file(s)"
-        gh release create "$TAG" --repo "$GITHUB_APP_REPO" --title "$TAG" \
-          --notes "$(git tag -l --format='%(contents)' "$TAG")" $ASSETS
-      # 6) Gitee mirror (idempotent: reuses an existing release and uploads only the
-      #    assets it is still missing)
+        if gh release view "$TAG" --repo "$GITHUB_APP_REPO" --json assets --jq '.assets[].name' > /tmp/gh-release-assets.txt 2>/dev/null; then
+          MISSING=""
+          for f in $ASSETS; do
+            name=$(basename "$f")
+            grep -Fxq "$name" /tmp/gh-release-assets.txt || MISSING="$MISSING $name"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "ERROR: GitHub release $TAG already exists but is missing assets:$MISSING"
+            exit 1
+          fi
+          echo "GitHub release $TAG already exists with all $(printf '%s\n' "$ASSETS" | wc -l) assets — skipping create."
+          SKIP_GH_CREATE=1
+        else
+          SKIP_GH_CREATE=0
+        fi
+        if [ "$SKIP_GH_CREATE" = 0 ]; then
+          gh release create "$TAG" --repo "$GITHUB_APP_REPO" --title "$TAG" \
+            --notes "$(git tag -l --format='%(contents)' "$TAG")" $ASSETS
+        fi
+      # 6) Gitee mirror (idempotent: reuses an existing release and uploads only
+      #    the assets it is still missing)
       - |
         if echo "$TAG" | grep -q -- '-rc'; then
           echo "TAG $TAG is a pre-release — Gitee mirror skipped (KylinArtifacts only)."
           exit 0
         fi
-        RELEASES=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases?access_token=%s&per_page=100"\n' "$${GITEE_OWNER}" "$${GITEE_REPO}" "$${GITEE_RELEASE_TOKEN}" | curl -sf --config -) \
-          || { echo "error: could not list Gitee releases (HTTP error from Gitee)."; exit 1; }
-        if echo "$RELEASES" | python3 -c "
-        import sys, json
-        tag = '$${TAG}'
-        releases = json.load(sys.stdin)
-        sys.exit(0 if any(r.get('tag_name') == tag for r in releases) else 1)
-        "; then
-          echo "  Gitee release $${TAG} already exists — nothing to mirror."
-          exit 0
-        fi
+        # NO jq: the hub image is not guaranteed to carry it, and a best-effort package
+        # install would turn a missing tool into a silent mis-detection — a re-run would then
+        # try to create a duplicate Gitee release and fail. Parse with the python3 the hub
+        # already needs anyway.
+        # capture the asset dir BEFORE any cd — the clone below cd's away and the shell keeps
+        # that directory for the rest of this block, so the upload loop must not rely on $PWD
         DIST_DIR="$PWD/build/dist"
-        NOTES="$(git tag -l --format='%(contents)' "$TAG")"
-        MESSAGE_JSON=$(printf '%s' "$NOTES" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))")
-        rm -rf /tmp/gitee-mirror
-        python3 scripts/with_git_env.py git clone --depth 1 "https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}.git" /tmp/gitee-mirror
-        cd /tmp/gitee-mirror && git fetch --tags
-        git config user.name "KylinLab CI"
-        git config user.email "ci@kylinlab.ai"
-        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-          echo "  Gitee tag $${TAG} already exists — not moved (Engine §14)."
-        else
-          git tag -a "$TAG" -m "$NOTES" && git push origin "$TAG"
-        fi
-        TARGET_SHA=$(git -C /tmp/gitee-mirror rev-parse "refs/tags/$TAG^{commit}")
-        echo "  Gitee release target_commitish=${TARGET_SHA} (tag $${TAG})"
-        RELEASE_BODY=$(printf '{"tag_name":"%s","name":"%s","body":%s,"target_commitish":"%s","prerelease":false,"access_token":"%s"}' \
-          "$TAG" "$TAG" "$MESSAGE_JSON" "$TARGET_SHA" "$${GITEE_RELEASE_TOKEN}")
-        GITEE_RESP=/tmp/gitee-release.json
-        CODE=$(printf '%s' "$RELEASE_BODY" | curl -s -o "$GITEE_RESP" -w '%{http_code}' -X POST \
-          "https://gitee.com/api/v5/repos/$${GITEE_OWNER}/$${GITEE_REPO}/releases" \
-          -H "Content-Type: application/json" --data @-)
-        case "$CODE" in
-          2*) ;;
-          *) echo "ERROR: Gitee release create failed (HTTP $CODE):"; cat "$GITEE_RESP"; exit 1;;
-        esac
-        RELEASE_ID=$(python3 -c "import json,sys; print(json.load(open('$GITEE_RESP'))['id'])") \
-          || { echo "ERROR: Gitee release create returned no id:"; cat "$GITEE_RESP"; exit 1; }
-        echo "  Gitee release created (HTTP $CODE, id=${RELEASE_ID})"
-        UPLOADED=0
+        # Gitee caps ONE attachment at 100 MB: stage every asset over 95 MB as split
+        # volumes plus a reassembly script, so the upload loop never hits the cap (the
+        # GHA mirror splits too, but with p7zip/jq — neither is guaranteed on the hub
+        # image, so this uses coreutils `split` + python3 only). A failed split keeps
+        # the original, so the upload surfaces Gitee's rejection instead of silently
+        # publishing an incomplete release.
+        SPLIT_DIR=/tmp/gitee-split
+        rm -rf "$SPLIT_DIR" && mkdir -p "$SPLIT_DIR"
+        PART_BYTES=$((95 * 1024 * 1024))
+        SPLIT_NOTES=""
         for f in "$DIST_DIR"/*; do
           [ -f "$f" ] || continue
-          case "$(basename "$f")" in ._*) continue;; esac
-          ACODE=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases/%s/attach_files?access_token=%s"\nform = "file=@%s"\n' \
-            "$${GITEE_OWNER}" "$${GITEE_REPO}" "$RELEASE_ID" "$${GITEE_RELEASE_TOKEN}" "$f" \
-            | curl -s -o /tmp/gitee-asset.json -w '%{http_code}' -X POST --config -)
-          case "$ACODE" in
-            2*) UPLOADED=$((UPLOADED+1));;
-            *) echo "ERROR: Gitee asset upload failed for $(basename "$f") (HTTP $ACODE):"; cat /tmp/gitee-asset.json; exit 1;;
-          esac
+          SIZE=$(wc -c < "$f" | tr -d ' ')
+          if [ "$SIZE" -le "$PART_BYTES" ]; then continue; fi
+          BASE=$(basename "$f")
+          echo "  Splitting $BASE ($((SIZE / 1024 / 1024))MB) for Gitee's 100MB per-file cap…"
+          if split -b "$PART_BYTES" "$f" "$SPLIT_DIR/$BASE.part-"; then
+            cat > "$SPLIT_DIR/reassemble_$BASE.sh" <<'SH'
+        #!/usr/bin/env bash
+        # Reassemble a split asset (Gitee 100MB per-file cap) on Linux/macOS/git-bash.
+        set -e
+        DIR="$(cd "$(dirname "$0")" && pwd)"
+        BASE="$(basename "$0" .sh)"
+        BASE="$${BASE#reassemble_}"
+        cat "$DIR/$BASE".part-* > "$DIR/$BASE"
+        echo "Reassembled: $DIR/$BASE"
+        SH
+            chmod +x "$SPLIT_DIR/reassemble_$BASE.sh"
+            rm -f "$f"   # the parts now carry the bytes; the original must not upload too
+            SPLIT_NOTES="$SPLIT_NOTES
+        - $BASE: split into volumes — download $BASE.part-* plus reassemble_$BASE.sh into one directory and run the script to rebuild it."
+          else
+            echo "  WARN split failed for $BASE — leaving the original; its upload will surface Gitee's 100MB rejection."
+          fi
         done
-        if [ "$UPLOADED" -eq 0 ]; then
-          echo "error: Gitee release ${TAG} would carry no assets — refusing to claim it is published."
-          exit 1
+        # create-or-reuse by tag, capturing the release id: uploads go to
+        # /releases/<id>/attach_files (the /releases/tags/<tag>/assets endpoint does not
+        # exist), and an EXISTING release is resumed — its attached asset names are
+        # compared and only the missing files are uploaded, so a transient failure in an
+        # earlier run is recoverable instead of permanent.
+        # Fetch all release pages (hub image has no jq — python3 only).
+        RELEASES_PAGES=''
+        PAGE=1
+        while :; do
+          PAGE_RELEASES=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases?access_token=%s&per_page=100&page=%s"\n' "$${GITEE_OWNER}" "$${GITEE_REPO}" "$${GITEE_RELEASE_TOKEN}" "$PAGE" | curl -sf --config -)
+          COUNT=$(printf '%s' "$PAGE_RELEASES" | python3 -c "import json,sys; print(len(json.load(sys.stdin) or []))")
+          RELEASES_PAGES="${RELEASES_PAGES}${PAGE_RELEASES}"$'\n'
+          [ "$COUNT" -lt 100 ] && break
+          PAGE=$((PAGE + 1))
+        done
+        RELEASES=$(printf '%s' "$RELEASES_PAGES" | python3 -c "import json,sys; pages=[json.loads(l) or [] for l in sys.stdin if l.strip()]; print(json.dumps([r for p in pages for r in p]))")
+        # Gitee release repos have a 1 GB cumulative attachment quota:
+        # keep only the latest official version. Delete older releases (and
+        # their attachments) before uploading the new one; never the target tag.
+        OLD_IDS=$(printf '%s' "$RELEASES" | python3 -c "import json,sys; t=sys.argv[1]; print('\n'.join(str(r['id']) for r in (json.load(sys.stdin) or []) if r.get('tag_name')!=t and r.get('id') is not None))" "$${TAG}")
+        for OLD_ID in $OLD_IDS; do
+          printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases/%s?access_token=%s"\n' \
+            "$${GITEE_OWNER}" "$${GITEE_REPO}" "$OLD_ID" "$${GITEE_RELEASE_TOKEN}" \
+            | curl -sf -X DELETE --config - >/dev/null
+          echo "  removed older Gitee release $OLD_ID"
+        done
+        RELEASE_ID=$(printf '%s' "$RELEASES" | python3 -c "import json,sys; t=sys.argv[1]; rs=[r for r in json.load(sys.stdin) if r.get('tag_name')==t]; print(rs[0]['id'] if rs else '')" "$${TAG}")
+        if [ -n "$RELEASE_ID" ]; then
+          echo "  Gitee release $${TAG} already exists (id $RELEASE_ID) — resuming: uploading only missing assets."
+          ATTACHED=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases/tags/%s?access_token=%s"\n' "$${GITEE_OWNER}" "$${GITEE_REPO}" "$${TAG}" "$${GITEE_RELEASE_TOKEN}" | curl -sf --config - | python3 -c "import json,sys; print('\n'.join(a.get('name','') for a in (json.load(sys.stdin).get('assets') or [])))")
+        else
+          NOTES="$(git tag -l --format='%(contents)' "$TAG")"
+          if [ -n "$SPLIT_NOTES" ]; then
+            NOTES="$NOTES
+
+        ## Gitee download notes (split volumes)
+
+        The following files were split because they exceed Gitee's 100 MB per-file limit; reassemble them before use:
+        $SPLIT_NOTES
+
+        ---
+        📎 Official release (GitHub): https://github.com/$${GITHUB_APP_REPO}/releases/tag/$${TAG}"
+          fi
+          MESSAGE_JSON=$(printf '%s' "$NOTES" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))")
+          # the tag push needs credentials, and the agent image carries no credential helper —
+          # so auth is supplied by THIS step's git env-config (see the export block above).
+          # PLAIN url + a FRESH clone: auth comes from this step's git env-config
+          # (`url.https://oauth2:<token>@gitee.com/.insteadOf`), so the token is never written
+          # into a checkout's .git/config and a reused /tmp checkout cannot hold a stale token.
+          rm -rf /tmp/gitee-mirror
+          python3 scripts/with_git_env.py git clone --depth 1 "https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}.git" /tmp/gitee-mirror
+          cd /tmp/gitee-mirror && git fetch --tags
+          # Engine §14 red line / Rule 17: a delivered tag is never deleted/moved/reused;
+          # withdrawal is delivery-gated — create it only when it is absent; an existing tag
+          # is kept as-is and the release reuses it.
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "  Gitee tag $${TAG} already exists — not moved (Engine §14)."
+          else
+            git tag -a "$TAG" -m "$NOTES" && git push origin "$TAG"
+          fi
+          # The body carries the token, so it goes to curl on STDIN, never as an argument.
+          # (`$${…}` is the braced form Woodpecker's parser interpolates — the bare `$VAR`
+          # used elsewhere in this file is left to the shell, which is why both coexist.)
+          RELEASE_BODY=$(printf '{"tag_name":"%s","name":"%s","body":%s,"prerelease":false,"access_token":"%s"}' \
+            "$TAG" "$TAG" "$MESSAGE_JSON" "$${GITEE_RELEASE_TOKEN}")
+          RELEASE_RESP=$(printf '%s' "$RELEASE_BODY" | curl -sf -X POST \
+            "https://gitee.com/api/v5/repos/$${GITEE_OWNER}/$${GITEE_REPO}/releases" \
+            -H "Content-Type: application/json" --data @-)
+          RELEASE_ID=$(printf '%s' "$RELEASE_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
         fi
-        echo "  Gitee assets attached: ${UPLOADED}"
+        for f in "$DIST_DIR"/* "$SPLIT_DIR"/*; do
+          [ -f "$f" ] || continue
+          NAME=$(basename "$f")
+          if printf '%s\n' "$ATTACHED" | grep -Fxq -- "$NAME"; then
+            echo "  $NAME already attached — skipping."
+            continue
+          fi
+          printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases/%s/attach_files"\nform = "access_token=%s"\nform = "file=@%s"\n' \
+            "$${GITEE_OWNER}" "$${GITEE_REPO}" "$RELEASE_ID" "$${GITEE_RELEASE_TOKEN}" "$f" \
+            | curl -sf -X POST --config - >/dev/null
+          echo "  uploaded $NAME"
+        done
         echo "OK Gitee release published: https://gitee.com/$${GITEE_OWNER}/$${GITEE_REPO}/releases/tag/$${TAG}"

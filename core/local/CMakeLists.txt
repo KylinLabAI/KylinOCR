@@ -206,7 +206,12 @@ elseif(APPLE)
     # cross build (iOS/tvOS/watchOS sysroot) or a different macOS arch
     # (e.g. darwin-arm64 on an x86_64 builder), or the link picks a foreign
     # architecture and fails with undefined _curl_* symbols.
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _kylin_osx_sysroot_lower)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
+       _kylin_osx_sysroot_lower MATCHES "(iphone|appletv|watch|xr)")
+        # `-DCMAKE_OSX_SYSROOT=iphoneos` keeps CMAKE_SYSTEM_NAME=Darwin because no
+        # toolchain file is used; the sysroot is the authoritative iOS/tvOS/watchOS
+        # cross-compile signal. Never probe host libcurl for those mobile targets.
         set(KYLIN_CURL_SEARCH FALSE)
     elseif(CMAKE_OSX_ARCHITECTURES)
         string(REPLACE ";" "|" _kylin_osx_arch_regex "${CMAKE_OSX_ARCHITECTURES}")
