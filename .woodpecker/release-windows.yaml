@@ -1,3 +1,4 @@
+# skill-contract: app-ci-workflow-creator/1
 # release-windows.yaml — OFFICIAL RELEASE ENV (`v*` tags, no `-rc`) — Windows builder
 #
 # Same per-host evidence as ci-windows.yaml (see that file): `rust` only here

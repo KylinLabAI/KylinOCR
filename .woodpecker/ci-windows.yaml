@@ -1,3 +1,4 @@
+# skill-contract: app-ci-workflow-creator/1
 # ci-windows.yaml — INTERNAL TEST ENV (pre-release `vX.Y.Z-rcN` tags only) — Windows builder
 #
 # ONE WORKFLOW PER FILE: this file IS the workflow named `ci-windows`.

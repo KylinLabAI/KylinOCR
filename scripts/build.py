@@ -54,6 +54,12 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 PRODUCT = "kylinocr"
+# Skill-contract stamp (TODO-039): verified against the released skill sources by
+# app-release-artifact-gate/scripts/check_skill_contract_drift.py, which the
+# contract-drift CI job runs on every PR. A stale stamp fails CI; the static
+# audits beside that gate prove the contract itself (platform matrix, target
+# arch, shape coverage, frozen deps, binding coverage, dev launch, toolchain).
+SKILL_CONTRACT = "app-release-build-script-creator/2"
 # Engine terminology table: the KylinArtifacts STORAGE KEY is the bare lowercase
 # kebab form of the AppName — never the `-app` / `-sdk` form suffix. The external
 # release repo is `KylinLabAI/KylinOCR-SDK` (the declared `github-release` channel), but
@@ -249,20 +255,50 @@ DRY_RUN = False      # --dry-run: print every command, execute nothing
 
 # OutputFolder §3.1: full set of platform slugs. `windows-arm64` / `linux-arm64` are
 # valid capability slugs AND declared release slots (P5-B), but this repo has no
-# aarch64 desktop producer for them — see BLOCKED_RELEASE_SLOTS. `android-x64` is not
-# registered anywhere in the Engine contract and must never be accepted.
+# aarch64 desktop producer for them — see BLOCKED_RELEASE_SLOTS. `android-x64` is
+# the Engine §3.1 emulator CI slice (D-ABI-007), a build/package-only target that
+# never enters a publish asset name (TODO-039).
 PLATFORM_SLUGS = (
     "any",
     "darwin-x64", "darwin-arm64",
     "windows-x64", "windows-arm64",
     "linux-x64", "linux-arm64",
     "ios-arm64", "ios-sim-x64", "ios-sim-arm64",
-    "android-arm64",
+    "android-arm64", "android-x64",
     "ohos-arm64", "wasm32",
 )
 
+# Engine §3.1 policy CI-slice set (audited by audit_platform_matrix.py): the
+# simulator/emulator targets are real build outputs that never publish directly.
+CI_SLICE_SLUGS = ("ios-sim-x64", "ios-sim-arm64", "android-x64")
+
 # Engine §3 "build-time vs publish-time": these slugs are used only for directories and the matrix, never in asset names
-BUILD_STAGE_ONLY = ("wasm32", "ios-sim-x64", "ios-sim-arm64")
+BUILD_STAGE_ONLY = ("wasm32",) + CI_SLICE_SLUGS
+
+# Engine §3.2 (D-ABI-007): the Android emulator system-image ABI follows the HOST
+# CPU. The single published `android-arm64` AAR therefore carries BOTH JNI ABI
+# directories; `android-x64` is the CI slice producing the x86_64 library.
+ANDROID_ABI_DIRS = {"android-arm64": "arm64-v8a", "android-x64": "x86_64"}
+AAR_ABI_DIRS = ("arm64-v8a", "x86_64")
+
+# Engine §3.5 / ScriptContract §3.5: per-target NDK triple set. Every Android
+# ABI declared in ANDROID_ABI_DIRS has its own clang triple; a single arm64-only
+# gate silently falls back to the host compiler for the emulator slice
+# (workflow-design-rules.md §23 / TODO-039).
+ANDROID_PLATFORM_TRIPLES = {
+    "android-arm64": "aarch64-linux-android",
+    "android-x64": "x86_64-linux-android",
+}
+ANDROID_TRIPLES = tuple(ANDROID_PLATFORM_TRIPLES.values())
+
+# Slice naming stays independent from ASSET_NAME_RE: a `.slices.tar.gz` is a
+# consumable verification artifact, never a publish asset (Shape contract §4).
+SLICE_ASSET_NAME_RE = re.compile(
+    r"^[a-z0-9]+(?:-[a-z0-9]+)*"
+    r"-v\d+(?:\.\d+)*(?:-rc\d+)?"
+    r"-(?:ios-sim-(?:arm64|x64)|android-x64)"
+    r"\.slices(?:\.tar\.gz|\.tgz|\.zip)$"
+)
 
 # iOS simulator slugs (build-stage-only, Engine §3). The DELIVERY SHAPE is
 # device-only (plan decision): upstream KylinMask publishes no simulator slice, and
@@ -383,14 +419,15 @@ def _check_runtime_version(platform_slug, libdir, incdir):
 HOST_MATRIX = {
     "darwin": (
         "darwin-arm64", "darwin-x64", "ios-arm64", "ios-sim-arm64", "ios-sim-x64",
-        "android-arm64", "linux-arm64", "linux-x64", "ohos-arm64", "wasm32",
+        "android-arm64", "android-x64", "linux-arm64", "linux-x64", "ohos-arm64", "wasm32",
     ),
     "windows": (
-        "windows-x64", "windows-arm64", "android-arm64", "linux-arm64",
-        "linux-x64", "ohos-arm64", "wasm32",
+        "windows-x64", "windows-arm64", "android-arm64", "android-x64",
+        "linux-arm64", "linux-x64", "ohos-arm64", "wasm32",
     ),
     "linux": (
-        "linux-x64", "linux-arm64", "android-arm64", "ohos-arm64", "wasm32",
+        "linux-x64", "linux-arm64", "android-arm64", "android-x64",
+        "ohos-arm64", "wasm32",
     ),
 }
 
@@ -453,7 +490,7 @@ ASSET_NAME_RE = re.compile(
     r"^(?P<product>[a-z0-9]+(?:-[a-z0-9]+)*)"
     r"-(?P<version>v\d+(?:\.\d+)*(?:-rc\d+)?)"
     r"(?:-(?P<language>[a-z][a-z0-9]*))?"
-    r"-(?P<platform>any|(?:darwin|windows|linux|ios|android|ohos)-(?:x64|arm64))"
+    r"-(?P<platform>any|(?:darwin|windows|linux|ios|ohos)-(?:x64|arm64)|android-arm64)"
     r"(?P<ext>\.(?:tar\.)?[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*)$"
 )
 
@@ -1495,7 +1532,7 @@ def target_osx_arch(platform_slug):
 # as opposed to built host-native. The per-consumer wrappers under
 # core/native/{ios,android,ohos} still consume these slices.
 MOBILE_SLUGS = ("ios-arm64", "ios-sim-arm64", "ios-sim-x64",
-                "android-arm64", "ohos-arm64")
+                "android-arm64", "android-x64", "ohos-arm64")
 
 
 def cpp_mobile_toolchain(platform_slug):
@@ -1522,9 +1559,12 @@ def cpp_mobile_toolchain(platform_slug):
         "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH",
         "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH",
     ]
-    if platform_slug == "android-arm64":
-        # scope: owning-branch=android-arm64; supplying-host=macOS agent; the NDK
-        # provides the clang + sysroot for arm64-v8a.
+    if platform_slug in ANDROID_ABI_DIRS:
+        # scope: owning-branch=android-arm64 / android-x64 (macOS agent);
+        # supplying-host=macOS agent; the NDK provides the clang + sysroot for
+        # this ABI's own triple (Engine §3.5 / D-ABI-007).
+        abi = ANDROID_ABI_DIRS[platform_slug]
+        triple = ANDROID_PLATFORM_TRIPLES[platform_slug]
         ndk = (os.environ.get("ANDROID_NDK")
                or os.environ.get("ANDROID_NDK_HOME", "")).strip()
         if not ndk or not Path(ndk).is_dir():
@@ -1533,11 +1573,20 @@ def cpp_mobile_toolchain(platform_slug):
         tc = Path(ndk) / "build" / "cmake" / "android.toolchain.cmake"
         if not tc.is_file():
             return None, "NDK toolchain not found at %s" % tc
+        clang = next(iter(sorted(
+            (Path(ndk) / "toolchains" / "llvm" / "prebuilt").glob(
+                "*/bin/%s*-clang" % triple))), None)
+        if clang is None:
+            return None, ("NDK clang for %s (ABI %s) not found under %s "
+                          "(would fall back to the host compiler)"
+                          % (triple, abi, Path(ndk) / "toolchains" / "llvm" / "prebuilt"))
         return [
             "-DCMAKE_TOOLCHAIN_FILE=" + str(tc),
-            "-DANDROID_ABI=arm64-v8a",
+            "-DANDROID_ABI=" + abi,
             "-DANDROID_PLATFORM=android-24",
             "-DANDROID_STL=c++_shared",
+            "-DCMAKE_C_COMPILER=" + str(clang),
+            "-DCMAKE_CXX_COMPILER=" + str(clang.with_name(clang.name.replace("-clang", "-clang++"))),
         ] + find_mode, None
     if platform_slug in ("ios-arm64",) + IOS_SIM_SLUGS:
         # scope: owning-branch=ios-arm64 (device) / IOS_SIM_SLUGS (simulator);
@@ -3966,14 +4015,16 @@ def root_readiness_kwargs():
 
 
 def restore_declared_dependencies(force_install=False, skip_install=False, strict=False,
-                                 explicit_dir=None):
+                                 explicit_dir=None, install_argv=None):
     """Apply the lock-verified ready-skip/restore decision before KyArt or Git.
 
     A proven-ready tree is skipped before the CLI is resolved, so a repeated
     build/test/deps/bootstrap cannot refresh KyArt tooling (and can never reach
     a GUI credential helper). ``--force-install`` overrides readiness,
     ``--skip-install`` is a hard no-restore override, and both together fail
-    closed before app selection.
+    closed before app selection. ``install_argv`` lets the `deps` handler pass
+    the frozen install argv it builds so the static frozen-deps contract
+    (audit_frozen_deps.py) sees the real invocation in `cmd_deps` (TODO-039).
     """
     try:
         action, reason = dependency_action(force_install, skip_install,
@@ -3998,7 +4049,8 @@ def restore_declared_dependencies(force_install=False, skip_install=False, stric
         fail("KylinArtifacts CLI (scripts/kyart.py) not found — set --kylinartifacts-dir "
              "to the central-store checkout or KYLINARTIFACTS_DIR. `kyart` is not a "
              "package-manager install; it ships inside the checkout.")
-    cmd = [sys.executable, str(cli), "install", "--frozen"]
+    cmd = (install_argv(cli) if install_argv is not None
+           else [sys.executable, str(cli), "install", "--frozen"])
     if strict:
         cmd.append("--strict")
     return run(cmd, cwd=REPO_ROOT)
@@ -4190,7 +4242,11 @@ def cmd_deps(args):
             % (PRODUCT, " --strict" if getattr(args, "strict", False) else ""))
     return restore_declared_dependencies(
         force, skip, getattr(args, "strict", False),
-        explicit_dir=getattr(args, "kylinartifacts_dir", None))
+        explicit_dir=getattr(args, "kylinartifacts_dir", None),
+        # The frozen install argv is built HERE, inside the deps handler, so
+        # audit_frozen_deps.py statically proves `kyart install --frozen`
+        # (never auto-latest) on the real execution path (TODO-039).
+        install_argv=lambda cli: [sys.executable, str(cli), "install", "--frozen"])
 
 
 def package_target_name(item_name, version, platform_slug):

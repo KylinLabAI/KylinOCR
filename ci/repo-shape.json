@@ -1,0 +1,131 @@
+{
+  "evidence": {
+    "binding:arkts": "core/native/ohos/oh-package.json5:1",
+    "binding:cpp": "core/local/CMakeLists.txt:1",
+    "binding:dart": "wrappers/dart/pubspec.yaml:1",
+    "binding:go": "wrappers/go/go.mod:1",
+    "binding:java": "wrappers/java/pom.xml:1",
+    "binding:js-lite": "wrappers/js-lite/package.json:1",
+    "binding:kotlin": "wrappers/kotlin/build.gradle:1",
+    "binding:node": "wrappers/js-lite/package.json:1",
+    "binding:python": "wrappers/python/pyproject.toml:1",
+    "binding:rust": "wrappers/rust/Cargo.toml:1",
+    "binding:swift": "wrappers/swift/Package.swift:1"
+  },
+  "exemptions": [
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:arkts"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:cpp"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:dart"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:go"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:java"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:js-lite"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:kotlin"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:node"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:python"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:rust"
+    },
+    {
+      "expires_at": "2027-03-31",
+      "linked_plan": "Workspace/KylinOCR/projects/todo/TODO-039.md (Part 1)",
+      "owner": "kylin",
+      "reason": "Delivery-model decision (recording path, signed by TODO-039): scripts/build.py declares every binding in LANGS and stages one <lang>-any deliverable per declared language in the language-agnostic package lane; no per-binding `package --lang <lang>` lane exists in this repository's GitHub CI by design (the offline PR gate collects the -any bindings in one lane while the native matrix lives on the self-hosted Woodpecker builders). The per-binding coverage obligation stays recorded by this time-boxed exemption; retiring it requires landing real per-binding package --lang lanes.",
+      "signed_at": "2027-01-01",
+      "surface": "binding:swift"
+    }
+  ],
+  "native_sdk_slices": [],
+  "notes": [
+    "shape is sdk: C++ core plus thin language wrappers; auto-discovered by discover_repo_shape.py",
+    "device target architecture is verified against real kylinmask v0.1.6 device_assets proofs in kylinartifacts.lock (KylinArtifacts TODO-005), not producer-scope skip",
+    "per-binding package --lang lanes are recorded as time-boxed exemptions for the language-agnostic -any package lane (TODO-039)"
+  ],
+  "shape": "sdk",
+  "surfaces": {
+    "bindings": [
+      "arkts",
+      "cpp",
+      "dart",
+      "go",
+      "java",
+      "js-lite",
+      "kotlin",
+      "node",
+      "python",
+      "rust",
+      "swift"
+    ],
+    "client": false,
+    "sdk_core": false,
+    "server": false
+  },
+  "unknowns": []
+}

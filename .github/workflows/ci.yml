@@ -1,3 +1,4 @@
+# skill-contract: app-ci-workflow-creator/1
 # KylinOCR internal-test CI
 #
 # Thin orchestration over the single build entry point: scripts/build.py
@@ -61,6 +62,50 @@ env:
   KYLINARTIFACTS_REPO: ${{ vars.KYLINARTIFACTS_REPO || 'https://gitee.com/KylinLab/KylinArtifacts.git' }}
 
 jobs:
+  # Skill-contract drift gate (TODO-039): the generated files must stay in step
+  # with the released release-skill contract. A stale stamp on scripts/build.py
+  # or any generated workflow, or any failing static audit, fails CI. The skill
+  # audits are provisioned OUTSIDE the source worktree, like the KylinArtifacts
+  # tooling in the release track.
+  contract-drift:
+    name: Skill-contract drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Provision skill audits (KylinAgents checkout outside the worktree)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://oauth2:${{ secrets.GITEE_RELEASE_TOKEN }}@gitee.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://gitee.com/
+          KYLIN_AGENTS_VERSION: ${{ vars.KYLIN_AGENTS_VERSION || 'master' }}
+          # lint-allow-org-literal: retained built-in default repo variable fallback (overridable via vars.KYLIN_AGENTS_REPO)
+          KYLIN_AGENTS_REPO: ${{ vars.KYLIN_AGENTS_REPO || 'KylinLab/KylinAgents' }}
+        shell: bash
+        run: |
+          python3 scripts/with_git_env.py git clone --depth 1 \
+            --branch "$KYLIN_AGENTS_VERSION" \
+            "https://gitee.com/${KYLIN_AGENTS_REPO}.git" "${RUNNER_TEMP}/KylinAgents"
+      - name: Verify skill-contract stamp and run mandatory audits
+        shell: bash
+        run: |
+          python3 "${RUNNER_TEMP}/KylinAgents/agents/qa-release-manager/skills/app-release-artifact-gate/scripts/check_skill_contract_drift.py" \
+            --repo "$GITHUB_WORKSPACE" \
+            --skill-root "${RUNNER_TEMP}/KylinAgents/agents/qa-release-manager/skills"
+      - name: Verify repo shape coverage
+        shell: bash
+        run: |
+          python3 "${RUNNER_TEMP}/KylinAgents/agents/qa-release-manager/skills/app-ci-workflow-creator/scripts/audit_shape_coverage.py" \
+            --shape ci/repo-shape.json \
+            --generated-dir .github/workflows \
+            --build-py scripts/build.py \
+            --repo "$GITHUB_WORKSPACE"
+
   # ── stage 1: pull-request offline gate (matrix §8.3) ───────────────────────
   # Every PR against master builds and packages the platform-independent half and
   # runs the quality gate. OFFLINE ON PURPOSE: no KylinArtifacts access and no
