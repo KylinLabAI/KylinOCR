@@ -1057,6 +1057,18 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
                 self.assertNotIn(
                     r"if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so", win)
 
+    def test_apple_and_other_cross_builds_never_probe_host_curl(self):
+        # Optional libkylin_cloud must not link a host libcurl into an Apple
+        # cross target (darwin-arm64 from x86_64, iOS sysroots) or any other
+        # cross target; otherwise the link fails on foreign-arch _curl_* symbols.
+        cmake = self._read("core/local/CMakeLists.txt")
+        self.assertIn("set(KYLIN_CURL_SEARCH TRUE)", cmake)
+        self.assertIn('if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")', cmake)
+        self.assertIn("CMAKE_OSX_ARCHITECTURES", cmake)
+        self.assertIn("CMAKE_HOST_SYSTEM_PROCESSOR", cmake)
+        self.assertIn("elseif(NOT WIN32 AND CMAKE_CROSSCOMPILING)", cmake)
+        self.assertIn("if(KYLIN_CURL_SEARCH)\n    find_package(CURL QUIET)", cmake)
+
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
     # held to the same completeness contract.

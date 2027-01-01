@@ -106,6 +106,22 @@ class FacadeChannelProvidersTest(unittest.TestCase):
         lib.kylin_ocr_engine_destroy.argtypes = [ctypes.c_void_p]
         lib.kylin_ocr_engine_last_error_message.restype = ctypes.c_char_p
 
+    def cloud_tls_skip_reason(self):
+        # libkylin_cloud is optional and stays unbuilt on Linux hosts without
+        # a CURL/TLS development backend (e.g. the WSL2 linux-x64 lane). The
+        # catalog reports the concrete reason; cloud-specific assertions only
+        # apply when the module exists, while macOS/Windows still require it.
+        descriptor = base.Descriptor()
+        rc = self.lib.kylin_ocr_catalog_find(b"cloud/deepseek",
+                                             ctypes.byref(descriptor))
+        if rc != OK or descriptor.available != 0:
+            return None
+        reason = descriptor.skip_reason.decode("utf-8")
+        if sys.platform.startswith("linux") and reason.startswith(
+                "SKIP-with-reason: libkylin_cloud not built"):
+            return reason
+        return None
+
     def set_cloud_profile(self, vendor, endpoint="https://example.invalid"):
         os.environ["KYLIN_OCR_CLOUD_PROFILE_JSON"] = json.dumps({
             "vendor": vendor,
@@ -180,6 +196,9 @@ class FacadeChannelProvidersTest(unittest.TestCase):
             self.lib.kylin_ocr_engine_destroy(engine)
 
     def test_cloud_fail_closed_without_credentials(self):
+        skip_reason = self.cloud_tls_skip_reason()
+        if skip_reason:
+            self.skipTest(skip_reason)
         saved = os.environ.pop("KYLIN_TEST_CLOUD_KEY")
         try:
             rc, engine = self.create("cloud/deepseek", 0)
@@ -189,6 +208,9 @@ class FacadeChannelProvidersTest(unittest.TestCase):
             os.environ["KYLIN_TEST_CLOUD_KEY"] = saved
 
     def test_cloud_vendor_dispatch_and_recognize(self):
+        skip_reason = self.cloud_tls_skip_reason()
+        if skip_reason:
+            self.skipTest(skip_reason)
         server = ThreadingHTTPServer(("127.0.0.1", 0), ChannelHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -224,6 +246,9 @@ class FacadeChannelProvidersTest(unittest.TestCase):
             thread.join(timeout=5)
 
     def test_cloud_creates_without_opt_in(self):
+        skip_reason = self.cloud_tls_skip_reason()
+        if skip_reason:
+            self.skipTest(skip_reason)
         # TODO-037: the policy flags are advisory only — cloud engines create
         # with a zero-flag policy (credential checks still apply at create).
         rc, engine = self.create("cloud/qwen", 0)

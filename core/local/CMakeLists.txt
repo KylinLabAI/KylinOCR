@@ -198,7 +198,27 @@ set(CLOUD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../cloud)
 # Android curl slice is provisioned, so the cloud module stays unbuilt there
 # instead of linking a host ABI library into a mobile target (the same
 # never-link-a-sibling-slice rule build.py enforces for KylinMask).
-if(NOT ANDROID)
+set(KYLIN_CURL_SEARCH TRUE)
+if(ANDROID)
+    set(KYLIN_CURL_SEARCH FALSE)
+elseif(APPLE)
+    # System/MacPorts libcurl is a host slice. Never probe it for an Apple
+    # cross build (iOS/tvOS/watchOS sysroot) or a different macOS arch
+    # (e.g. darwin-arm64 on an x86_64 builder), or the link picks a foreign
+    # architecture and fails with undefined _curl_* symbols.
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(KYLIN_CURL_SEARCH FALSE)
+    elseif(CMAKE_OSX_ARCHITECTURES)
+        string(REPLACE ";" "|" _kylin_osx_arch_regex "${CMAKE_OSX_ARCHITECTURES}")
+        if(NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(${_kylin_osx_arch_regex})$")
+            set(KYLIN_CURL_SEARCH FALSE)
+        endif()
+    endif()
+elseif(NOT WIN32 AND CMAKE_CROSSCOMPILING)
+    # Other cross targets (e.g. OHOS) must not probe the host's libcurl either.
+    set(KYLIN_CURL_SEARCH FALSE)
+endif()
+if(KYLIN_CURL_SEARCH)
     find_package(CURL QUIET)
 endif()
 if(CURL_FOUND)
