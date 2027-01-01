@@ -261,7 +261,7 @@ steps:
         while :; do
           PAGE_RELEASES=$(printf 'url = "https://gitee.com/api/v5/repos/%s/%s/releases?access_token=%s&per_page=100&page=%s"\n' "$${GITEE_OWNER}" "$${GITEE_REPO}" "$${GITEE_RELEASE_TOKEN}" "$PAGE" | curl -sf --config -)
           COUNT=$(printf '%s' "$PAGE_RELEASES" | python3 -c "import json,sys; print(len(json.load(sys.stdin) or []))")
-          RELEASES_PAGES="${RELEASES_PAGES}${PAGE_RELEASES}"$'\n'
+          RELEASES_PAGES="$${RELEASES_PAGES}$${PAGE_RELEASES}"$'\n'
           [ "$COUNT" -lt 100 ] && break
           PAGE=$((PAGE + 1))
         done
