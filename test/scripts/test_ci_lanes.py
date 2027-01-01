@@ -1023,6 +1023,27 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
                 self.assertRegex(self._read(rel),
                                  r'(?m)^\s+PYTHONUTF8:\s*"1"\s*$')
 
+    def test_release_workflows_route_github_asset_downloads_through_local_proxy(self):
+        # The release builders' KylinMask pulls download ~10 MB release assets
+        # via `gh api`; direct GitHub routing stalls/times out (macOS) or is
+        # unreachable (Windows), so both must route through the host's local
+        # proxy while keeping Gitee direct.
+        mac = self._read(".woodpecker/release-macos.yaml")
+        self.assertIn('export HTTPS_PROXY="http://127.0.0.1:7897"', mac)
+        self.assertIn('export HTTP_PROXY="http://127.0.0.1:7897"', mac)
+        self.assertIn('export NO_PROXY="localhost,127.0.0.1,192.168.3.0/24,gitee.com"', mac)
+        self.assertLess(
+            mac.index('export HTTPS_PROXY="http://127.0.0.1:7897"'),
+            mac.index("if python3 scripts/pull-kylinmask.py"))
+
+        win = self._read(".woodpecker/release-windows.yaml")
+        self.assertIn('set "HTTPS_PROXY=http://127.0.0.1:7897"', win)
+        self.assertIn('set "HTTP_PROXY=http://127.0.0.1:7897"', win)
+        self.assertIn('set "NO_PROXY=localhost,127.0.0.1,gitee.com"', win)
+        self.assertLess(
+            win.index('set "HTTPS_PROXY=http://127.0.0.1:7897"'),
+            win.index('cmd /c "python scripts/pull-kylinmask.py'))
+
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
     # held to the same completeness contract.

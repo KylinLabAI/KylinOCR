@@ -69,6 +69,12 @@ steps:
       - python scripts\with_git_env.py git clone --depth 1 --branch %KYLINARTIFACTS_VERSION% %KYLINARTIFACTS_REPO% "%KYLINARTIFACTS_DIR%"
       - set "GITHUB_TOKEN=%GH_CI_PUBLIC_TOKEN%"
       - set "GITEE_TOKEN=%GITEE_RELEASE_TOKEN%"
+      # GitHub asset downloads (pull-kylinmask.py / kyart) must use the Windows
+      # host's local proxy: direct GitHub is unreachable on this host. Gitee
+      # stays direct via NO_PROXY so the tooling's git refresh keeps working.
+      - set "HTTP_PROXY=http://127.0.0.1:7897"
+      - set "HTTPS_PROXY=http://127.0.0.1:7897"
+      - set "NO_PROXY=localhost,127.0.0.1,gitee.com"
       - cmd /c "python scripts/pull-kylinmask.py || (ping -n 11 127.0.0.1 >nul & python scripts/pull-kylinmask.py)"
       # ── ONNX Runtime (windows-x64) — the core's other hard link dep ────────────
       # build.py HARD-FAILS the cpp build under --strict when ONNX Runtime is

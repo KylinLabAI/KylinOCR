@@ -106,6 +106,21 @@ steps:
       # the same shape the hub uses for its own store credentials.
       - export GITHUB_TOKEN="$GH_CI_PUBLIC_TOKEN"
       - export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
+      # GitHub asset speed on this agent: direct ~30 KB/s and `gh` HTTP/2 resets
+      # ("PROTOCOL_ERROR") stall the 10 MB KylinMask slices for 900s; the local
+      # proxy completes them at ~5 MB/s. Export it only when the listener is up,
+      # so the step still works on a host without it; internal/CN hosts stay
+      # out of the proxy. This is network ROUTING, not a different build method.
+      - |
+        if nc -z -w 1 127.0.0.1 7897 2>/dev/null; then
+          export HTTPS_PROXY="http://127.0.0.1:7897"
+          export HTTP_PROXY="http://127.0.0.1:7897"
+          echo "using the local GitHub proxy at 127.0.0.1:7897"
+        else
+          echo "no local proxy on 127.0.0.1:7897; using the direct route"
+        fi
+        export NO_PROXY="localhost,127.0.0.1,192.168.3.0/24,gitee.com"
+        export no_proxy="$NO_PROXY"
       # Gitee git access for the tooling clone, through git's env-config (the same shape
       # the hub uses): nothing written to disk, no token on a command line, and child git
       # processes inherit it. `$${...}` keeps the secret for the shell (a secret is not
