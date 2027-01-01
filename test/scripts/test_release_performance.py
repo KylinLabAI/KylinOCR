@@ -386,7 +386,8 @@ class ReleasePerformanceTests(unittest.TestCase):
         with mock.patch.object(rp.platform, "system", return_value="Windows"):
             with mock.patch.object(rp, "_windows_peak_rss_bytes",
                                    return_value=9 * 1024 * 1024):
-                report = self._run()
+                with mock.patch.object(rp, "preload_ort_runtime"):
+                    report = self._run()
         rows = [row for row in report["descriptors"] if row["status"] == "PASS"]
         self.assertTrue(rows)
         for row in rows:
@@ -397,7 +398,8 @@ class ReleasePerformanceTests(unittest.TestCase):
             with mock.patch.object(rp, "_windows_peak_rss_bytes",
                                    side_effect=rp.ReportError(
                                        "Windows peak-RSS sampler unavailable: access denied")):
-                report = self._run()
+                with mock.patch.object(rp, "preload_ort_runtime"):
+                    report = self._run()
         rows = [row for row in report["descriptors"] if row["status"] == "PASS"]
         self.assertTrue(rows)
         for row in rows:
