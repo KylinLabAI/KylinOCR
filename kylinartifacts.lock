@@ -1,16 +1,33 @@
 {
-  "schema_version": "2.0.0",
-  "locked_at": "2026-12-27T04:33:24Z",
   "dependencies": [
     {
-      "product": "kylinmask",
-      "version": "v0.1.6",
-      "platform": "auto",
+      "device_assets": [
+        {
+          "filename": "kylinmask-v0.1.6-android-arm64.tar.gz",
+          "platform": "android-arm64",
+          "sha256": "c84f52262fdc726b2712308018f65ef4462111f1762d9f50b35e1ebc4f013504"
+        },
+        {
+          "filename": "kylinmask-v0.1.6-ios-arm64.tar.gz",
+          "platform": "ios-arm64",
+          "sha256": "27462d912fd388f4fb5c63b1030a2b27810d6ec7c5dabdbbe16061d0a5bf0251"
+        },
+        {
+          "filename": "kylinmask-v0.1.6-kotlin-android-arm64.aar",
+          "platform": "kotlin-android-arm64",
+          "sha256": "e4969757c704428e7ca7d1e95d5e3fe6293a537d2eb354420944dff820619e7f"
+        },
+        {
+          "filename": "kylinmask-v0.1.6-ohos-arm64.tar.gz",
+          "platform": "ohos-arm64",
+          "sha256": "173a63f236e1dfb637ffb5eef855ec3609bfcc161a949ebd776f30309d608b8f"
+        }
+      ],
+      "direct": true,
+      "languages": [],
       "link": "vendor/kylinmask",
       "link_mode": "softlink",
-      "store_entry": "store/kylinmask/v0.1.6",
-      "languages": [],
-      "direct": true,
+      "platform": "auto",
       "platforms": {
         "darwin-arm64": {
           "sha256": "941185d51e8b50afea0022a1e8ce6ae849a88e8bb0f6288d27b2d0a67aa80b0f",
@@ -36,7 +53,12 @@
             "windows-x64"
           ]
         }
-      }
+      },
+      "product": "kylinmask",
+      "store_entry": "store/kylinmask/v0.1.6",
+      "version": "v0.1.6"
     }
-  ]
+  ],
+  "locked_at": "2026-12-27T04:33:24Z",
+  "schema_version": "2.0.0"
 }
