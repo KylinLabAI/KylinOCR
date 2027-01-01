@@ -1063,7 +1063,9 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
         # cross target; otherwise the link fails on foreign-arch _curl_* symbols.
         cmake = self._read("core/local/CMakeLists.txt")
         self.assertIn("set(KYLIN_CURL_SEARCH TRUE)", cmake)
-        self.assertIn('if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")', cmake)
+        self.assertIn('if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR', cmake)
+        self.assertIn('CMAKE_OSX_SYSROOT', cmake)
+        self.assertIn('_kylin_osx_sysroot_lower MATCHES "(iphone|appletv|watch|xr)"', cmake)
         self.assertIn("CMAKE_OSX_ARCHITECTURES", cmake)
         self.assertIn("CMAKE_HOST_SYSTEM_PROCESSOR", cmake)
         self.assertIn("elseif(NOT WIN32 AND CMAKE_CROSSCOMPILING)", cmake)
@@ -1165,6 +1167,22 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
                 # with those two slots missing.
                 self.assertRegex(jobs[publish_job],
                                  r"needs:\s*\[[^\]]*build-any-apple")
+
+    def test_woodpecker_hub_release_publish_is_idempotent_and_splits_gitee_assets(self):
+        # Pipeline #82 failed after GitHub succeeded: the hub Gitee mirror had no
+        # split for Gitee's 100MB per-file cap (data-any is 126MB) and treated an
+        # existing release as complete instead of resuming missing assets. The
+        # rerun also needs the GitHub step to verify/skip an immutable existing
+        # release rather than failing release create with already_exists.
+        hub = self._read(".woodpecker/release-hub.yaml")
+        self.assertIn('if gh release view "$TAG" --repo "$GITHUB_APP_REPO"', hub)
+        self.assertIn('already exists with all', hub)
+        self.assertIn('SKIP_GH_CREATE=1', hub)
+        self.assertNotIn('skipping create."\n          exit 0', hub)
+        self.assertIn('SPLIT_DIR=/tmp/gitee-split', hub)
+        self.assertIn('PART_BYTES=$((95 * 1024 * 1024))', hub)
+        self.assertIn('already exists (id $RELEASE_ID) — resuming', hub)
+        self.assertNotIn('already exists — nothing to mirror', hub)
 
 
 class SourceBindingProducerLaneTest(unittest.TestCase):
