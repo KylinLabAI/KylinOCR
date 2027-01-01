@@ -1044,6 +1044,19 @@ class ReleaseTrackCompletenessTest(unittest.TestCase):
             win.index('set "HTTPS_PROXY=http://127.0.0.1:7897"'),
             win.index('cmd /c "python scripts/pull-kylinmask.py'))
 
+    def test_windows_workflows_check_kylinmask_linux_slice_at_address_slug(self):
+        # The published KylinMask package uses lib/<slug>/ layout; the linux-x64
+        # slice lives at lib/linux-x64/libkylinmask.so, not the flat lib/.
+        for rel in (".woodpecker/release-windows.yaml",
+                    ".woodpecker/ci-windows.yaml"):
+            with self.subTest(workflow=rel):
+                win = self._read(rel)
+                self.assertIn(
+                    r"if not exist vendor-kylinmask-linux\pkg\lib\linux-x64\libkylinmask.so",
+                    win)
+                self.assertNotIn(
+                    r"if not exist vendor-kylinmask-linux\pkg\lib\libkylinmask.so", win)
+
     # BOTH GitHub publishing paths: the official track (`release.yml`) and the
     # pre-release/QA track (`ci.yml`). Both end in `publish --strict`, so both are
     # held to the same completeness contract.
